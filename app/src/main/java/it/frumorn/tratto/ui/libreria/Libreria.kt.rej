@@ -1,0 +1,103 @@
+--- app/src/main/java/it/frumorn/tratto/ui/libreria/Libreria.kt
++++ app/src/main/java/it/frumorn/tratto/ui/libreria/Libreria.kt
+@@ -123,6 +123,7 @@
+ import it.frumorn.tratto.data.OrdineNote
+ import it.frumorn.tratto.data.NotaInfo
+ import it.frumorn.tratto.ui.BottoneIcona
++import it.frumorn.tratto.pdf.CopertinaPdf
+ import it.frumorn.tratto.ui.Filtro
+ import it.frumorn.tratto.ui.Icona
+ import it.frumorn.tratto.ui.Schermata
+@@ -178,10 +179,11 @@
+         }).filter { n ->
+             !n.copertina && when (val f = stato.filtro) {
+                 // In home solo le note sciolte: quelle dei notebook si vedono aprendo il notebook (o cercando).
+-                Filtro.Tutte -> q.isNotEmpty() || n.cartellaId == null
++                Filtro.Tutte -> q.isNotEmpty() || (n.cartellaId == null && !n.inLibri)
++                Filtro.Libri -> n.inLibri
+                 Filtro.Preferite -> n.preferita
+                 Filtro.Cestino -> false
+-                is Filtro.InCartella -> n.cartellaId == f.id
++                is Filtro.InCartella -> n.cartellaId == f.id && !n.inLibri
+             } && (q.isEmpty() || titoloDi(n).lowercase().contains(q) || stato.testiRicerca[n.id]?.contains(q) == true)
+         }
+     }
+@@ -207,6 +209,8 @@
+         ) {
+             Intestazione(stato, cartelle, selezionate, nPreferite = nPreferite, nCestino = cestino.size, onChiudiSelezione = { selezionate = emptySet() }, sezione = sezione,
+                     onPreferita = { val tutte = note.filter { it.id in selezionate }.all { it.preferita }; selezionate.forEach { stato.preferita(it, !tutte) }; selezionate = emptySet() },
++                    onLibro = { val sel = note.filter { it.id in selezionate && it.conPdf }; stato.inLibri(sel.map { it.id }.toSet(), !sel.all { it.inLibri }); selezionate = emptySet() },
++                    mostraLibro = note.any { it.id in selezionate && it.conPdf },
+                     onSposta = { mostraSposta = true },
+                     onElimina = { confermaElimina = true },
+                     onRipristina = { stato.ripristina(selezionate); selezionate = emptySet() },
+@@ -377,6 +381,8 @@
+     selezionate: Set<String>,
+     onChiudiSelezione: () -> Unit,
+     onPreferita: () -> Unit,
++    onLibro: () -> Unit = {},
++    mostraLibro: Boolean = false,
+     onSposta: () -> Unit,
+     onElimina: () -> Unit,
+     onRipristina: () -> Unit,
+@@ -393,6 +399,7 @@
+     val titolo = if (sezione == 1) "Lezioni" else if (sezione == 2) "Impostazioni" else when (val f = stato.filtro) {
+         Filtro.Tutte -> "Virgola"
+         Filtro.Preferite -> "Preferite"
++        Filtro.Libri -> "Libri"
+         Filtro.Cestino -> "Cestino"
+         is Filtro.InCartella -> cartelle.find { it.id == f.id }?.nome ?: "Notebook"
+     }
+@@ -416,6 +423,7 @@
+                                 BottoneIcona(R.drawable.ic_history, "Ripristina", onClick = onRipristina)
+                             } else {
+                                 BottoneIcona(R.drawable.ic_star, "Preferita", onClick = onPreferita)
++                                if (mostraLibro) BottoneIcona(R.drawable.ic_menu_book, "Libro", onClick = onLibro)
+                                 BottoneIcona(R.drawable.ic_drive_file_move, "Sposta", onClick = onSposta)
+                             }
+                             BottoneIcona(R.drawable.ic_delete, "Elimina", onClick = onElimina)
+@@ -441,6 +449,7 @@
+                     ) {
+                         Linguetta("Note", R.drawable.ic_edit_note, sezione == 0 && (stato.filtro is Filtro.Tutte || stato.filtro is Filtro.InCartella)) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Tutte }
+                         Linguetta("Preferite", R.drawable.ic_star, sezione == 0 && stato.filtro == Filtro.Preferite, nPreferite) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Preferite }
++                        Linguetta("Libri", R.drawable.ic_menu_book, sezione == 0 && stato.filtro == Filtro.Libri) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Libri }
+                         Linguetta("Cestino", R.drawable.ic_delete, sezione == 0 && stato.filtro == Filtro.Cestino, nCestino) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Cestino }
+                         if (Lezioni.DISPONIBILE) Linguetta("Lezioni", R.drawable.ic_auto_stories, sezione == 1) { stato.schermata = Schermata.Lezione }
+                         Linguetta("Impostazioni", R.drawable.ic_settings, sezione == 2) { stato.schermata = Schermata.Impostazioni }
+@@ -577,7 +586,7 @@
+             Icona(R.drawable.ic_draw, null, dimensione = 56.dp, tinta = MaterialTheme.colorScheme.onPrimaryContainer)
+         }
+         Spacer(Modifier.height(24.dp))
+-        Text(if (stato.ricerca.isNotBlank()) "Nessun risultato" else if (stato.filtro == Filtro.Cestino) "Il cestino è vuoto" else "Nessuna nota qui", style = MaterialTheme.typography.headlineSmall)
++        Text(if (stato.ricerca.isNotBlank()) "Nessun risultato" else if (stato.filtro == Filtro.Cestino) "Il cestino è vuoto" else if (stato.filtro == Filtro.Libri) "Nessun libro" else "Nessuna nota qui", style = MaterialTheme.typography.headlineSmall)
+         Spacer(Modifier.height(8.dp))
+         if (stato.filtro != Filtro.Cestino) Text(
+             "Tocca «Nuova nota» oppure premi due volte il tasto della penna\ntenendola vicina allo schermo.",
+@@ -623,7 +632,7 @@
+         ) {
+             val img = anteprima(stato, n)
+             if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+-            if (n.conPdf) Etichetta("Libro", Modifier.align(Alignment.BottomStart).padding(8.dp))
++            if (n.inLibri) Etichetta("Libro", Modifier.align(Alignment.BottomStart).padding(8.dp))
+             if (n.preferita) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)), contentAlignment = Alignment.Center) {
+                 Icona(R.drawable.ic_star_filled, "Preferita", tinta = VirgolaGiallo, dimensione = 18.dp)
+             }
+@@ -686,11 +695,16 @@
+ 
+ @Composable
+ private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
+-    val chiave = "${n.id}/${n.modificata}/${stato.versioneAnteprime}"
++    // Un libro (PDF) ha una copertina fissa: si crea e si legge una volta sola, poi resta in cache.
++    // Una nota normale cambia con le modifiche, quindi la chiave segue l'ultima modifica.
++    val chiave = if (n.inLibri) "pdf/${n.id}" else "${n.id}/${n.modificata}/${stato.versioneAnteprime}"
+     val img by produceState(cacheAnteprime.get(chiave), chiave) {
+         if (value == null) {
+             value = withContext(Dispatchers.IO) {
+-                val f: File = stato.archivio.fileAnteprima(n.id)
++                val f: File = if (n.inLibri) {
++                    CopertinaPdf.crea(stato.archivio, n.id)
++                    CopertinaPdf.file(stato.archivio, n.id)
++                } else stato.archivio.fileAnteprima(n.id)
+                 if (!f.exists()) null else BitmapFactory.decodeFile(f.path)?.asImageBitmap()?.also { cacheAnteprime.put(chiave, it) }
+             }
+         }

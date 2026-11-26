@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Virgola</string>
+    <string name="nuova_nota">Nuova nota</string>
+    <string name="nota_rapida">Nota rapida</string>
+</resources>

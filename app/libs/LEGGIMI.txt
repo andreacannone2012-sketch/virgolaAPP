@@ -1,0 +1,3 @@
+Qui va il file  sherpa-onnx.aar  (libreria per la voce neurale, solo versione completa).
+Vedi docs/LEZIONI.md, passo 1. Senza questo file la versione completa non compila;
+la versione libera non ne ha bisogno.

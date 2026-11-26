@@ -1,0 +1,141 @@
+package it.frumorn.tratto.pdf
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.LruCache
+import java.io.Closeable
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Disegna le pagine del PDF allegato a una nota, come sfondo sotto i tratti.
+ *
+ * PdfRenderer non e' thread-safe e apre una pagina alla volta: tutto passa da un unico thread.
+ * Le immagini stanno in una cache per (pagina, larghezza) arrotondata a gradini, cosi' durante lo zoom
+ * si riusa l'immagine piu' vicina finche' non arriva quella nitida.
+ *
+ * La cache e' una sola per tutta l'app, con un limite proporzionale alla memoria del dispositivo: un libro
+ * aperto in piu' viste (pagina di sinistra, di destra, appunti) non moltiplica piu' la memoria usata. Le pagine
+ * non piu' visibili non vengono rese: una richiesta che nessuno ridisegna da un momento e' scartata.
+ */
+class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
+    private val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    private val renderer = PdfRenderer(fd)
+    private val esecutore = Executors.newSingleThreadExecutor { r -> Thread(r, "tratto-pdf").apply { priority = Thread.NORM_PRIORITY - 1 } }
+    private val inCorso = HashSet<String>()
+    /** Ultimo istante in cui una chiave mancante e' stata chiesta dal disegno: se e' passato troppo, nessuno la guarda piu'. */
+    private val ultimaRichiesta = ConcurrentHashMap<String, Long>()
+    private val prefisso = file.absolutePath + "@" + file.lastModified() + "/"
+    @Volatile private var chiuso = false
+
+    val pagine: Int get() = renderer.pageCount
+
+    private fun chiave(pagina: Int, gradino: Int) = "$prefisso$pagina/$gradino"
+
+    /** Restituisce subito l'immagine migliore disponibile e, se serve, ne chiede una piu' nitida. */
+    fun immagine(pagina: Int, larghezzaPx: Int): Bitmap? {
+        val gradino = gradino(larghezzaPx)
+        val esatta = chiave(pagina, gradino)
+        cache.get(esatta)?.let { return it }
+        ultimaRichiesta[esatta] = SystemClock.uptimeMillis()
+        richiedi(pagina, gradino, esatta)
+        // Nel frattempo la piu' nitida gia' pronta per questa pagina (senza copiare la cache a ogni fotogramma).
+        for (i in GRADINI.indices.reversed()) {
+            val g = GRADINI[i]
+            if (g == gradino) continue
+            cache.get(chiave(pagina, g))?.let { return it }
+        }
+        return null
+    }
+
+    private fun richiedi(pagina: Int, larghezza: Int, chiave: String) {
+        synchronized(inCorso) { if (!inCorso.add(chiave)) return }
+        esecutore.execute {
+            try {
+                if (chiuso) return@execute
+                // Durante uno zoom o uno scorrimento veloce si accodano molte scale che non servono piu'.
+                val chiesta = ultimaRichiesta[chiave]
+                if (chiesta == null || SystemClock.uptimeMillis() - chiesta > SCADENZA_RICHIESTA_MS) return@execute
+                val bmp = renderer.openPage(pagina).use { p ->
+                    val h = (larghezza.toFloat() * p.height / p.width).toInt().coerceAtLeast(1)
+                    Bitmap.createBitmap(larghezza, h, Bitmap.Config.ARGB_8888).also {
+                        it.eraseColor(Color.WHITE)
+                        p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    }
+                }
+                if (!chiuso) cache.put(chiave, bmp)
+                ultimaRichiesta.remove(chiave)
+                pronto()
+            } catch (_: Exception) {
+            } finally {
+                synchronized(inCorso) { inCorso.remove(chiave) }
+            }
+        }
+    }
+
+    override fun close() {
+        if (chiuso) return
+        chiuso = true
+        // Le immagini di questo PDF non servono piu': si liberano subito invece di aspettare che la cache le scarti.
+        cache.snapshot().keys.filter { it.startsWith(prefisso) }.forEach { cache.remove(it) }
+        ultimaRichiesta.clear()
+        // Esegui la pulizia immediatamente se l'executor e' gia' chiuso, altrimenti fallo in modo sicuro.
+        if (esecutore.isShutdown) {
+            runCatching { renderer.close() }
+            runCatching { fd.close() }
+        } else {
+            esecutore.execute {
+                runCatching { renderer.close() }
+                runCatching { fd.close() }
+            }
+            esecutore.shutdown()
+        }
+    }
+
+    companion object {
+        private const val SCADENZA_RICHIESTA_MS = 800L
+
+        /** Un sesto della memoria dell'app (tra 32 e 192 MB): condiviso da tutti i PDF aperti. */
+        private val BUDGET = (Runtime.getRuntime().maxMemory() / 6).coerceIn(32L shl 20, 192L shl 20).toInt()
+
+        /** Larghezza massima di un'immagine: una pagina non deve occupare piu' di un terzo della cache. */
+        private val LIMITE_PX = min(3000, sqrt(BUDGET / 3.0 / (4 * 1.42)).toInt()).coerceAtLeast(900)
+
+        private val cache = object : LruCache<String, Bitmap>(BUDGET) {
+            override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+        }
+
+        private val GRADINI: List<Int> = ArrayList<Int>().also { l ->
+            var g = 300
+            while (true) {
+                l += g
+                if (g >= LIMITE_PX) break
+                g = min((g * 1.5f).toInt(), LIMITE_PX)
+            }
+        }
+
+        /** Larghezze a gradini (x1.5), limitate in base alla memoria disponibile. */
+        fun gradino(px: Int): Int {
+            var g = 300
+            while (g < px && g < LIMITE_PX) g = (g * 1.5f).toInt()
+            return g.coerceAtMost(LIMITE_PX)
+        }
+
+        /** Libera tutte le immagini di PDF in memoria (l'app e' in secondo piano e il sistema ha poca memoria). */
+        fun liberaCache() = cache.evictAll()
+
+        /** Dimensioni delle pagine (larghezza, altezza in punti) per creare la nota. */
+        fun dimensioni(file: File): List<Pair<Float, Float>> =
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                PdfRenderer(fd).use { r ->
+                    (0 until r.pageCount).map { i -> r.openPage(i).use { it.width.toFloat() to it.height.toFloat() } }
+                }
+            }
+    }
+}

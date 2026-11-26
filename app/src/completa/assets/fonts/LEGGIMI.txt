@@ -1,0 +1,7 @@
+Metti qui i due caratteri della sezione Lezioni (licenza SIL OFL 1.1, da Google Fonts):
+
+  Caveat.ttf               (Caveat: va bene anche il file variabile "Caveat[wght].ttf", rinominato)
+  PatrickHand-Regular.ttf  (Patrick Hand)
+
+Se mancano, la sezione usa il corsivo di sistema e funziona lo stesso.
+Aggiungi anche le licenze in docs/ (come per Manrope).

@@ -1,0 +1,34 @@
+--- app/src/main/java/it/frumorn/tratto/ui/StatoApp.kt
++++ app/src/main/java/it/frumorn/tratto/ui/StatoApp.kt
+@@ -17,6 +17,7 @@
+ import it.frumorn.tratto.editor.Documento
+ import it.frumorn.tratto.ink.Pennelli
+ import it.frumorn.tratto.scrittura.Trascrittore
++import it.frumorn.tratto.pdf.CopertinaPdf
+ import it.frumorn.tratto.pdf.PdfSfondo
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+@@ -38,6 +39,7 @@
+ sealed interface Filtro {
+     data object Tutte : Filtro
+     data object Preferite : Filtro
++    data object Libri : Filtro
+     data object Cestino : Filtro
+     data class InCartella(val id: String) : Filtro
+ }
+@@ -131,6 +133,7 @@
+             var fatte = 0
+             withContext(Dispatchers.IO) {
+                 delay(1500) // dopo l'avvio, per non rubare tempo al primo fotogramma
++                for (n in archivio.note.value) if (n.inLibri && !CopertinaPdf.esiste(archivio, n.id)) runCatching { if (CopertinaPdf.crea(archivio, n.id)) fatte++ }
+                 for (n in archivio.note.value) {
+                     if (archivio.fileAnteprima(n.id).exists()) continue
+                     runCatching {
+@@ -207,6 +210,7 @@
+     fun eliminaPerSempre(ids: Set<String>) = inBackground { archivio.elimina(ids) }
+     fun svuotaCestino() = inBackground { archivio.svuotaCestino() }
+     fun preferita(id: String, si: Boolean) = inBackground { archivio.preferita(id, si) }
++    fun inLibri(ids: Set<String>, si: Boolean) = inBackground { ids.forEach { archivio.inLibri(it, si) } }
+     fun sposta(ids: Set<String>, cartella: String?) = inBackground { ids.forEach { archivio.sposta(it, cartella) } }
+     fun rinomina(id: String, titolo: String) = inBackground { archivio.rinomina(id, titolo) }
+ 

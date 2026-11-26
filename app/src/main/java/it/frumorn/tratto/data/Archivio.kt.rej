@@ -1,0 +1,40 @@
+--- app/src/main/java/it/frumorn/tratto/data/Archivio.kt
++++ app/src/main/java/it/frumorn/tratto/data/Archivio.kt
+@@ -242,6 +242,7 @@
+ 
+     fun rinomina(id: String, titolo: String) = aggiorna(id) { it.copy(titolo = titolo) }
+     fun preferita(id: String, si: Boolean) = aggiorna(id) { it.copy(preferita = si) }
++    fun inLibri(id: String, si: Boolean) = aggiorna(id) { it.copy(inLibri = si) }
+     fun sposta(id: String, cartellaId: String?) = aggiorna(id) { it.copy(cartellaId = cartellaId) }
+ 
+     /** Segna la nota come modificata e la porta in cima alla libreria. */
+@@ -394,6 +395,7 @@
+                     if (n.eliminata > 0) w.name("eliminata").value(n.eliminata)
+                     n.libroId?.let { w.name("libro").value(it) }
+                     n.appuntiId?.let { w.name("appunti").value(it) }
++                    if (n.inLibri) w.name("inLibri").value(true)
+                     w.endObject()
+                 }
+                 w.endArray()
+@@ -444,7 +446,7 @@
+             var id = ""; var titolo = ""; var cartella: String? = null
+             var creata = 0L; var modificata = 0L; var preferita = false; var pagine = 1
+             var sfondo = Sfondo.BIANCO; var pdf = false; var copertina = false; var eliminata = 0L
+-            var libro: String? = null; var appunti: String? = null
++            var libro: String? = null; var appunti: String? = null; var inLibri = false
+             r.beginObject()
+             while (r.hasNext()) when (r.nextName()) {
+                 "id" -> id = r.nextString()
+@@ -460,10 +462,11 @@
+                 "eliminata" -> eliminata = r.nextLong()
+                 "libro" -> libro = r.nextString()
+                 "appunti" -> appunti = r.nextString()
++                "inLibri" -> inLibri = r.nextBoolean()
+                 else -> r.skipValue()
+             }
+             r.endObject()
+-            return NotaInfo(id, titolo, cartella, creata, modificata, preferita, pagine, sfondo, pdf, copertina, eliminata, libro, appunti)
++            return NotaInfo(id, titolo, cartella, creata, modificata, preferita, pagine, sfondo, pdf, copertina, eliminata, libro, appunti, inLibri)
+         }
+ 
+         fun scriviPagine(pagine: List<Pagina>): String {

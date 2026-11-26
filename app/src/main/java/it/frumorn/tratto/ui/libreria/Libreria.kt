@@ -1,0 +1,1012 @@
+package it.frumorn.tratto.ui.libreria
+
+import it.frumorn.tratto.ui.lezione.SchermataLezione
+import it.frumorn.tratto.ui.impostazioni.Impostazioni
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.zIndex
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.composed
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.widthIn
+import it.frumorn.tratto.ui.theme.accentoTesto
+import it.frumorn.tratto.ui.theme.VirgolaGiallo
+import it.frumorn.tratto.ui.theme.VirgolaInchiostro
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import it.frumorn.tratto.lezione.Lezioni
+import it.frumorn.tratto.R
+import it.frumorn.tratto.data.Cartella
+import it.frumorn.tratto.data.Cestino
+import it.frumorn.tratto.data.OrdineNote
+import it.frumorn.tratto.data.NotaInfo
+import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.pdf.CopertinaPdf
+import it.frumorn.tratto.ui.Filtro
+import it.frumorn.tratto.ui.Icona
+import it.frumorn.tratto.ui.Schermata
+import it.frumorn.tratto.ui.StatoApp
+import it.frumorn.tratto.ui.premibile
+import it.frumorn.tratto.ui.theme.Eyebrow
+import it.frumorn.tratto.ui.theme.LocalTrattoColors
+import it.frumorn.tratto.ui.theme.TrattoMotion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+val ColoriCartelle = listOf(0xFFFFCA26.toInt()) // Un solo colore di marca: Giallo Virgola.
+
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalFoundationApi::class)
+@Composable
+fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibilityScope) {
+    val note by stato.archivio.note.collectAsState()
+    val cestino by stato.archivio.cestino.collectAsState()
+    val cartelle by stato.archivio.cartelle.collectAsState()
+    val copertinePerCartella = remember(note) {
+        note.asSequence().filter { it.copertina && it.cartellaId != null }.associateBy { it.cartellaId!! }
+    }
+    val conteggiPerCartella = remember(note) {
+        note.asSequence().filter { !it.copertina && it.cartellaId != null }
+            .groupingBy { it.cartellaId!! }.eachCount()
+    }
+    val nPreferite = remember(note) { note.count { it.preferita && !it.copertina } }
+    var selezionate by remember { mutableStateOf(emptySet<String>()) }
+    var mostraNuovaCartella by remember { mutableStateOf(false) }
+    var menuNuovo by remember { mutableStateOf(false) }
+    val contestoLibreria = androidx.compose.ui.platform.LocalContext.current
+    var mostraSposta by remember { mutableStateOf(false) }
+    var confermaElimina by remember { mutableStateOf(false) }
+    var confermaSvuota by remember { mutableStateOf(false) }
+    var rinominaCartella by remember { mutableStateOf<Cartella?>(null) }
+    val importa = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) stato.importaPdf(uri) }
+
+    val visibili = remember(note, cestino, stato.filtro, stato.ricerca, stato.preferenze.ordineNote, stato.testiRicerca.size, stato.schermata) {
+        val q = stato.ricerca.trim().lowercase()
+        if (stato.filtro == Filtro.Cestino) return@remember cestino.filter { q.isEmpty() || titoloDi(it).lowercase().contains(q) }
+        val ordine = stato.preferenze.ordineNote
+        note.sortedWith(when (ordine) {
+            // Tra i libri contano la lettura piu' recente e gli appunti, non solo le modifiche.
+            OrdineNote.RECENTI -> compareByDescending<NotaInfo> { if (stato.filtro == Filtro.Libri) maxOf(it.modificata, stato.preferenze.ultimaLetturaLibro(it.id)) else it.modificata }
+            OrdineNote.CREAZIONE -> compareByDescending<NotaInfo> { it.creata }
+            OrdineNote.TITOLO -> compareBy<NotaInfo, String>(String.CASE_INSENSITIVE_ORDER) { titoloDi(it) }
+        }).filter { n ->
+            !n.copertina && when (val f = stato.filtro) {
+                // In home solo le note sciolte: quelle dei notebook si vedono aprendo il notebook (o cercando).
+                Filtro.Tutte -> q.isNotEmpty() || (n.cartellaId == null && !n.inLibri)
+                Filtro.Libri -> n.inLibri
+                Filtro.Preferite -> n.preferita
+                Filtro.Cestino -> false
+                is Filtro.InCartella -> n.cartellaId == f.id && !n.inLibri
+            } && (q.isEmpty() || titoloDi(n).lowercase().contains(q) || stato.testiRicerca[n.id]?.contains(q) == true)
+        }
+    }
+
+    LaunchedEffect(note.size) { stato.indicizza() }
+
+    // 0 = note (con Preferite e Cestino), 1 = Lezioni, 2 = Impostazioni: stesse linguette, stessa intestazione.
+    val sezione = when (stato.schermata) { Schermata.Lezione -> 1; Schermata.Impostazioni -> 2; else -> 0 }
+    BackHandler(enabled = sezione != 0) { stato.schermata = Schermata.Libreria }
+    BackHandler(enabled = sezione == 0 && selezionate.isEmpty() && stato.filtro !is Filtro.Tutte) { stato.filtro = Filtro.Tutte }
+    BackHandler(enabled = selezionate.isNotEmpty()) { selezionate = emptySet() }
+
+    val statoGriglia = rememberLazyGridState()
+    // L'intestazione e' fissa in alto: scorrendo si compatta (titolo piu' piccolo, meno spazio) e si solleva con un'ombra.
+    val compatta by remember { derivedStateOf { statoGriglia.firstVisibleItemIndex > 0 || statoGriglia.firstVisibleItemScrollOffset > 24 } }
+    val rialzo by animateDpAsState(if (compatta) 8.dp else 0.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "rialzo")
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+      Column(Modifier.fillMaxSize()) {
+        Surface(
+            color = MaterialTheme.colorScheme.background, shadowElevation = rialzo,
+            shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp),
+            modifier = Modifier.fillMaxWidth().zIndex(1f),
+        ) {
+            Intestazione(stato, cartelle, selezionate, nPreferite = nPreferite, nCestino = cestino.size, onChiudiSelezione = { selezionate = emptySet() }, sezione = sezione,
+                    onPreferita = { val tutte = note.filter { it.id in selezionate }.all { it.preferita }; selezionate.forEach { stato.preferita(it, !tutte) }; selezionate = emptySet() },
+                    onLibro = { val sel = note.filter { it.id in selezionate && it.conPdf }; stato.inLibri(sel.map { it.id }.toSet(), !sel.all { it.inLibri }); selezionate = emptySet() },
+                    mostraLibro = note.any { it.id in selezionate && it.conPdf },
+                    onSposta = { mostraSposta = true },
+                    onElimina = { confermaElimina = true },
+                    onRipristina = { stato.ripristina(selezionate); selezionate = emptySet() },
+                    onSvuota = { confermaSvuota = true },
+                    onImporta = { importa.launch(arrayOf("application/pdf")) },
+                    onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { rinominaCartella = c } } }, compatta = compatta && sezione == 0)
+        }
+        AnimatedContent(
+            targetState = sezione,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                val avanti = targetState > initialState
+                (slideInHorizontally(spring(dampingRatio = 0.8f, stiffness = 420f)) { if (avanti) it / 6 else -it / 6 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(160)) { if (avanti) -it / 6 else it / 6 } + fadeOut(tween(120)))
+            },
+            label = "sezione",
+        ) { sez ->
+        when (sez) {
+        1 -> SchermataLezione(stato, incorporata = true)
+        2 -> Impostazioni(stato, incorporata = true)
+        else -> LazyVerticalGrid(
+            state = statoGriglia,
+            columns = GridCells.Adaptive(172.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 120.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            if (stato.filtro is Filtro.Tutte && stato.ricerca.isBlank()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "titolo-notebook") { TitoloSezione("Notebook") }
+                items(cartelle, key = { "nb-" + it.id }) { c ->
+                    SchedaNotebook(
+                        stato, c, copertina = if (c.copertinaDisegnata) copertinePerCartella[c.id] else null,
+                        quante = conteggiPerCartella[c.id] ?: 0,
+                        onClick = { stato.filtro = Filtro.InCartella(c.id) },
+                        onLungo = { rinominaCartella = c },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+                item(key = "nuovo-notebook") { SchedaNuovoNotebook(onClick = { mostraNuovaCartella = true }) }
+            }
+            if (stato.filtro !is Filtro.InCartella && stato.ricerca.isBlank()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "titolo-note") {
+                    TitoloSezione(if (stato.filtro == Filtro.Libri) "Libri" else "Note", Modifier.padding(top = 8.dp))
+                }
+            }
+            if (stato.indiceCaricato && visibili.isEmpty() && (stato.filtro !is Filtro.Tutte || stato.ricerca.isNotBlank() || cartelle.isEmpty())) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "vuoto") { Vuoto(stato) }
+            }
+            // Nella sezione Libri, se qualche libro sta in un notebook, i libri si dividono per notebook.
+            val elenco: List<Any> = if (stato.filtro == Filtro.Libri && stato.ricerca.isBlank() && visibili.any { it.cartellaId != null }) {
+                val gruppi = visibili.groupBy { it.cartellaId }
+                buildList<Any> {
+                    for (cid in listOf<String?>(null) + cartelle.map { it.id }) {
+                        val libri = gruppi[cid] ?: continue
+                        add(IntestazioneGruppo(cid ?: "libero", (if (cid == null) "Senza notebook" else cartelle.first { it.id == cid }.nome) + " \u00b7 ${libri.size}"))
+                        addAll(libri)
+                    }
+                    // Libri in un notebook che non esiste piu': non devono sparire.
+                    gruppi.filterKeys { it != null && cartelle.none { c -> c.id == it } }.values.forEach { addAll(it) }
+                }
+            } else visibili
+            items(
+                elenco,
+                key = { if (it is NotaInfo) it.id else "gruppo-" + (it as IntestazioneGruppo).chiave },
+                span = { if (it is NotaInfo) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
+            ) { elemento ->
+                if (elemento is IntestazioneGruppo) { TitoloSezione(elemento.testo, Modifier.animateItem()); return@items }
+                val n = elemento as NotaInfo
+                SchedaNota(
+                    stato, n, selezionata = n.id in selezionate, inSelezione = selezionate.isNotEmpty(), animazione = animazione,
+                    onClick = {
+                        if (selezionate.isNotEmpty() || n.eliminata > 0) selezionate = if (n.id in selezionate) selezionate - n.id else selezionate + n.id
+                        else stato.apri(n)
+                    },
+                    onLungo = { selezionate = selezionate + n.id },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+
+        }
+        }
+      }
+
+        // Pulsante "nuova nota": l'editor si apre crescendo da qui.
+        val interazione = remember { MutableInteractionSource() }
+        AnimatedVisibility(
+            visible = selezionate.isEmpty() && sezione == 0,
+            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBars).padding(28.dp),
+            enter = scaleIn(spring(dampingRatio = 0.45f, stiffness = 300f), initialScale = 0.2f) + fadeIn(),
+            exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) + fadeOut(),
+        ) {
+            Box {
+            Surface(
+                onClick = { menuNuovo = true },
+                interactionSource = interazione,
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .premibile(interazione)
+                    .sharedBounds(rememberSharedContentState("nuova"), animazione, clipInOverlayDuringTransition = OverlayClip(MaterialTheme.shapes.extraLarge)),
+            ) {
+                Row(Modifier.padding(horizontal = 28.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icona(R.drawable.ic_edit_note, null, dimensione = 26.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Nuova nota", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                }
+            }
+            androidx.compose.material3.DropdownMenu(menuNuovo, { menuNuovo = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Nota") }, leadingIcon = { Icona(R.drawable.ic_edit_note, null, dimensione = 20.dp) },
+                    onClick = { menuNuovo = false; stato.nuovaNota(origine = "nuova") })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Nota rapida") }, leadingIcon = { Icona(R.drawable.ic_draw, null, dimensione = 20.dp) },
+                    onClick = { menuNuovo = false; it.frumorn.tratto.notarapida.NotaRapidaActivity.apri(contestoLibreria) })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("PDF") }, leadingIcon = { Icona(R.drawable.ic_picture_as_pdf, null, dimensione = 20.dp) },
+                    onClick = { menuNuovo = false; importa.launch(arrayOf("application/pdf")) })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Notebook") }, leadingIcon = { Icona(R.drawable.ic_edit_note, null, dimensione = 20.dp) },
+                    onClick = { menuNuovo = false; mostraNuovaCartella = true })
+            }
+            }
+        }
+    }
+
+    if (mostraNuovaCartella) SchermataNuovoNotebook(
+        suggerito = "Notebook-${cartelle.size + 1}", sfondoIniziale = stato.preferenze.sfondoPredefinito,
+        onChiudi = { mostraNuovaCartella = false },
+    ) { nome, colore, sfondo -> stato.nuovaCartella(nome, colore, sfondo) }
+    rinominaCartella?.let { c ->
+        DialogoCartella(c, onChiudi = { rinominaCartella = null }, onElimina = { stato.eliminaCartella(c.id) }, onCopertina = { stato.modificaCopertina(c.id) }, copertinaDisegnata = c.copertinaDisegnata, onCopertinaGenerata = { stato.inBackground { stato.archivio.usaCopertinaDisegnata(c.id, false) } }, onInAlto = { stato.inBackground { stato.archivio.cartellaInAlto(c.id) } }, onPdf = { stato.esportaNotebook(c) }) { nome, _ -> stato.inBackground { stato.archivio.rinominaCartella(c.id, nome) } }
+    }
+    if (mostraSposta) {
+        AlertDialog(
+            onDismissRequest = { mostraSposta = false },
+            title = { Text("Sposta in") },
+            text = {
+                Column {
+                    VoceCartella("Nessun notebook", MaterialTheme.colorScheme.outline) { stato.sposta(selezionate, null); selezionate = emptySet(); mostraSposta = false }
+                    cartelle.forEach { c -> VoceCartella(c.nome, VirgolaGiallo) { stato.sposta(selezionate, c.id); selezionate = emptySet(); mostraSposta = false } }
+                }
+            },
+            confirmButton = { TextButton({ mostraSposta = false }) { Text("Annulla") } },
+        )
+    }
+    if (confermaElimina) {
+        AlertDialog(
+            onDismissRequest = { confermaElimina = false },
+            title = { Text(if (selezionate.size == 1) "Eliminare la nota?" else "Eliminare ${selezionate.size} note?") },
+            text = { Text(if (stato.filtro == Filtro.Cestino) "Non si possono recuperare, a meno di avere un backup." else "Restano nel cestino per ${Cestino.GIORNI} giorni.") },
+            confirmButton = {
+                TextButton({
+                    if (stato.filtro == Filtro.Cestino) stato.eliminaPerSempre(selezionate) else stato.elimina(selezionate)
+                    selezionate = emptySet(); confermaElimina = false
+                }) { Text(if (stato.filtro == Filtro.Cestino) "Elimina per sempre" else "Elimina", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton({ confermaElimina = false }) { Text("Annulla") } },
+        )
+    }
+    if (confermaSvuota) {
+        AlertDialog(
+            onDismissRequest = { confermaSvuota = false },
+            title = { Text("Svuotare il cestino?") },
+            text = { Text("Le note dentro si cancellano per sempre, a meno di avere un backup.") },
+            confirmButton = { TextButton({ stato.svuotaCestino(); confermaSvuota = false }) { Text("Svuota", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ confermaSvuota = false }) { Text("Annulla") } },
+        )
+    }
+}
+
+@Composable
+private fun VoceCartella(nome: String, colore: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).combinedClickable(onClick = onClick).padding(vertical = 12.dp, horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(14.dp).clip(CircleShape).background(colore))
+        Spacer(Modifier.width(14.dp))
+        Text(nome, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun Intestazione(
+    stato: StatoApp,
+    cartelle: List<Cartella>,
+    selezionate: Set<String>,
+    onChiudiSelezione: () -> Unit,
+    onPreferita: () -> Unit,
+    onLibro: () -> Unit = {},
+    mostraLibro: Boolean = false,
+    onSposta: () -> Unit,
+    onElimina: () -> Unit,
+    onRipristina: () -> Unit,
+    onSvuota: () -> Unit,
+    onImporta: () -> Unit,
+    onModificaNotebook: (() -> Unit)? = null,
+    nPreferite: Int = 0,
+    nCestino: Int = 0,
+    compatta: Boolean = false,
+    sezione: Int = 0,
+) {
+    val su by animateDpAsState(if (compatta) 6.dp else 28.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "su")
+    val scalaTitolo by animateFloatAsState(if (compatta) 0.7f else 1f, spring(dampingRatio = 0.5f, stiffness = 360f), label = "scalaTitolo")
+    val titolo = if (sezione == 1) "Lezioni" else if (sezione == 2) "Impostazioni" else when (val f = stato.filtro) {
+        Filtro.Tutte -> "Virgola"
+        Filtro.Preferite -> "Preferite"
+        Filtro.Libri -> "Libri"
+        Filtro.Cestino -> "Cestino"
+        is Filtro.InCartella -> cartelle.find { it.id == f.id }?.nome ?: "Notebook"
+    }
+    Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 24.dp, end = 24.dp, top = su, bottom = 8.dp)) {
+        AnimatedContent(
+            targetState = selezionate.isNotEmpty(),
+            transitionSpec = {
+                (fadeIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) + slideInVertically { -it / 3 }) togetherWith
+                    (fadeOut(tween(TrattoMotion.EXIT_MS)) + slideOutVertically { it / 3 })
+            },
+            label = "intestazione",
+        ) { inSelezione ->
+            if (inSelezione) {
+                Box(Modifier.fillMaxWidth().height(96.dp).padding(vertical = 10.dp)) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.fillMaxSize()) {
+                        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BottoneIcona(R.drawable.ic_close, "Annulla selezione", onClick = onChiudiSelezione)
+                            Spacer(Modifier.width(8.dp))
+                            Text("${selezionate.size} selezionate", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            if (stato.filtro == Filtro.Cestino) {
+                                BottoneIcona(R.drawable.ic_history, "Ripristina", onClick = onRipristina)
+                            } else {
+                                BottoneIcona(R.drawable.ic_star, "Preferita", onClick = onPreferita)
+                                if (mostraLibro) BottoneIcona(R.drawable.ic_menu_book, "Libro", onClick = onLibro)
+                                BottoneIcona(R.drawable.ic_drive_file_move, "Sposta", onClick = onSposta)
+                            }
+                            BottoneIcona(R.drawable.ic_delete, "Elimina", onClick = onElimina)
+                        }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (sezione == 0 && stato.filtro is Filtro.InCartella) {
+                        BottoneIcona(R.drawable.ic_arrow_back, "Indietro") { stato.filtro = Filtro.Tutte }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    AnimatedContent(titolo, modifier = Modifier.graphicsLayer { scaleX = scalaTitolo; scaleY = scalaTitolo; transformOrigin = TransformOrigin(0f, 0.5f) }, transitionSpec = {
+                        (slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 } + fadeIn(tween(220))) togetherWith
+                            (slideOutVertically(tween(150)) { -it / 2 } + fadeOut(tween(110)))
+                    }, label = "titolo") {
+                        Text(it, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    // Le sezioni dell'app, come linguette: la scelta attiva e' la pillola bianca.
+                    Row(
+                        Modifier.weight(1f).horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Linguetta("Note", R.drawable.ic_edit_note, sezione == 0 && (stato.filtro is Filtro.Tutte || stato.filtro is Filtro.InCartella)) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Tutte }
+                        Linguetta("Preferite", R.drawable.ic_star, sezione == 0 && stato.filtro == Filtro.Preferite, nPreferite) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Preferite }
+                        Linguetta("Libri", R.drawable.ic_menu_book, sezione == 0 && stato.filtro == Filtro.Libri) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Libri }
+                        Linguetta("Cestino", R.drawable.ic_delete, sezione == 0 && stato.filtro == Filtro.Cestino, nCestino) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Cestino }
+                        if (Lezioni.DISPONIBILE) Linguetta("Lezioni", R.drawable.ic_auto_stories, sezione == 1) { stato.schermata = Schermata.Lezione }
+                        Linguetta("Impostazioni", R.drawable.ic_settings, sezione == 2) { stato.schermata = Schermata.Impostazioni }
+                    }
+                    // Cerca, ordina e importa servono solo alle note: nelle altre sezioni la pillola si ritira.
+                    AnimatedVisibility(visible = sezione == 0, enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = 380f)) + fadeIn(), exit = scaleOut(tween(120)) + fadeOut(tween(100))) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Ricerca(stato)
+                    Box {
+                        var menuOrdine by remember { mutableStateOf(false) }
+                        BottoneIcona(R.drawable.ic_sort, "Ordina") { menuOrdine = true }
+                        DropdownMenu(menuOrdine, { menuOrdine = false }) {
+                            OrdineNote.entries.forEach { o ->
+                                DropdownMenuItem(
+                                    text = { Text(o.nome, fontWeight = if (o == stato.preferenze.ordineNote) FontWeight.Bold else null) },
+                                    onClick = { stato.preferenze.impostaOrdineNote(o); menuOrdine = false },
+                                )
+                            }
+                        }
+                    }
+                    if (onModificaNotebook != null) BottoneIcona(R.drawable.ic_edit_note, "Modifica il notebook", onClick = onModificaNotebook)
+                    if (stato.filtro == Filtro.Cestino) BottoneIcona(R.drawable.ic_delete, "Svuota il cestino", onClick = onSvuota)
+                    else BottoneIcona(R.drawable.ic_picture_as_pdf, "Importa un PDF", onClick = onImporta)
+                    }
+                    }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Una sezione dell'app: la scelta attiva si espande in una pillola scura con l'etichetta (a molla), le altre restano compatte con la sola icona. */
+@Composable
+private fun Linguetta(testo: String, icona: Int, attiva: Boolean, conteggio: Int = 0, onClick: () -> Unit) {
+    val interazione = remember { MutableInteractionSource() }
+    val sfondo by androidx.compose.animation.animateColorAsState(
+        if (attiva) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        spring(dampingRatio = 0.7f, stiffness = 320f), label = "linguetta",
+    )
+    val colore = if (attiva) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val orizzontale by animateDpAsState(if (attiva) 20.dp else 14.dp, spring(dampingRatio = 0.5f, stiffness = 380f), label = "orizzontale")
+    val pop by animateFloatAsState(if (attiva) 1.25f else 1f, spring(dampingRatio = 0.3f, stiffness = 420f), label = "pop")
+    Surface(
+        onClick = onClick, interactionSource = interazione, shape = CircleShape, color = sfondo,
+        shadowElevation = if (attiva) 4.dp else 1.dp,
+        modifier = Modifier.premibile(interazione),
+    ) {
+        Row(Modifier.height(48.dp).padding(horizontal = orizzontale), verticalAlignment = Alignment.CenterVertically) {
+            Icona(icona, testo, Modifier.graphicsLayer { scaleX = pop; scaleY = pop }, dimensione = 22.dp, tinta = colore)
+            AnimatedVisibility(
+                visible = attiva,
+                enter = expandHorizontally(spring(dampingRatio = 0.5f, stiffness = 380f)) + fadeIn(tween(220)),
+                exit = shrinkHorizontally(spring(dampingRatio = 0.8f, stiffness = 500f)) + fadeOut(tween(100)),
+            ) {
+                Text(testo, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = colore, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 10.dp))
+            }
+            if (conteggio > 0) {
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier.height(22.dp).androidx_widthIn().clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("$conteggio", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onPrimaryContainer) }
+            }
+        }
+    }
+}
+
+private fun Modifier.androidx_widthIn(): Modifier = this.then(Modifier.widthIn(min = 22.dp))
+
+@Composable
+private fun Ricerca(stato: StatoApp) {
+    var aperta by rememberSaveable { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AnimatedVisibility(
+            visible = aperta,
+            enter = expandHorizontally(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) + fadeIn(),
+            exit = shrinkHorizontally(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) + fadeOut(),
+        ) {
+            Box(
+                Modifier.width(260.dp).height(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(horizontal = 18.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (stato.ricerca.isEmpty()) Text("Cerca nelle note", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                BasicTextField(
+                    value = stato.ricerca, onValueChange = { stato.ricerca = it }, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        BottoneIcona(if (aperta) R.drawable.ic_close else R.drawable.ic_search, if (aperta) "Chiudi la ricerca" else "Cerca") {
+            aperta = !aperta
+            if (!aperta) stato.ricerca = ""
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Chip(testo: String, selezionato: Boolean, puntino: Color?, icona: Int? = null, onLungo: (() -> Unit)? = null, onClick: () -> Unit) {
+    val interazione = remember { MutableInteractionSource() }
+    FilterChip(
+        selected = selezionato,
+        onClick = onClick,
+        interactionSource = interazione,
+        label = { Text(testo, style = MaterialTheme.typography.labelLarge) },
+        leadingIcon = when {
+            puntino != null -> ({ Box(Modifier.size(10.dp).clip(CircleShape).background(puntino)) })
+            icona != null -> ({ Icona(icona, null, dimensione = 18.dp) })
+            else -> null
+        },
+        shape = CircleShape,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+        border = FilterChipDefaults.filterChipBorder(true, selezionato, borderColor = Color.Transparent, selectedBorderColor = Color.Transparent),
+        modifier = Modifier.premibile(interazione).then(
+            if (onLungo != null) Modifier.combinedClickable(interactionSource = interazione, indication = null, onLongClick = onLungo, onClick = onClick) else Modifier,
+        ),
+    )
+}
+
+@Composable
+private fun Vuoto(stato: StatoApp) {
+    Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(128.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icona(R.drawable.ic_draw, null, dimensione = 56.dp, tinta = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(if (stato.ricerca.isNotBlank()) "Nessun risultato" else if (stato.filtro == Filtro.Cestino) "Il cestino è vuoto" else if (stato.filtro == Filtro.Libri) "Nessun libro" else "Nessuna nota qui", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(8.dp))
+        if (stato.filtro != Filtro.Cestino) Text(
+            "Tocca «Nuova nota» oppure premi due volte il tasto della penna\ntenendola vicina allo schermo.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun SharedTransitionScope.SchedaNota(
+    stato: StatoApp,
+    n: NotaInfo,
+    selezionata: Boolean,
+    inSelezione: Boolean,
+    animazione: AnimatedVisibilityScope,
+    onClick: () -> Unit,
+    onLungo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interazione = remember { MutableInteractionSource() }
+    val colori = LocalTrattoColors.current
+    val forma = MaterialTheme.shapes.large
+    Column(
+        modifier
+            .comparsaMolla()
+            .premibile(interazione)
+            .combinedClickable(interactionSource = interazione, indication = null, onClick = onClick, onLongClick = onLungo),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1000f / 1414f)
+                .sharedBounds(rememberSharedContentState("nota-${n.id}"), animazione, clipInOverlayDuringTransition = OverlayClip(forma))
+                .shadow(if (selezionata) 0.dp else 1.dp, forma, spotColor = Color(0x1F26231B))
+                .clip(forma)
+                .background(colori.paper)
+                .border(
+                    if (selezionata) BorderStroke(4.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                    forma,
+                ),
+        ) {
+            val img = anteprima(stato, n)
+            if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            val letta = if (n.inLibri && n.pagine > 1) stato.preferenze.paginaLibro(n.id).coerceIn(0, n.pagine - 1) else 0
+            if (n.inLibri && letta == 0) Etichetta("Libro", Modifier.align(Alignment.BottomStart).padding(8.dp))
+            // Libro iniziato: a che punto sei (pagina e barra), cosi' si vede subito cosa riprendere.
+            if (letta > 0) Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text("p. ${letta + 1} di ${n.pagine} \u00b7 ${(letta + 1) * 100 / n.pagine}%", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                Box(Modifier.padding(top = 5.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.35f))) {
+                    Box(Modifier.fillMaxWidth((letta + 1f) / n.pagine).fillMaxHeight().background(Color.White))
+                }
+            }
+            if (n.preferita) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)), contentAlignment = Alignment.Center) {
+                Icona(R.drawable.ic_star_filled, "Preferita", tinta = VirgolaGiallo, dimensione = 18.dp)
+            }
+            if (inSelezione) {
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(8.dp).size(24.dp).clip(CircleShape)
+                        .background(if (selezionata) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f))
+                        .border(1.5.dp, if (selezionata) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { if (selezionata) Icona(R.drawable.ic_check, null, tinta = MaterialTheme.colorScheme.onPrimary, dimensione = 16.dp) }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(titoloDi(n), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            (if (n.eliminata > 0) "Resta ${Cestino.giorniRimasti(n.eliminata, System.currentTimeMillis())} g" else quando(n.modificata)) + if (n.pagine > 1) " · ${n.pagine} pagine" else "",
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+        )
+    }
+}
+
+/** Le schede compaiono in sequenza solo alla prima apertura della libreria. */
+/** Le schede entrano a cascata: salgono, si ingrandiscono, si raddrizzano e rimbalzano appena. */
+private fun Modifier.comparsaMolla(): Modifier = composed {
+    val comparsa = remember { Animatable(if (Comparse.gia) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (comparsa.value < 1f) {
+            delay((Comparse.prossimo++).coerceAtMost(8) * 16L)
+            comparsa.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 700f))
+        }
+    }
+    LaunchedEffect(Unit) { delay(500); Comparse.gia = true }
+    val dy = with(LocalDensity.current) { 28.dp.toPx() }
+    graphicsLayer {
+        val p = comparsa.value
+        alpha = (p * 1.6f).coerceIn(0f, 1f)
+        translationY = (1f - p) * dy
+        scaleX = 0.8f + 0.2f * p
+        scaleY = 0.8f + 0.2f * p
+        rotationZ = (1f - p) * -3f
+    }
+}
+
+private object Comparse {
+    var gia = false
+    var prossimo = 0
+}
+
+@Composable
+private fun Etichetta(testo: String, modifier: Modifier) {
+    Box(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 10.dp, vertical = 3.dp)) {
+        Text(testo, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onPrimary)
+    }
+}
+
+/** Titolo di un gruppo di libri (un notebook) nella sezione Libri. */
+private class IntestazioneGruppo(val chiave: String, val testo: String)
+
+private val cacheAnteprime = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
+
+@Composable
+private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
+    // Un libro (PDF) ha una copertina fissa: si crea e si legge una volta sola, poi resta in cache.
+    // Una nota normale cambia con le modifiche, quindi la chiave segue l'ultima modifica.
+    val chiave = if (n.inLibri) "pdf/${n.id}" else "${n.id}/${n.modificata}/${stato.versioneAnteprime}"
+    val img by produceState(cacheAnteprime.get(chiave), chiave) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                val f: File = if (n.inLibri) {
+                    CopertinaPdf.crea(stato.archivio, n.id)
+                    CopertinaPdf.file(stato.archivio, n.id)
+                } else stato.archivio.fileAnteprima(n.id)
+                if (!f.exists()) null else BitmapFactory.decodeFile(f.path)?.asImageBitmap()?.also { cacheAnteprime.put(chiave, it) }
+            }
+        }
+    }
+    return img
+}
+
+fun titoloDi(n: NotaInfo): String = n.titolo.ifBlank { "Nota del " + DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN).format(Instant.ofEpochMilli(n.creata).atZone(ZoneId.systemDefault())) }
+
+fun quando(ms: Long): String {
+    val t = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+    val oggi = LocalDate.now()
+    val ora = DateTimeFormatter.ofPattern("HH:mm").format(t)
+    return when (t.toLocalDate()) {
+        oggi -> "Oggi, $ora"
+        oggi.minusDays(1) -> "Ieri, $ora"
+        else -> DateTimeFormatter.ofPattern(if (t.year == oggi.year) "d MMM" else "d MMM yyyy", Locale.ITALIAN).format(t)
+    }
+}
+
+@Composable
+private fun DialogoCartella(cartella: Cartella?, onChiudi: () -> Unit, onElimina: (() -> Unit)? = null, onCopertina: (() -> Unit)? = null, copertinaDisegnata: Boolean = false, onCopertinaGenerata: (() -> Unit)? = null, onInAlto: (() -> Unit)? = null, onPdf: (() -> Unit)? = null, onConferma: (String, Int) -> Unit) {
+    var nome by remember { mutableStateOf(cartella?.nome ?: "") }
+    var colore by remember { mutableStateOf(ColoriCartelle.first()) }
+    AlertDialog(
+        onDismissRequest = onChiudi,
+        title = { Text(if (cartella == null) "Nuovo notebook" else "Modifica notebook") },
+        text = {
+            Column {
+                OutlinedTextField(nome, { nome = it }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (onCopertina != null) TextButton({ onCopertina(); onChiudi() }, Modifier.padding(top = 8.dp)) { Text(if (copertinaDisegnata) "Modifica la copertina disegnata" else "Disegna la tua copertina") }
+                if (copertinaDisegnata && onCopertinaGenerata != null) TextButton({ onCopertinaGenerata(); onChiudi() }) { Text("Usa la copertina generata") }
+                if (onInAlto != null) TextButton({ onInAlto(); onChiudi() }) { Text("Porta in alto") }
+                if (onPdf != null) TextButton({ onPdf(); onChiudi() }) { Text("Esporta tutto in un PDF") }
+            }
+        },
+        confirmButton = {
+            TextButton({ if (nome.isNotBlank()) { onConferma(nome.trim(), colore); onChiudi() } }, enabled = nome.isNotBlank()) { Text(if (cartella == null) "Crea" else "Salva") }
+        },
+        dismissButton = {
+            Row {
+                if (onElimina != null) TextButton({ onElimina(); onChiudi() }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
+                TextButton(onChiudi) { Text("Annulla") }
+            }
+        },
+    )
+}
+
+
+private fun nomeSfondo(s: it.frumorn.tratto.data.Sfondo) = when (s) {
+    it.frumorn.tratto.data.Sfondo.BIANCO -> "Bianco"
+    it.frumorn.tratto.data.Sfondo.RIGHE -> "Righe"
+    it.frumorn.tratto.data.Sfondo.QUADRETTI -> "Quadretti"
+    it.frumorn.tratto.data.Sfondo.PUNTINI -> "Puntini"
+    it.frumorn.tratto.data.Sfondo.CORNELL -> "Cornell"
+    it.frumorn.tratto.data.Sfondo.AGENDA -> "Agenda"
+    it.frumorn.tratto.data.Sfondo.PLANNER -> "Planner"
+}
+
+/**
+ * Schermata intera per creare un notebook: nome, colore e modello di pagina. La griglia dei modelli
+ * si adatta da sola: poche colonne in verticale, di piu' in orizzontale.
+ */
+@Composable
+private fun SchermataNuovoNotebook(
+    suggerito: String,
+    sfondoIniziale: it.frumorn.tratto.data.Sfondo,
+    onChiudi: () -> Unit,
+    onCrea: (String, Int, it.frumorn.tratto.data.Sfondo) -> Unit,
+) {
+    var nome by remember { mutableStateOf(suggerito) }
+    var colore by remember { mutableStateOf(ColoriCartelle.first()) }
+    var sfondo by remember { mutableStateOf(sfondoIniziale) }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onChiudi,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BottoneIcona(R.drawable.ic_arrow_back, "Indietro", dimensione = 44.dp, onClick = onChiudi)
+                    OutlinedTextField(
+                        nome, { nome = it }, singleLine = true, modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.large,
+                        trailingIcon = { if (nome.isNotEmpty()) BottoneIcona(R.drawable.ic_close, "Cancella il nome", dimensione = 40.dp) { nome = "" } },
+                    )
+                    androidx.compose.material3.Button(
+                        onClick = { onCrea(nome.trim(), colore, sfondo); onChiudi() },
+                        enabled = nome.isNotBlank(),
+                        modifier = Modifier.height(52.dp),
+                    ) { Text("Avanti") }
+                }
+                LazyVerticalGrid(
+                    GridCells.Adaptive(112.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column {
+                            Text("Copertina Virgola", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(24.dp))
+                            Text("Modello di pagina", style = MaterialTheme.typography.titleMedium)
+                            Text(nomeSfondo(sfondo), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    items(it.frumorn.tratto.data.Sfondo.entries.toList()) { s ->
+                        val scelto = s == sfondo
+                        Column(Modifier.clickable { sfondo = s }, horizontalAlignment = Alignment.Start) {
+                            androidx.compose.foundation.Canvas(
+                                Modifier.fillMaxWidth().aspectRatio(1f / 1.414f).clip(MaterialTheme.shapes.medium).background(Color.White)
+                                    .border(if (scelto) 3.dp else 1.dp, if (scelto) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),
+                            ) {
+                                val linea = Color(0xFFE0DDD2).copy(alpha = 0.85f)
+                                val w = size.width; val h = size.height
+                                when (s) {
+                                    it.frumorn.tratto.data.Sfondo.BIANCO -> Unit
+                                    it.frumorn.tratto.data.Sfondo.RIGHE -> {
+                                        var y = h * 0.14f
+                                        while (y < h) { drawLine(linea, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(w, y), 1.5f); y += h / 16f }
+                                    }
+                                    it.frumorn.tratto.data.Sfondo.QUADRETTI -> {
+                                        val p = w / 10f
+                                        var x = p; while (x < w) { drawLine(linea, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, h), 1.5f); x += p }
+                                        var y = p; while (y < h) { drawLine(linea, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(w, y), 1.5f); y += p }
+                                    }
+                                    it.frumorn.tratto.data.Sfondo.PUNTINI -> {
+                                        val p = w / 9f
+                                        var y = p; while (y < h) { var x = p; while (x < w) { drawCircle(linea, 2.2f, androidx.compose.ui.geometry.Offset(x, y)); x += p }; y += p }
+                                    }
+                                    else -> {
+                                        val l = it.frumorn.tratto.pdf.lineeSfondo(s, it.frumorn.tratto.data.Foglio.ALTEZZA)
+                                        val k = w / it.frumorn.tratto.data.Foglio.LARGHEZZA
+                                        var i = 0
+                                        while (i < l.size) { drawLine(linea, androidx.compose.ui.geometry.Offset(l[i] * k, l[i + 1] * k), androidx.compose.ui.geometry.Offset(l[i + 2] * k, l[i + 3] * k), 1.5f); i += 4 }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(nomeSfondo(s), style = MaterialTheme.typography.labelLarge, color = if (scelto) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun TitoloSezione(testo: String, modifier: Modifier = Modifier, azione: (@Composable () -> Unit)? = null) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(testo, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        azione?.invoke()
+    }
+}
+
+/** Un notebook in home: la sua copertina (una nota su cui hai scritto o disegnato) con il dorso del suo colore. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SchedaNotebook(
+    stato: StatoApp,
+    cartella: Cartella,
+    copertina: NotaInfo?,
+    quante: Int,
+    onClick: () -> Unit,
+    onLungo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interazione = remember { MutableInteractionSource() }
+    val colori = LocalTrattoColors.current
+    val forma = MaterialTheme.shapes.large
+    val colore = VirgolaGiallo
+    Column(
+        modifier
+            .comparsaMolla()
+            .premibile(interazione)
+            .combinedClickable(interactionSource = interazione, indication = null, onClick = onClick, onLongClick = onLungo),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1000f / 1414f)
+                .clip(forma)
+                .background(colori.paper)
+                .border(BorderStroke(1.dp, colore.copy(alpha = 0.35f)), forma),
+        ) {
+            val img = copertina?.let { anteprima(stato, it) }
+            if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else CopertinaGenerata(cartella.nome, cartella.id, colore)
+            // Il dorso del quaderno.
+            Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(18.dp).background(lerp(colore, Color.Black, 0.2f)))
+            // Quante note contiene, in una pillola del colore del notebook.
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(10.dp).clip(CircleShape).background(colore).padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+                Text("$quante", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = VirgolaInchiostro)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(cartella.nome, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            if (quante == 1) "1 nota" else "$quante note",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+        )
+    }
+}
+
+/** La copertina di default: gradiente del colore del notebook, un motivo geometrico (diverso per ogni notebook), l'iniziale gigante e il nome. */
+@Composable
+private fun CopertinaGenerata(nome: String, id: String, colore: Color) {
+    val testo = VirgolaInchiostro
+    val motivo = (id.hashCode() and 0x7fffffff) % 4
+    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(lerp(colore, Color.White, 0.28f), colore, lerp(colore, Color.Black, 0.3f))))) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val segno = testo.copy(alpha = 0.15f)
+            when (motivo) {
+                0 -> for (i in 1..5) drawCircle(segno, radius = w * 0.22f * i, center = Offset(w, h * 0.16f), style = Stroke(width = w * 0.03f))
+                1 -> {
+                    val passo = w / 6f
+                    var y = passo
+                    while (y < h) {
+                        var x = passo
+                        while (x < w) { drawCircle(segno, radius = passo * 0.15f, center = Offset(x, y)); x += passo }
+                        y += passo
+                    }
+                }
+                2 -> {
+                    var k = -h
+                    while (k < w) { drawLine(segno, Offset(k, h), Offset(k + h, 0f), strokeWidth = w * 0.04f); k += w * 0.17f }
+                }
+                else -> {
+                    drawCircle(segno, radius = w * 0.6f, center = Offset(w * 0.15f, h * 0.95f))
+                    drawCircle(segno, radius = w * 0.3f, center = Offset(w * 0.95f, h * 0.3f))
+                }
+            }
+        }
+        Text(
+            nome.trim().take(1).uppercase(),
+            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 84.sp, lineHeight = 88.sp, fontWeight = FontWeight.ExtraBold),
+            color = testo.copy(alpha = 0.92f),
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 30.dp, top = 12.dp),
+        )
+        Text(
+            nome, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = testo,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 28.dp, end = 58.dp, bottom = 16.dp),
+        )
+    }
+}
+
+@Composable
+private fun SchedaNuovoNotebook(onClick: () -> Unit) {
+    val forma = MaterialTheme.shapes.large
+    Column(Modifier.comparsaMolla().clip(forma).clickable(onClick = onClick)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1000f / 1414f).clip(forma)
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface), contentAlignment = Alignment.Center) {
+                Icona(R.drawable.ic_add, "Nuovo notebook", dimensione = 32.dp, tinta = VirgolaGiallo)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Nuovo notebook", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.accentoTesto, maxLines = 1)
+    }
+}

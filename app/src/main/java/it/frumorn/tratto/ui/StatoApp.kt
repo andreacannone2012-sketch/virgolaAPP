@@ -1,0 +1,284 @@
+package it.frumorn.tratto.ui
+
+import android.content.Context
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
+import it.frumorn.tratto.data.Archivio
+import it.frumorn.tratto.data.NotaInfo
+import it.frumorn.tratto.data.Preferenze
+import it.frumorn.tratto.data.Sfondo
+import it.frumorn.tratto.data.Tratto
+import it.frumorn.tratto.editor.Anteprima
+import it.frumorn.tratto.editor.Documento
+import it.frumorn.tratto.ink.Pennelli
+import it.frumorn.tratto.scrittura.Trascrittore
+import it.frumorn.tratto.pdf.CopertinaPdf
+import it.frumorn.tratto.pdf.PdfSfondo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Job
+import java.io.File
+
+sealed interface Schermata {
+    data object Libreria : Schermata
+    /** [origine] e' la chiave dell'elemento da cui parte l'animazione di apertura. */
+    data class Editor(val id: String, val origine: String) : Schermata
+    data object Impostazioni : Schermata
+    /** Le lezioni con l'AI: solo nella versione completa (nella libera la schermata e' vuota). */
+    data object Lezione : Schermata
+}
+
+sealed interface Filtro {
+    data object Tutte : Filtro
+    data object Preferite : Filtro
+    data object Libri : Filtro
+    data object Cestino : Filtro
+    data class InCartella(val id: String) : Filtro
+}
+
+/** [immagine] e' un data URL JPEG. */
+class RichiestaLezione(val immagine: String)
+
+/** Stato di tutta l'app: schermata corrente, filtri della libreria e operazioni sulle note. */
+class StatoApp(private val context: Context, val archivio: Archivio, val preferenze: Preferenze) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    var schermata by mutableStateOf<Schermata>(Schermata.Libreria)
+    /** Un'immagine da far spiegare alla sezione Lezioni (arriva dalla selezione col lazo nell'editor). */
+    var richiestaLezione by mutableStateOf<RichiestaLezione?>(null)
+    /** L'id di una lezione da riaprire appena si entra nella sezione Lezioni (arriva dal menu di una nota nata da una lezione). */
+    var lezioneDaAprire by mutableStateOf<String?>(null)
+    /** Pagina del libro da mostrare in modalita' libro appena si apre la nota-libro (arriva da «Vai al libro» negli appunti). */
+    var libroApriPagina by mutableStateOf<Int?>(null)
+    var filtro by mutableStateOf<Filtro>(Filtro.Tutte)
+    var ricerca by mutableStateOf("")
+    var indiceCaricato by mutableStateOf(false)
+        private set
+    /** Cresce quando cambia una copertina: la libreria ricarica le immagini. */
+    var versioneAnteprime by mutableIntStateOf(0)
+
+    /** Testo cercabile di ogni nota, in minuscolo: scrittura a mano trascritta e caselle di testo. */
+    val testiRicerca = mutableStateMapOf<String, String>()
+    private var indicizzando = false
+    private var primaIndicizzazione = true
+
+    /**
+     * Tiene aggiornato [testiRicerca] in sottofondo. La scrittura a mano si legge solo se il modello e' gia'
+     * scaricato (non scarica niente da solo); le caselle di testo si indicizzano sempre. Rilegge solo le note
+     * cambiate dall'ultima volta, e rifa' quelle indicizzate senza modello quando il modello arriva.
+     */
+    fun indicizza() {
+        if (indicizzando) return
+        indicizzando = true
+        scope.launch {
+            try {
+                if (primaIndicizzazione) { primaIndicizzazione = false; delay(3000) }
+                withContext(Dispatchers.IO) {
+                    val ocr = Trascrittore.DISPONIBILE && runCatching { Trascrittore.modelloPronto(context) }.getOrDefault(false)
+                    for (n in archivio.note.value.toList()) {
+                        val stamp = "${n.modificata}:${if (ocr) 1 else 0}"
+                        val salvato = archivio.leggiRicerca(n.id)
+                        if (salvato != null && salvato.first == stamp) { testiRicerca[n.id] = salvato.second; continue }
+                        val parti = ArrayList<String>()
+                        runCatching {
+                            if (ocr) for (p in archivio.pagine(n.id)) {
+                                val tratti = archivio.tratti(n.id, p.id)
+                                if (tratti.isNotEmpty()) parti += Trascrittore.trascrivi(context, tratti)
+                            }
+                        }
+                        parti += archivio.testoNota(n.id)
+                        val testo = parti.joinToString("\n").lowercase().trim()
+                        archivio.salvaRicerca(n.id, stamp, testo)
+                        testiRicerca[n.id] = testo
+                    }
+                }
+            } finally {
+                indicizzando = false
+            }
+        }
+    }
+
+    /** Tratti copiati con il lazo, incollabili in qualsiasi nota. */
+    var appunti: List<Tratto> = emptyList()
+
+    /**
+     * Immagini e caselle di testo copiate con il lazo insieme ai tratti. Per le immagini c'e' anche il
+     * file: incollando in un'altra nota lo si ricopia li'.
+     */
+    var appuntiOggetti: List<Pair<it.frumorn.tratto.data.Oggetto, File?>> = emptyList()
+
+    init {
+        Pennelli.sensibilita = preferenze.sensibilita
+    }
+
+    fun caricaIndice() {
+        scope.launch {
+            withContext(Dispatchers.IO) { archivio.caricaIndice(); archivio.svuotaScaduti() }
+            indiceCaricato = true
+            rigeneraAnteprimeMancanti()
+        }
+    }
+
+    /** Job per la rigenerazione delle anteprime, per poterlo annullare. */
+    private var jobAnteprime: Job? = null
+
+    /** 
+     * Crea in sottofondo le copertine che mancano (note importate o ripristinate da un backup).
+     * Ottimizzato per ridurre il carico e migliorare la reattività dell'app.
+     */
+    private fun rigeneraAnteprimeMancanti() {
+        jobAnteprime?.cancel() // Annulla lavoro precedente se l'utente chiude la libreria
+        jobAnteprime = scope.launch {
+            var fatte = 0
+            withContext(Dispatchers.IO) {
+                // Delay ridotto per una risposta più veloce, ma sufficiente per il primo fotogramma
+                delay(500)
+                
+                // Priorità: prima le note inLibri con CopertinaPdf, poi anteprime mancanti per data di modifica
+                
+                // Prima: copertine PDF (massimo 5)
+                for (n in archivio.note.value.filter { it.inLibri && !CopertinaPdf.esiste(archivio, it.id) }.take(5)) {
+                    runCatching { if (CopertinaPdf.crea(archivio, n.id)) fatte++ }
+                }
+                
+                // Poi: altre anteprime mancanti (massimo 10), ordinate per data di modifica più recente
+                for (n in archivio.note.value
+                    .filter { !archivio.fileAnteprima(it.id).exists() }
+                    .sortedByDescending { it.modificata }
+                    .take(10)) {
+                    // Con timeout per non bloccare troppo: 5 secondi massimo per nota
+                    runCatching {
+                        withTimeoutOrNull(5_000) {
+                            val d = Documento(archivio, n).also { it.apri() }
+                            val f = archivio.filePdf(n.id)
+                            val pdf = if (f.exists()) PdfSfondo(f) {} else null
+                            pdf.use { sfondo ->
+                                if (sfondo != null && d.pagine.firstOrNull()?.pagina?.pdfPagina == 0) {
+                                    repeat(10) { if (sfondo.immagine(0, Anteprima.LARGHEZZA_PX) == null) Thread.sleep(50) }
+                                }
+                                Anteprima.crea(archivio, d, sfondo)
+                            }
+                        }
+                        fatte++
+                    }
+                }
+            }
+            if (fatte > 0) versioneAnteprime++
+        }
+    }
+
+    fun apri(info: NotaInfo, origine: String = "nota-${info.id}") {
+        schermata = Schermata.Editor(info.id, origine)
+    }
+
+    /** Crea una nota vuota e la apre subito. */
+    fun nuovaNota(origine: String = "nuova", sfondo: Sfondo? = null) {
+        scope.launch {
+            val cartella = (filtro as? Filtro.InCartella)?.id
+            val info = withContext(Dispatchers.IO) {
+                archivio.caricaIndice()
+                // Un notebook ha il suo modello di pagina; altrimenti quello predefinito dell'app.
+                val s = sfondo ?: archivio.cartelle.value.find { it.id == cartella }?.sfondo ?: preferenze.sfondoPredefinito
+                archivio.nuovaNota(s, cartella)
+            }
+            indiceCaricato = true
+            schermata = Schermata.Editor(info.id, origine)
+        }
+    }
+
+    /** Importa un PDF come nota annotabile. */
+    fun importaPdf(uri: Uri) {
+        scope.launch {
+            Toast.makeText(context, "Importo il PDF…", Toast.LENGTH_SHORT).show()
+            val risultato = withContext(Dispatchers.IO) {
+                runCatching {
+                    archivio.caricaIndice()
+                    val tmp = File(context.cacheDir, "import.pdf")
+                    context.contentResolver.openInputStream(uri)!!.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                    val pagine = PdfSfondo.dimensioni(tmp)
+                    require(pagine.isNotEmpty()) { "Il PDF non ha pagine" }
+                    val titolo = nomeFile(uri)?.removeSuffix(".pdf")?.removeSuffix(".PDF") ?: "PDF"
+                    val cartella = (filtro as? Filtro.InCartella)?.id
+                    archivio.notaDaPdf(titolo, cartella, { dest -> if (!tmp.renameTo(dest)) tmp.copyTo(dest, overwrite = true) }, pagine).also { tmp.delete() }
+                }
+            }
+            risultato.onSuccess { schermata = Schermata.Editor(it.id, "nuova") }
+                .onFailure {
+                    android.util.Log.w("Importa", "PDF non importato", it)
+                    Toast.makeText(context, "Non riesco ad aprire il PDF: potrebbe essere danneggiato, protetto da password o troppo pesante.", Toast.LENGTH_LONG).show()
+                }
+        }
+    }
+
+    private fun nomeFile(uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+
+    fun inBackground(azione: () -> Unit) {
+        scope.launch(Dispatchers.IO) { azione() }
+    }
+
+    /** "Elimina" mette nel cestino; per sempre si cancella da dentro il cestino. */
+    fun elimina(ids: Set<String>) = inBackground { archivio.nelCestino(ids) }
+    fun ripristina(ids: Set<String>) = inBackground { archivio.ripristina(ids) }
+    fun eliminaPerSempre(ids: Set<String>) = inBackground { archivio.elimina(ids); ids.forEach { preferenze.dimenticaNota(it) } }
+    fun svuotaCestino() = inBackground { val ids = archivio.cestino.value.map { it.id }; archivio.svuotaCestino(); ids.forEach { preferenze.dimenticaNota(it) } }
+    fun preferita(id: String, si: Boolean) = inBackground { archivio.preferita(id, si) }
+    fun inLibri(ids: Set<String>, si: Boolean) = inBackground { ids.forEach { archivio.inLibri(it, si) } }
+    fun sposta(ids: Set<String>, cartella: String?) = inBackground { ids.forEach { archivio.sposta(it, cartella) } }
+    fun rinomina(id: String, titolo: String) = inBackground { archivio.rinomina(id, titolo) }
+
+    /** Crea il notebook e apre subito la sua copertina: una nota su cui scrivere e disegnare, che la libreria mostra come copertina. */
+    fun nuovaCartella(nome: String, colore: Int, sfondo: Sfondo? = null) {
+        scope.launch {
+            val copertina = withContext(Dispatchers.IO) {
+                archivio.caricaIndice()
+                val c = archivio.nuovaCartella(nome, colore, sfondo)
+                archivio.nuovaNota(Sfondo.BIANCO, c.id, "Copertina", copertina = true)
+            }
+            indiceCaricato = true
+            schermata = Schermata.Editor(copertina.id, "nuova")
+        }
+    }
+
+    /** Riapre la copertina di un notebook (e la crea se non c'e', per i notebook fatti prima delle copertine). */
+    fun modificaCopertina(cartellaId: String) {
+        scope.launch {
+            val copertina = withContext(Dispatchers.IO) {
+                archivio.caricaIndice()
+                archivio.usaCopertinaDisegnata(cartellaId, true)
+                archivio.copertinaDi(cartellaId) ?: archivio.nuovaNota(Sfondo.BIANCO, cartellaId, "Copertina", copertina = true)
+            }
+            schermata = Schermata.Editor(copertina.id, "nuova")
+        }
+    }
+    fun eliminaCartella(id: String) {
+        if ((filtro as? Filtro.InCartella)?.id == id) filtro = Filtro.Tutte
+        inBackground { archivio.eliminaCartella(id) }
+    }
+
+    /** Esporta tutte le note del notebook in un solo PDF e apre la condivisione. */
+    fun esportaNotebook(c: it.frumorn.tratto.data.Cartella) {
+        scope.launch {
+            runCatching { it.frumorn.tratto.ui.esporta.Esporta.condividiNotebook(context, archivio, c) }
+                .onFailure { Toast.makeText(context, "Esportazione non riuscita: ${it.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    fun impostaSensibilita(v: Float) {
+        preferenze.impostaSensibilita(v)
+        Pennelli.sensibilita = v
+    }
+}

@@ -1,0 +1,3 @@
+Caveat e Patrick Hand sono distribuiti con la SIL Open Font License 1.1
+(https://openfontlicense.org). Incolla qui il testo completo, con le righe di copyright,
+dal file OFL.txt incluso nello zip scaricato da Google Fonts per ciascun carattere.

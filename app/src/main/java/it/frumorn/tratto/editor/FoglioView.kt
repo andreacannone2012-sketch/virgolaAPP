@@ -1,0 +1,765 @@
+package it.frumorn.tratto.editor
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.RenderNode
+import android.view.View
+import androidx.core.content.res.ResourcesCompat
+import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
+import it.frumorn.tratto.R
+import it.frumorn.tratto.data.Penna
+import it.frumorn.tratto.data.Sfondo
+import it.frumorn.tratto.pdf.PdfSfondo
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Disegna le pagine della nota una sotto l'altra, con scorrimento e zoom.
+ *
+ * Coordinate "mondo": ogni pagina e' larga 1000 unita'; le pagine sono impilate in verticale con
+ * uno spazio di [SPAZIO] unita'. Lo schermo si ottiene con x * scala + tx, y * scala + ty.
+ *
+ * I tratti finiti di ogni pagina sono registrati in un RenderNode alla scala corrente: durante lo
+ * scorrimento si ridisegna solo il nodo (costo quasi nullo), e il nodo si rifa' quando la pagina
+ * cambia o quando lo zoom si ferma su una scala diversa.
+ */
+class FoglioView(context: Context) : View(context) {
+    var documento: Documento? = null
+        set(v) { field = v; cache.clear(); requestLayout(); invalidate() }
+    var pdf: PdfSfondo? = null
+    
+    /** Flag per disattivare temporaneamente il rendering del PDF durante la scrittura. */
+    var disegnaPdf = true
+
+    /** Riquadro evidenziato (indice della pagina, rettangolo in unita' di pagina): «Riascolta la lezione». */
+    var evidenziato: Pair<Int, RectF>? = null
+        set(v) { field = v; invalidate() }
+    private val pEvidenzia = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    var scala = 1f
+        private set
+    var tx = 0f
+        private set
+    var ty = 0f
+        private set
+    /** Spazio in pixel coperto dalle barre in alto: la prima pagina parte sotto. */
+    var spazioSopra = 0f
+        set(v) {
+            val prima = field
+            field = v
+            if (ty == prima || ty == -0f) ty = v
+            if (soloPagina >= 0 && prima != v) adattaPagina() else limita()
+            invalidate()
+        }
+
+    /**
+     * Pixel in basso coperti da qualcosa (tastiera e barra del testo mentre si scrive in una casella):
+     * si puo' scorrere oltre la fine della nota di altrettanto, cosi' anche l'ultima riga resta visibile.
+     */
+    var spazioSotto = 0f
+        set(v) { field = v; limita(); invalidate() }
+
+    var pizzicando = false
+        set(v) { field = v; if (!v) invalidate() }
+
+    var colorePagina = Color.WHITE
+    var coloreScrivania = Color.rgb(217, 216, 206)
+    var coloreRighe = Color.rgb(224, 221, 210)
+    var coloreAccento = Color.rgb(255, 202, 38)
+
+    /**
+     * Pixel di cui il foglio e' tirato oltre la fine dell'ultima pagina: sotto compare una pagina
+     * tratteggiata, che diventa vera se si rilascia oltre [sogliaTirata].
+     */
+    var tirata = 0f
+        set(v) { field = v; invalidate() }
+    var sogliaTirata = 1f
+    /** Vero mentre il dito sta tirando: al rilascio la pagina tratteggiata sparisce subito. */
+    var paginaFantasma = false
+        set(v) { field = v; invalidate() }
+
+    /** Tratti da non disegnare perche' li sta mostrando qualcun altro (es. il lazo mentre li sposta). */
+    var nascosti: Set<Long> = emptySet()
+        set(v) { field = v; rifaiCache() }
+
+    /** Oggetti da non disegnare: spostati dalla selezione o in modifica nel campo di testo. */
+    var oggettiNascosti: Set<String> = emptySet()
+        set(v) { if (field != v) { field = v; rifaiCache() } }
+
+    /** Le immagini delle note, decodificate in sottofondo: quando una e' pronta si ridisegnano le pagine. */
+    val immagini = ImmaginiEditor { rifaiCache() }
+
+    /** Le pagine registrate nei RenderNode vanno ridisegnate (e' cambiato qualcosa fuori dalla pagina). */
+    fun rifaiCache() {
+        cache.values.forEach { it.daRifare = true }
+        invalidate()
+    }
+
+    /** Libera le risorse native (PdfRenderer, cache bitmap, executor). Da chiamare quando la vista non serve piu'. */
+    fun release() {
+        pdf?.close()
+        pdf = null
+        cache.values.forEach { it.nodo.discardDisplayList(); it.recente.discardDisplayList() }
+        cache.clear()
+        immagini.svuota()
+        documento = null
+        evidenziato = null
+    }
+
+    /** Chiamato quando cambia la pagina visibile o la trasformazione. */
+    var alMovimento: (() -> Unit)? = null
+
+    private val renderer = CanvasStrokeRenderer.create()
+    private val densita = resources.displayMetrics.density
+    private val pCarta = Paint(Paint.ANTI_ALIAS_FLAG).apply { setShadowLayer(10f * densita, 0f, 2f * densita, Color.argb(40, 31, 23, 71)) }
+    /** La carta senza ombra: quando la pagina riempie la vista (zoom) i suoi bordi non si vedono e l'ombra sfocata sarebbe lavoro inutile per la GPU. */
+    private val pCartaPiatta = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pRighe = Paint().apply { strokeWidth = 0f }
+    private val pPunti = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val pBitmap = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val rett = RectF()
+    private val m = Matrix()
+    private val pFantasma = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 1.6f * densita
+        pathEffect = DashPathEffect(floatArrayOf(10 * densita, 7 * densita), 0f)
+    }
+    private val pFantasmaPieno = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pSegno = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * densita; strokeCap = Paint.Cap.ROUND }
+    private val pTesto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER; textSize = 15 * densita
+        typeface = runCatching { ResourcesCompat.getFont(context, R.font.manrope_semibold) }.getOrNull()
+    }
+
+    /**
+     * Cache grafica di una pagina: [nodo] ha sfondo, oggetti e i tratti fino a [inBase]; [recente] ha i tratti
+     * aggiunti dopo. Scrivendo si rifa' solo [recente] (pochi tratti), non tutta la pagina a ogni tratto.
+     */
+    private class CachePagina(val nodo: RenderNode, val recente: RenderNode) {
+        var versione = -1
+        var struttura = -1
+        var inBase = 0
+        var scala = 0f
+        var sfondo: Sfondo? = null
+        var conSfondo = false
+        var haRecente = false
+        var daRifare = true
+    }
+    private val cache = HashMap<PaginaViva, CachePagina>()
+
+    /** Posizione verticale (in unita' mondo) dell'inizio di ogni pagina. */
+    fun cimaPagina(i: Int): Float {
+        val d = documento ?: return 0f
+        var y = MARGINE_ALTO
+        for (k in 0 until i) y += d.pagine[k].pagina.altezza + SPAZIO
+        return y
+    }
+
+    fun altezzaTotale(): Float {
+        val d = documento ?: return 0f
+        return MARGINE_ALTO + d.pagine.sumOf { (it.pagina.altezza + SPAZIO).toDouble() }.toFloat() + MARGINE_BASSO
+    }
+
+    /** Scala che fa entrare la pagina in larghezza, con un piccolo margine. */
+    fun scalaAdatta(): Float {
+        if (width == 0) return 1f
+        val margine = if (width > height) 0.18f else 0.035f
+        return width * (1f - 2 * margine) / LARGHEZZA
+    }
+
+    fun scalaMin() = scalaAdatta() * 0.5f
+    fun scalaMax() = scalaAdatta() * 5f
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        if (oldw == 0) {
+            scala = scalaAdatta()
+            tx = (w - LARGHEZZA * scala) / 2f
+            ty = spazioSopra
+        } else {
+            // Mantiene il punto al centro dello schermo dopo una rotazione.
+            val cx = (oldw / 2f - tx) / scala
+            val cy = (oldh / 2f - ty) / scala
+            scala = scalaAdatta()
+            tx = w / 2f - cx * scala
+            ty = h / 2f - cy * scala
+        }
+        if (soloPagina >= 0) adattaPagina() else limita()
+    }
+
+    fun trasla(dx: Float, dy: Float) {
+        tx += dx; ty += dy
+        limita()
+        invalidate()
+        alMovimento?.invoke()
+        alleaMovimento()
+    }
+
+    fun zoom(fattore: Float, fx: Float, fy: Float, spostaX: Float = 0f, spostaY: Float = 0f) {
+        val nuova = (scala * fattore).coerceIn(scalaMin(), scalaMax())
+        val f = nuova / scala
+        // Il centro e lo spostamento arrivano dal contenitore dell'intera doppia pagina:
+        // fx puo' quindi cadere anche oltre il bordo di questa singola vista.
+        tx = fx + spostaX - (fx - tx) * f
+        ty = fy + spostaY - (fy - ty) * f
+        scala = nuova
+        limita()
+        invalidate()
+        alMovimento?.invoke()
+        alleaMovimento()
+    }
+
+    fun impostaVista(s: Float, x: Float, y: Float) {
+        scala = s.coerceIn(scalaMin(), scalaMax()); tx = x; ty = y
+        limita(); invalidate(); alMovimento?.invoke()
+        alleaMovimento()
+    }
+
+    /** Modalita' libro: la vista mostra solo questa pagina, intera nel pannello (-1 = tutte le pagine, come sempre). */
+    var soloPagina = -1
+        private set
+
+    /** Vero se la pagina sta tutta in larghezza nel pannello (zoom normale): allora non c'e' niente da scorrere di lato. */
+    fun paginaIntera(): Boolean = soloPagina >= 0 && width > 0 && LARGHEZZA * scala <= width + 1f
+
+    /**
+     * Doppia pagina: da che parte sta il dorso del libro rispetto a questo pannello.
+     * 1 = a destra (pannello di sinistra), -1 = a sinistra (pannello di destra), 0 = nessuno (pagina al centro).
+     * Cosi' le due pagine si toccano quasi al centro, come in un libro vero, e non restano staccate.
+     */
+    var dorso = 0
+        set(v) {
+            if (field == v) return
+            field = v
+            if (soloPagina >= 0) { adattaPagina(); invalidate(); alMovimento?.invoke() }
+        }
+
+    /**
+     * L'altra vista della doppia pagina (libro con libro, appunti con appunti): zoom e scorrimento sono uniti,
+     * le due pagine si muovono insieme come un unico foglio largo due pannelli.
+     */
+    var compagno: FoglioView? = null
+
+    private val unito get() = soloPagina >= 0 && dorso != 0 && compagno?.let { it.soloPagina >= 0 && it.dorso == -dorso } == true
+
+    /**
+     * Nel foglio unito, vero se il punto [x] (coordinata di questa vista) cade sulla pagina della vista compagna
+     * (la sua parte sconfinata oltre il dorso) e non sulla pagina di questa vista.
+     */
+    fun cadeSullaPaginaCompagna(x: Float): Boolean {
+        if (!unito) return false
+        return if (dorso > 0) x > tx + LARGHEZZA * scala + margineDorso else x < tx - margineDorso
+    }
+
+    /** Il distacco tra la pagina di destra e quella di sinistra, nel foglio unito. */
+    private fun scartoDestra(largo: Float) = largo + 2 * margineDorso - width
+
+    /** Il [tx] che questa vista deve avere perche' la pagina di sinistra stia in [txSx] (e viceversa). */
+    private fun txDaSinistra(txSx: Float, largo: Float) = if (dorso > 0) txSx else txSx + scartoDestra(largo)
+    private fun txSinistra(largo: Float) = if (dorso > 0) tx else tx - scartoDestra(largo)
+
+    /** Copia la trasformazione dall'altra vista (la sua pagina e' dall'altra parte del dorso). */
+    private fun copiaDa(o: FoglioView) {
+        if (!unito || width == 0) return
+
+        // Le due viste condividono lo stesso sistema di coordinate dello schermo, ma non
+        // quello verticale del documento: ogni pagina ha una propria cima nel documento.
+        // Copiare ty direttamente fa quindi saltare la pagina compagna quando si zooma.
+        // Manteniamo invece allineate le cime delle due pagine, trasferendo la trasformazione
+        // dalla coordinata documento della pagina sorgente a quella della pagina destinazione.
+        val scalaComune = o.scala
+        val cimaOrigine = o.cimaPagina(o.soloPagina)
+        val cimaDestinazione = cimaPagina(soloPagina)
+
+        scala = scalaComune
+        ty = o.ty + (cimaOrigine - cimaDestinazione) * scalaComune
+        tx = txDaSinistra(o.txSinistra(LARGHEZZA * scalaComune), LARGHEZZA * scalaComune)
+        limita(); invalidate(); alMovimento?.invoke()
+    }
+
+    private fun alleaMovimento() { if (unito) compagno?.copiaDa(this) }
+
+    /** Distanza tra la pagina e il dorso (ciascuna delle due pagine ne lascia la meta'). */
+    private val margineDorso get() = 1.5f * densita
+
+    /** Posizione orizzontale di una pagina che sta tutta nel pannello: al centro, oppure contro il dorso. */
+    private fun xPaginaIntera(largo: Float): Float = when {
+        soloPagina >= 0 && dorso > 0 -> width - largo - margineDorso
+        soloPagina >= 0 && dorso < 0 -> margineDorso
+        else -> (width - largo) / 2f
+    }
+
+    fun mostraSoloPagina(i: Int) {
+        soloPagina = i
+        adattaPagina()
+        invalidate(); alMovimento?.invoke()
+        // Quando entrambe le pagine sono pronte, la seconda adatta una volta sola
+        // la trasformazione della coppia e la condivide con la prima.
+        alleaMovimento()
+    }
+
+    fun mostraTuttePagine() {
+        // Se la modalita' libro non e' attiva non cambia nulla: niente callback ne' ridisegno inutili.
+        if (soloPagina < 0) return
+        soloPagina = -1
+        limita(); invalidate(); alMovimento?.invoke()
+    }
+
+    /** Fa entrare tutta la pagina mostrata nel pannello, al centro. */
+    private fun adattaPagina() {
+        val d = documento ?: return
+        val p = d.pagine.getOrNull(soloPagina) ?: return
+        if (width == 0 || height == 0) return
+        val disponibile = (height - spazioSopra - spazioSotto).toFloat().coerceAtLeast(1f)
+        // Con il dorso la pagina puo' occupare quasi tutta la larghezza del pannello; da sola resta un po' staccata dai bordi.
+        val largoUtile = if (dorso != 0) width - margineDorso - 6 * densita else width * 0.92f
+        val altezzaDoppia = if (unito) {
+            val altra = compagno?.let { vistaAltra ->
+                vistaAltra.documento?.pagine?.getOrNull(vistaAltra.soloPagina)?.pagina?.altezza
+            } ?: p.pagina.altezza
+            max(p.pagina.altezza, altra)
+        } else p.pagina.altezza
+        scala = min(largoUtile / LARGHEZZA, disponibile / altezzaDoppia).coerceIn(scalaMin(), scalaMax())
+        tx = xPaginaIntera(LARGHEZZA * scala)
+        ty = spazioSopra - cimaPagina(soloPagina) * scala
+        limita()
+    }
+
+    /** Porta in vista l'inizio della pagina [i]. */
+    fun vaiAPagina(i: Int) {
+        ty = -cimaPagina(i) * scala + spazioSopra
+        limita(); invalidate(); alMovimento?.invoke()
+    }
+
+    /** Impedisce di perdere di vista le pagine. */
+    fun limita() {
+        if (width == 0) return
+        val largo = LARGHEZZA * scala
+        if (unito) {
+            // Foglio unito: le due pagine insieme sono larghe 2 pannelli; si limita il bordo sinistro del foglio, non quello di una pagina.
+            val totale = 2 * largo + 2 * margineDorso
+            val sx = if (totale <= 2 * width) width - largo - margineDorso
+            else txSinistra(largo).coerceIn(2 * width - totale - 24 * densita, 24 * densita)
+            tx = txDaSinistra(sx, largo)
+        } else {
+            tx = if (largo <= width) xPaginaIntera(largo) else tx.coerceIn(width - largo - 24 * densita, 24 * densita)
+        }
+        val doc = documento
+        if (unito && doc != null && soloPagina in doc.pagine.indices) {
+            // Il limite verticale appartiene alla coppia: se le due pagine hanno altezze diverse,
+            // si usa quella piu' alta. In questo modo il dorso resta allineato anche ai bordi.
+            val altra = compagno
+            val paginaAltra = altra?.let { vistaAltra ->
+                vistaAltra.documento?.pagine?.getOrNull(vistaAltra.soloPagina)
+            }
+            val altezzaLocale = doc.pagine[soloPagina].pagina.altezza
+            val altezzaAltra = paginaAltra?.pagina?.altezza ?: altezzaLocale
+            val altaPagina = max(altezzaLocale, altezzaAltra) * scala
+            val cima = cimaPagina(soloPagina) * scala
+            val bordoAlto = ty + cima
+            // I margini verticali possono differire tra le due viste (es. la barra in basso e' registrata
+            // solo su una): per la coppia si usano i piu' grandi, cosi' i due limiti coincidono.
+            val sopra = max(spazioSopra, altra?.spazioSopra ?: 0f)
+            val sotto = max(spazioSotto, altra?.spazioSotto ?: 0f)
+            val disponibile = (height - sopra - sotto).toFloat()
+            val minimo = min(sopra, height - sotto - altaPagina)
+            val nuovoBordoAlto = if (altaPagina <= disponibile) {
+                sopra + (disponibile - altaPagina) / 2f
+            } else {
+                bordoAlto.coerceIn(minimo, sopra)
+            }
+            ty = nuovoBordoAlto - cima
+            return
+        }
+        if (soloPagina >= 0 && doc != null && soloPagina < doc.pagine.size) {
+            // Modalita' pagina singola: si scorre solo dentro la pagina mostrata; se ci sta tutta, resta al centro.
+            val cima = cimaPagina(soloPagina) * scala
+            val altaPagina = doc.pagine[soloPagina].pagina.altezza * scala
+            val disponibile = (height - spazioSopra - spazioSotto).toFloat()
+            ty = if (altaPagina <= disponibile) spazioSopra + (disponibile - altaPagina) / 2f - cima
+            else (spazioSopra - cima).let { massimo -> ty.coerceIn(min(massimo, height - spazioSotto - cima - altaPagina), massimo) }
+            return
+        }
+        val alto = altezzaTotale() * scala
+        val minTy = min(spazioSopra, height - spazioSotto - alto)
+        ty = ty.coerceIn(minTy, spazioSopra)
+    }
+
+    val limiteTy: ClosedFloatingPointRange<Float>
+        get() {
+            val doc = documento
+            if (soloPagina >= 0 && doc != null && soloPagina < doc.pagine.size) {
+                val cima = cimaPagina(soloPagina) * scala
+                val altezzaLocale = doc.pagine[soloPagina].pagina.altezza
+                val altezzaAltra = if (unito) {
+                    compagno?.let { vistaAltra ->
+                        vistaAltra.documento?.pagine?.getOrNull(vistaAltra.soloPagina)?.pagina?.altezza
+                    } ?: altezzaLocale
+                } else altezzaLocale
+                val altaPagina = max(altezzaLocale, altezzaAltra) * scala
+                val disponibile = (height - spazioSopra - spazioSotto).toFloat()
+                if (altaPagina <= disponibile) return (spazioSopra + (disponibile - altaPagina) / 2f - cima).let { it..it }
+                val massimo = spazioSopra - cima
+                return min(massimo, height - spazioSotto - cima - altaPagina)..massimo
+            }
+            return min(spazioSopra, height - spazioSotto - altezzaTotale() * scala)..spazioSopra
+        }
+    val limiteTx: ClosedFloatingPointRange<Float>
+        get() {
+            val largo = LARGHEZZA * scala
+            if (unito) {
+                val totale = 2 * largo + 2 * margineDorso
+                if (totale <= 2 * width) return txDaSinistra(width - largo - margineDorso, largo).let { it..it }
+                return txDaSinistra(2 * width - totale - 24 * densita, largo)..txDaSinistra(24 * densita, largo)
+            }
+            return if (largo <= width) xPaginaIntera(largo).let { it..it } else (width - largo - 24 * densita)..(24 * densita)
+        }
+
+    /** Indice della pagina sotto un punto dello schermo, o -1. */
+    fun paginaSotto(x: Float, y: Float, tolleranza: Float = 0f): Int {
+        val d = documento ?: return -1
+        val wy = (y - ty) / scala
+        val wx = (x - tx) / scala
+        if (wx < -tolleranza || wx > LARGHEZZA + tolleranza) return -1
+        var cima = MARGINE_ALTO
+        for ((i, p) in d.pagine.withIndex()) {
+            if (wy >= cima - tolleranza && wy <= cima + p.pagina.altezza + tolleranza) return if (soloPagina < 0 || i == soloPagina) i else -1
+            cima += p.pagina.altezza + SPAZIO
+        }
+        return -1
+    }
+
+    /** Pagina piu' vicina al centro dello schermo. */
+    fun paginaCorrente(): Int {
+        val d = documento ?: return 0
+        if (soloPagina >= 0 && soloPagina < d.pagine.size) return soloPagina
+        val cy = (height / 2f - ty) / scala
+        var cima = MARGINE_ALTO
+        for ((i, p) in d.pagine.withIndex()) {
+            if (cy < cima + p.pagina.altezza + SPAZIO / 2) return i
+            cima += p.pagina.altezza + SPAZIO
+        }
+        return d.pagine.lastIndex
+    }
+
+    /** Matrice schermo -> coordinate della pagina [i]. */
+    fun schermoAPagina(i: Int, out: Matrix = Matrix()): Matrix {
+        out.setTranslate(-tx, -ty)
+        out.postScale(1f / scala, 1f / scala)
+        out.postTranslate(0f, -cimaPagina(i))
+        return out
+    }
+
+    /** Matrice coordinate della pagina [i] -> schermo. */
+    fun paginaASchermo(i: Int, out: Matrix = Matrix()): Matrix {
+        out.setTranslate(0f, cimaPagina(i))
+        out.postScale(scala, scala)
+        out.postTranslate(tx, ty)
+        return out
+    }
+
+    fun pagineVisibili(): IntRange {
+        val d = documento ?: return IntRange.EMPTY
+        if (soloPagina >= 0 && soloPagina < d.pagine.size) return soloPagina..soloPagina
+        val alto = -ty / scala
+        val basso = (height - ty) / scala
+        var primo = -1; var ultimo = -1
+        var cima = MARGINE_ALTO
+        for ((i, p) in d.pagine.withIndex()) {
+            val fine = cima + p.pagina.altezza
+            if (fine >= alto && cima <= basso) { if (primo < 0) primo = i; ultimo = i }
+            cima = fine + SPAZIO
+        }
+        return if (primo < 0) IntRange.EMPTY else primo..ultimo
+    }
+
+    private fun nomePerf() = if (dorso > 0) "SX" else if (dorso < 0) "DX" else "1P"
+
+    override fun onDraw(canvas: Canvas) {
+        val t0 = System.nanoTime()
+        try { disegnaTutto(canvas) } finally {
+            val ms = (System.nanoTime() - t0) / 1_000_000.0
+            if (ms > 6.0) android.util.Log.d("TrattoPerf", "draw ${nomePerf()} %.1f ms (tratti pagina: ${documento?.pagine?.getOrNull(soloPagina)?.tratti?.size}, hw=${canvas.isHardwareAccelerated})".format(ms))
+        }
+    }
+
+    private fun disegnaTutto(canvas: Canvas) {
+        canvas.drawColor(coloreScrivania)
+        val d = documento ?: return
+        val salvato = canvas.save()
+        if (tirata > 0f) canvas.translate(0f, -tirata)
+        pCarta.color = colorePagina
+        pRighe.color = coloreRighe
+        pPunti.color = coloreRighe
+        disegnaPagine(canvas, d)
+        // Foglio unico: la pagina compagna puo' sconfinare oltre il dorso, quindi la si disegna
+        // anche qui, spostata di un pannello; il ritaglio sui bordi della vista fa il resto.
+        if (unito) compagno?.let { c ->
+            val cd = c.documento
+            // Solo se la pagina compagna entra davvero in questa vista (a zoom basso resta tutta nel suo pannello).
+            val entra = if (dorso > 0) c.tx < 0f else c.tx + LARGHEZZA * c.scala > width
+            if (cd != null && entra) {
+                val k = canvas.save()
+                canvas.translate(if (dorso > 0) width.toFloat() else -width.toFloat(), 0f)
+                c.disegnaPagine(canvas, cd)
+                canvas.restoreToCount(k)
+            }
+        }
+        if (paginaFantasma && tirata > 0f) disegnaPaginaNuova(canvas, d)
+        canvas.restoreToCount(salvato)
+    }
+
+    internal fun disegnaPagine(canvas: Canvas, d: Documento) {
+        pRighe.color = coloreRighe
+        pPunti.color = coloreRighe
+        for (i in pagineVisibili()) {
+            val p = d.pagine[i]
+            val cima = cimaPagina(i)
+            val sx = tx
+            val sy = ty + cima * scala
+            val w = LARGHEZZA * scala
+            val h = p.pagina.altezza * scala
+            rett.set(sx, sy, sx + w, sy + h)
+            val colorCarta = if (p.pagina.colore != 0) p.pagina.colore else colorePagina
+            pCarta.color = colorCarta
+            pCartaPiatta.color = colorCarta
+            // L'ombra e' una sfocatura grande quanto la pagina, ridisegnata a ogni fotogramma: la si fa solo se un bordo si vede.
+            val margine = 16f * densita
+            val copre = rett.left < -margine && rett.top < -margine && rett.right > width + margine && rett.bottom > height + margine
+            canvas.drawRect(rett, if (copre) pCartaPiatta else pCarta)
+
+            val s = canvas.save()
+            canvas.clipRect(rett)
+            val pdfPagina = p.pagina.pdfPagina
+            // Skip PDF rendering durante la scrittura per ridurre il lag
+            val bmp: Bitmap? = if (pdfPagina >= 0 && disegnaPdf) pdf?.immagine(pdfPagina, w.toInt()) else null
+            // Righe e quadretti si registrano una volta sola nella cache della pagina (insieme ai tratti), invece di
+            // ridisegnare centinaia di linee a ogni fotogramma di scorrimento e zoom.
+            val sfondoNellaCache = bmp == null && pdfPagina < 0 && p.caricata && canvas.isHardwareAccelerated
+            if (bmp != null) canvas.drawBitmap(bmp, null, rett, pBitmap)
+            else if (!sfondoNellaCache) disegnaSfondo(canvas, p.pagina.sfondo, sx, sy, p.pagina.altezza)
+
+            if (p.caricata) disegnaTratti(canvas, p, sx, sy, sfondoNellaCache)
+            evidenziato?.let { (pi, r) ->
+                if (pi == i) {
+                    val q = RectF(sx + r.left * scala, sy + r.top * scala, sx + r.right * scala, sy + r.bottom * scala)
+                    val raggio = 10f * densita
+                    pEvidenzia.style = Paint.Style.FILL; pEvidenzia.color = coloreAccento; pEvidenzia.alpha = 48
+                    canvas.drawRoundRect(q, raggio, raggio, pEvidenzia)
+                    pEvidenzia.style = Paint.Style.STROKE; pEvidenzia.strokeWidth = 3f * densita; pEvidenzia.alpha = 220
+                    canvas.drawRoundRect(q, raggio, raggio, pEvidenzia)
+                }
+            }
+            canvas.restoreToCount(s)
+        }
+    }
+
+    /** La pagina tratteggiata che compare tirando oltre la fine della nota. */
+    private fun disegnaPaginaNuova(c: Canvas, d: Documento) {
+        val progresso = (tirata / sogliaTirata).coerceIn(0f, 1f)
+        val pronta = progresso >= 1f
+        val cima = ty + cimaPagina(d.pagine.size) * scala
+        val w = LARGHEZZA * scala
+        val h = (d.pagine.lastOrNull()?.pagina?.altezza ?: it.frumorn.tratto.data.Foglio.ALTEZZA) * scala
+        val r = 4f * densita
+        rett.set(tx, cima, tx + w, cima + h)
+        if (pronta) {
+            pFantasmaPieno.color = coloreAccento; pFantasmaPieno.alpha = 26
+            c.drawRoundRect(rett, r, r, pFantasmaPieno)
+        }
+        pFantasma.color = coloreAccento; pFantasma.alpha = (90 + 165 * progresso).toInt()
+        c.drawRoundRect(rett, r, r, pFantasma)
+        // Il segno "+" e la scritta stanno al centro della parte di pagina che si vede.
+        val basso = min(cima + h, height + tirata)
+        val cy = (cima + basso) / 2f - 10 * densita
+        val cx = tx + w / 2f
+        val raggio = 20 * densita
+        pSegno.color = coloreAccento; pSegno.alpha = pFantasma.alpha
+        c.save()
+        c.rotate(90f * progresso, cx, cy)
+        c.drawCircle(cx, cy, raggio, pSegno)
+        c.drawLine(cx - 0.45f * raggio, cy, cx + 0.45f * raggio, cy, pSegno)
+        c.drawLine(cx, cy - 0.45f * raggio, cx, cy + 0.45f * raggio, pSegno)
+        c.restore()
+        pTesto.color = coloreAccento; pTesto.alpha = pFantasma.alpha
+        val testo = if (pronta) "Rilascia per aggiungere una pagina" else "Continua a tirare per una pagina nuova"
+        c.drawText(testo, cx, cy + raggio + 26 * densita, pTesto)
+    }
+
+    private val cacheModelli = HashMap<Pair<Sfondo, Float>, FloatArray>()
+
+    private fun disegnaSfondo(c: Canvas, sfondo: Sfondo, sx: Float, sy: Float, altezza: Float) {
+        when (sfondo) {
+            Sfondo.BIANCO -> Unit
+            Sfondo.RIGHE -> {
+                var y = RIGHE_INIZIO
+                while (y < altezza - 40f) {
+                    val py = sy + y * scala
+                    c.drawLine(sx + 60f * scala, py, sx + (LARGHEZZA - 60f) * scala, py, pRighe)
+                    y += PASSO_RIGHE
+                }
+            }
+            Sfondo.QUADRETTI -> {
+                var x = PASSO_QUADRETTI
+                while (x < LARGHEZZA) { c.drawLine(sx + x * scala, sy, sx + x * scala, sy + altezza * scala, pRighe); x += PASSO_QUADRETTI }
+                var y = PASSO_QUADRETTI
+                while (y < altezza) { c.drawLine(sx, sy + y * scala, sx + LARGHEZZA * scala, sy + y * scala, pRighe); y += PASSO_QUADRETTI }
+            }
+            Sfondo.CORNELL, Sfondo.AGENDA, Sfondo.PLANNER -> {
+                val l = cacheModelli.getOrPut(sfondo to altezza) { it.frumorn.tratto.pdf.lineeSfondo(sfondo, altezza) }
+                var i = 0
+                while (i < l.size) { c.drawLine(sx + l[i] * scala, sy + l[i + 1] * scala, sx + l[i + 2] * scala, sy + l[i + 3] * scala, pRighe); i += 4 }
+            }
+            Sfondo.PUNTINI -> {
+                val r = max(1.2f * densita, 1.1f * scala)
+                var y = PASSO_QUADRETTI
+                while (y < altezza) {
+                    var x = PASSO_QUADRETTI
+                    while (x < LARGHEZZA) { c.drawCircle(sx + x * scala, sy + y * scala, r, pPunti); x += PASSO_QUADRETTI }
+                    y += PASSO_QUADRETTI
+                }
+            }
+        }
+    }
+
+    /** Oggetti e tratti della pagina: gli oggetti sotto, l'inchiostro sopra, tutto nello stesso RenderNode. */
+    private fun disegnaTratti(canvas: Canvas, p: PaginaViva, sx: Float, sy: Float, conSfondo: Boolean = false) {
+        if (!canvas.isHardwareAccelerated) {
+            m.setScale(scala, scala); m.postTranslate(sx, sy)
+            disegnaOggettiSu(canvas, p, m)
+            disegnaTrattiSu(canvas, p, m)
+            return
+        }
+        val c = cache.getOrPut(p) { CachePagina(RenderNode("pagina"), RenderNode("recenti")) }
+        val scalaDiversa = abs(c.scala - scala) > 0.001f
+        val tratti = synchronized(p) { p.tratti.size }
+        val cambiata = c.versione != p.versione
+        // Si rifa' tutta la pagina se e' cambiato altro che un tratto aggiunto in coda, se la scala e' cambiata a zoom
+        // fermo, o se i recenti sono troppi (si fondono nel nodo principale). hasDisplayList: quando l'app va in secondo
+        // piano il sistema puo' liberare i nodi grafici, e al ritorno vanno ridisegnati anche se la pagina non e' cambiata.
+        val completa = c.daRifare || c.struttura != p.struttura || (scalaDiversa && (!pizzicando || cambiata)) ||
+            !c.nodo.hasDisplayList() || (c.haRecente && !c.recente.hasDisplayList()) ||
+            c.conSfondo != conSfondo || (conSfondo && c.sfondo != p.pagina.sfondo) || tratti - c.inBase > MAX_TRATTI_RECENTI
+        val w = (LARGHEZZA * scala).toInt().coerceAtLeast(1)
+        val h = (p.pagina.altezza * scala).toInt().coerceAtLeast(1)
+        if (completa) {
+            android.util.Log.d("TrattoPerf", "cache pagina COMPLETA ${nomePerf()}: tratti=$tratti daRifare=${c.daRifare} struttura=${c.struttura != p.struttura} scala=$scalaDiversa recenti=${tratti - c.inBase}")
+            c.nodo.setPosition(0, 0, w, h)
+            val rc = c.nodo.beginRecording(w, h)
+            m.setScale(scala, scala)
+            if (conSfondo) disegnaSfondo(rc, p.pagina.sfondo, 0f, 0f, p.pagina.altezza)
+            disegnaOggettiSu(rc, p, m)
+            synchronized(p) {
+                c.inBase = p.tratti.size
+                disegnaTrattiSu(rc, p, m)
+            }
+            c.nodo.endRecording()
+            if (c.haRecente) { c.recente.discardDisplayList(); c.haRecente = false }
+            c.versione = p.versione
+            c.struttura = p.struttura
+            c.scala = scala
+            c.sfondo = p.pagina.sfondo
+            c.conSfondo = conSfondo
+            c.daRifare = false
+        } else if (cambiata) {
+            // Solo tratti nuovi in coda: si registrano da soli, il resto della pagina resta com'e'.
+            c.recente.setPosition(0, 0, w, h)
+            val rc = c.recente.beginRecording(w, h)
+            m.setScale(scala, scala)
+            disegnaTrattiDa(rc, p, m, c.inBase)
+            c.recente.endRecording()
+            c.haRecente = true
+            c.versione = p.versione
+        }
+        val s = canvas.save()
+        canvas.translate(sx, sy)
+        if (abs(c.scala - scala) > 0.001f) canvas.scale(scala / c.scala, scala / c.scala)
+        canvas.drawRenderNode(c.nodo)
+        if (c.haRecente) canvas.drawRenderNode(c.recente)
+        canvas.restoreToCount(s)
+    }
+
+    /** Disegna solo i tratti dall'indice [da] in poi (quelli aggiunti dopo l'ultima registrazione completa della pagina). */
+    private fun disegnaTrattiDa(canvas: Canvas, p: PaginaViva, t: Matrix, da: Int) {
+        val nascosti = nascosti
+        val s = canvas.save()
+        canvas.concat(t)
+        synchronized(p) {
+            for (i in da until p.tratti.size) {
+                val tr = p.tratti[i]
+                if (tr.id in nascosti) continue
+                val st = p.stroke(tr) ?: continue
+                renderer.draw(canvas, st, t)
+            }
+        }
+        canvas.restoreToCount(s)
+    }
+
+    /** Disegna i tratti della pagina con la trasformazione pagina -> canvas [t]. */
+    fun disegnaTrattiSu(canvas: Canvas, p: PaginaViva, t: Matrix) {
+        val nascosti = nascosti
+        val s = canvas.save()
+        canvas.concat(t)
+        synchronized(p) {
+            // Prima gli evidenziatori, poi il resto: l'evidenziatore resta sotto l'inchiostro.
+            for (passata in 0..1) {
+                for (tr in p.tratti) {
+                    if ((tr.penna == Penna.EVIDENZIATORE) != (passata == 0)) continue
+                    if (tr.id in nascosti) continue
+                    val st = p.stroke(tr) ?: continue
+                    renderer.draw(canvas, st, t)
+                }
+            }
+        }
+        canvas.restoreToCount(s)
+    }
+
+    /** Disegna gli oggetti della pagina (tranne i nascosti) con la trasformazione pagina -> canvas [t]. */
+    fun disegnaOggettiSu(canvas: Canvas, p: PaginaViva, t: Matrix) {
+        val lista = synchronized(p) { if (p.oggetti.isEmpty()) return; ArrayList(p.oggetti) }
+        disegnaOggetti(canvas, lista, t, oggettiNascosti)
+    }
+
+    /** Disegna [oggetti] con la trasformazione pagina -> canvas [t] (anche quelli fuori pagina, come la selezione che si sposta). */
+    fun disegnaOggetti(canvas: Canvas, oggetti: List<it.frumorn.tratto.data.Oggetto>, t: Matrix, nascosti: Set<String> = emptySet()) {
+        val d = documento ?: return
+        val scalaPx = t.mapRadius(1f)
+        val s = canvas.save()
+        canvas.concat(t)
+        DisegnoOggetti.disegna(
+            canvas, oggetti, nascosti,
+            immagine = { im -> immagini.bitmap(d.fileImmagine(im.file), im.larghezza * scalaPx) },
+            impaginato = { Impaginazione.impaginato(it) },
+        )
+        canvas.restoreToCount(s)
+    }
+
+    fun disegnaStroke(canvas: Canvas, stroke: androidx.ink.strokes.Stroke, t: Matrix) {
+        val s = canvas.save()
+        canvas.concat(t)
+        renderer.draw(canvas, stroke, t)
+        canvas.restoreToCount(s)
+    }
+
+    fun dimenticaCache() {
+        cache.values.forEach { it.nodo.discardDisplayList(); it.recente.discardDisplayList() }
+        cache.clear()
+    }
+
+    companion object {
+        /** Oltre questo numero di tratti nuovi, i recenti si fondono nella cache principale della pagina. */
+        private const val MAX_TRATTI_RECENTI = 40
+        const val LARGHEZZA = 1000f
+        const val SPAZIO = 36f
+        const val MARGINE_ALTO = 24f
+        const val MARGINE_BASSO = 220f
+        const val PASSO_RIGHE = 38f
+        const val RIGHE_INIZIO = 120f
+        const val PASSO_QUADRETTI = 24f
+    }
+}

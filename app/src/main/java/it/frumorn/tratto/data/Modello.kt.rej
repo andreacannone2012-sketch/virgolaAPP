@@ -1,0 +1,11 @@
+--- app/src/main/java/it/frumorn/tratto/data/Modello.kt
++++ app/src/main/java/it/frumorn/tratto/data/Modello.kt
+@@ -41,6 +41,8 @@
+     val libroId: String? = null,
+     /** Per una nota-libro: la nota con gli appunti, una pagina per ogni pagina del libro. */
+     val appuntiId: String? = null,
++    /** Vero se il PDF e' stato messo tra i libri: solo questi compaiono nella sezione Libri. */
++    val inLibri: Boolean = false,
+ )
+ 
+ data class Pagina(

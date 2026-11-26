@@ -1,0 +1,211 @@
+package it.frumorn.tratto.ui.editor
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import it.frumorn.tratto.R
+import it.frumorn.tratto.ui.BottoneIcona
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Per muoversi dentro un libro: tutte le pagine in miniatura, l'indice del PDF (se ne ha uno),
+ * i segnalibri e le pagine su cui hai scritto o sottolineato. Toccando una pagina si va a quella.
+ */
+@Composable
+fun SfogliaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
+    var scheda by remember { mutableIntStateOf(0) }
+    val capitoli by produceState<List<SessioneEditor.Capitolo>?>(null) { value = s.capitoli() }
+    val vai = { p: Int -> s.vaiALibro(p); onChiudi() }
+
+    Dialog(onDismissRequest = onChiudi, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                    val nomi = listOf("Pagine", "Indice", "Segnalibri (${s.segnalibri.size})", "Segni")
+                    nomi.forEachIndexed { i, nome ->
+                        FilterChip(selected = scheda == i, onClick = { scheda = i }, label = { Text(nome) })
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (scheda) {
+                        0 -> Pagine(s, vai)
+                        1 -> Indice(s, capitoli, vai)
+                        2 -> Segnalibri(s, vai)
+                        else -> Segni(s, vai)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun miniatura(s: SessioneEditor, i: Int, larghezza: Int): ImageBitmap? {
+    val immagine by produceState<ImageBitmap?>(null, i) {
+        value = withContext(Dispatchers.Default) { s.miniatura(i, larghezza)?.asImageBitmap() }
+    }
+    return immagine
+}
+
+@Composable
+private fun Pagine(s: SessioneEditor, vai: (Int) -> Unit) {
+    val n = s.numeroPagine
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(110.dp),
+        modifier = Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items((0 until n).toList(), key = { it }) { i ->
+            val segnata = i in s.segnalibri
+            val attuale = i == s.paginaLibro
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().aspectRatio(0.707f).clickable { vai(i) },
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(if (attuale) 3.dp else 1.dp, if (attuale) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        miniatura(s, i, 240)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                    }
+                }
+                Text((if (segnata) "★ " else "") + s.nomePagina(i), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Indice(s: SessioneEditor, capitoli: List<SessioneEditor.Capitolo>?, vai: (Int) -> Unit) {
+    when {
+        capitoli == null -> Messaggio("Leggo l'indice del PDF...")
+        capitoli.isEmpty() -> Messaggio("Questo PDF non ha un indice incorporato. Usa le pagine in miniatura o i segnalibri.")
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            items(capitoli) { c ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { vai(c.pagina) }.padding(start = (c.livello * 20).dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(c.titolo, style = if (c.livello == 0) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Text(s.nomePagina(c.pagina), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Segnalibri(s: SessioneEditor, vai: (Int) -> Unit) {
+    val pagine = s.segnalibri.sorted()
+    if (pagine.isEmpty()) {
+        Messaggio("Nessun segnalibro. Tocca l'icona del segnalibro nella barra in basso per segnare la pagina in cui sei.")
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(pagine, key = { it }) { p ->
+            RigaPagina(s, p, "Pagina ${s.nomePagina(p)}", null, { vai(p) }) {
+                BottoneIcona(R.drawable.ic_close, "Togli il segnalibro") { s.togliSegnalibro(p) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Segni(s: SessioneEditor, vai: (Int) -> Unit) {
+    // Si rilegge quando cambiano gli appunti (versioneAppunti) o le pagine in vista.
+    val (elenco, tutte) = remember(s.versioneAppunti, s.paginaLibro) { s.pagineConSegni() }
+    if (elenco.isEmpty()) {
+        Messaggio(if (tutte) "Non hai ancora scritto né sottolineato nulla in questo libro." else "Sto ancora leggendo le pagine: riapri tra un momento.")
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (!tutte) Text("Alcune pagine si stanno ancora caricando: l'elenco potrebbe essere incompleto.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(elenco, key = { it.pagina }) { r ->
+                val parti = buildList {
+                    if (r.evidenziatore > 0) add(if (r.evidenziatore == 1) "1 evidenziazione" else "${r.evidenziatore} evidenziazioni")
+                    if (r.penna > 0) add(if (r.penna == 1) "1 tratto" else "${r.penna} tratti")
+                    if (r.appunti) add("appunti")
+                }
+                RigaPagina(s, r.pagina, "Pagina ${s.nomePagina(r.pagina)}", parti.joinToString(" · "), { vai(r.pagina) }, null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RigaPagina(s: SessioneEditor, pagina: Int, titolo: String, sotto: String?, onClick: () -> Unit, azione: (@Composable () -> Unit)?) {
+    val segnata = s.segnalibri.contains(pagina)
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = if (s.paginaLibro == pagina) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceContainer,
+        border = if (s.paginaLibro == pagina) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+    ) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(72.dp).aspectRatio(0.707f)) {
+                miniatura(s, pagina, 200)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                if (segnata) {
+                    Box(Modifier.padding(4.dp).align(Alignment.TopStart).size(12.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(titolo, style = MaterialTheme.typography.titleSmall)
+                if (!sotto.isNullOrEmpty()) Text(sotto, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            azione?.invoke()
+        }
+    }
+}
+
+@Composable
+private fun Messaggio(testo: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(testo, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

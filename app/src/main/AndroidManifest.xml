@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Il permesso INTERNET e il provider di ML Kit sono in src/completa/AndroidManifest.xml:
+         la versione libera non usa la rete. -->
+
+    <application
+        android:name=".TrattoApp"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/Tema.Tratto"
+        android:enableOnBackInvokedCallback="true"
+        android:supportsRtl="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="it.frumorn.tratto.NUOVA_NOTA" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Nota nuova da "assistente digitale" (pressione lunga del tasto di accensione o angolo in basso). -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.CREATE_NOTE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- "Apri con Tratto" e "Condividi con Tratto" per i PDF. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/scorciatoie" />
+        </activity>
+
+        <!-- Voce separata "Nuova nota" per il launcher, da usare per esempio con il doppio tocco di Lawnchair. -->
+        <activity-alias
+            android:name=".NuovaNota"
+            android:exported="true"
+            android:label="@string/nuova_nota"
+            android:icon="@drawable/scorciatoia_nuova"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="it.frumorn.tratto.azione" android:value="nuova" />
+        </activity-alias>
+
+        <!-- Nota rapida: foglietto sopra l'app in primo piano, in un task tutto suo e fuori dai recenti. -->
+        <activity
+            android:name=".notarapida.NotaRapidaActivity"
+            android:exported="false"
+            android:taskAffinity="it.frumorn.tratto.notarapida"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:theme="@style/Tema.Tratto.NotaRapida"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale" />
+
+        <!-- Voce "Nota rapida" per il launcher: il doppio tocco di Lawnchair sulla Home apre il foglietto. -->
+        <activity-alias
+            android:name=".NotaRapida"
+            android:exported="true"
+            android:label="@string/nota_rapida"
+            android:icon="@drawable/scorciatoia_nuova"
+            android:targetActivity=".notarapida.NotaRapidaActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <service
+            android:name=".ingressi.TileNuovaNota"
+            android:exported="true"
+            android:icon="@drawable/ic_edit_note"
+            android:label="@string/nuova_nota"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+        </service>
+
+        <service
+            android:name=".ingressi.TileNotaRapida"
+            android:exported="true"
+            android:icon="@drawable/ic_draw"
+            android:label="@string/nota_rapida"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+        </service>
+
+        <!-- File temporanei da condividere (PDF e immagini esportati). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.file"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/percorsi_condivisi" />
+        </provider>
+
+        <!-- WorkManager (backup automatico) parte su richiesta: TrattoApp e' il suo Configuration.Provider. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+            <!-- Emoji2 non serve (Android 16 ha gia' le emoji): niente lavoro in piu' all'avvio. -->
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+    </application>
+</manifest>

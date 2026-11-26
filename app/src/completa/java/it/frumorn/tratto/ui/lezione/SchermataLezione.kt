@@ -1,0 +1,837 @@
+package it.frumorn.tratto.ui.lezione
+
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.imePadding
+import androidx.activity.compose.BackHandler
+import java.io.File
+import it.frumorn.tratto.lezione.Ripasso
+import it.frumorn.tratto.lezione.StatoQuiz
+import androidx.core.content.FileProvider
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.horizontalScroll
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.net.Uri
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import it.frumorn.tratto.lezione.Annotazione
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import it.frumorn.tratto.R
+import it.frumorn.tratto.lezione.BloccoVisibile
+import it.frumorn.tratto.lezione.SessioneLezione
+import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.ui.Icona
+import it.frumorn.tratto.ui.Schermata
+import it.frumorn.tratto.ui.StatoApp
+import it.frumorn.tratto.ui.theme.LocalTrattoColors
+import it.frumorn.tratto.ui.theme.VirgolaGiallo
+import it.frumorn.tratto.ui.theme.accentoTesto
+import java.text.DateFormat
+import java.util.Date
+
+/**
+ * La sezione Lezioni: in alto i controlli, al centro la lavagna dove il testo dell'AI si scrive
+ * mentre la voce lo legge, in basso la domanda (a mano o con la tastiera).
+ */
+@Composable
+fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
+    val contesto = LocalContext.current
+    val s = remember { SessioneLezione(contesto, stato) }
+    DisposableEffect(s) { onDispose { s.chiudi() } }
+    // Nella libreria la scheda Lezioni si apre sull'elenco delle lezioni, come le note.
+    var elenco by remember { mutableStateOf(incorporata && stato.lezioneDaAprire == null && stato.richiestaLezione == null) }
+    LaunchedEffect(Unit) { s.ricaricaElenco() }
+    // Ripasso a carte dalle lezioni salvate.
+    val ripasso = remember { Ripasso(contesto, stato.archivio.radice) }
+    var inRipasso by remember { mutableStateOf(false) }
+    var nDaRivedere by remember { mutableStateOf(0) }
+    LaunchedEffect(s.salvate, inRipasso) { nDaRivedere = ripasso.daRivedere(s.salvate).size }
+    fun vaiAElenco() {
+        if (s.inEsecuzione && !s.inPausa) s.alternaPausa()
+        s.ricaricaElenco(); elenco = true
+    }
+    BackHandler(enabled = !incorporata || !elenco) {
+        if (elenco) elenco = false else if (incorporata) vaiAElenco() else stato.schermata = Schermata.Libreria
+    }
+
+    val colori = LocalTrattoColors.current
+    // Un esercizio scritto a mano in una nota, mandato qui con "Spiega" dalla selezione col lazo.
+    LaunchedEffect(stato.richiestaLezione) {
+        stato.richiestaLezione?.let { r -> stato.richiestaLezione = null; elenco = false; s.chiediConImmagine(r.immagine) }
+    }
+    // Dal menu di una nota nata da una lezione: «Rivedi la lezione».
+    LaunchedEffect(stato.lezioneDaAprire) {
+        stato.lezioneDaAprire?.let { id -> stato.lezioneDaAprire = null; elenco = false; s.apriPerId(id) }
+    }
+    val sfondoPannello = MaterialTheme.colorScheme.surfaceContainerHigh
+    LaunchedEffect(colori, s.pad, sfondoPannello) { s.pad.applicaColori(colori.paper.toArgb(), sfondoPannello.toArgb(), colori.paperLine.toArgb()) }
+
+    Box(if (incorporata) Modifier.fillMaxSize() else Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        BoxWithConstraints(
+            if (incorporata) Modifier.fillMaxSize().imePadding().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)
+            else Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
+        ) {
+            val barra: @Composable () -> Unit = {
+                BarraLezione(s, onElenco = { vaiAElenco() }, onIndietro = { stato.schermata = Schermata.Libreria }, conIndietro = !incorporata)
+            }
+            if (maxWidth >= 680.dp && maxHeight >= 420.dp) {
+                // Tablet: la lezione a sinistra, le domande e la scrittura a destra.
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.weight(1.55f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        barra()
+                        Lavagna(s, Modifier.weight(1f).fillMaxWidth())
+                    }
+                    PannelloDomanda(s, Modifier.weight(1f).fillMaxHeight())
+                }
+            } else {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    barra()
+                    Lavagna(s, Modifier.weight(1f).fillMaxWidth())
+                    PannelloDomanda(s, Modifier.fillMaxWidth().height(340.dp))
+                }
+            }
+        }
+        if (elenco) ElencoLezioni(s, incorporato = incorporata, nRipasso = nDaRivedere, onRipasso = { inRipasso = true }, onChiudi = { elenco = false }, onNuova = { s.svuota(); elenco = false })
+        if (inRipasso) SchermataRipasso(ripasso, s.salvate, onChiudi = { inRipasso = false })
+        if (s.chiediDove) DialogNotebook(s)
+        s.quiz?.let { QuizUi(s, it) }
+    }
+}
+
+private fun etichettaVelocita(v: Float): String {
+    val t = if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString().trimEnd('0')
+    return t.replace('.', ',') + "×"
+}
+
+@Composable
+private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: () -> Unit, conIndietro: Boolean = true) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (conIndietro) BottoneIcona(R.drawable.ic_arrow_back, "Indietro", onClick = onIndietro)
+        val c = rememberCaratteri()
+        Text(
+            s.lezione?.titolo ?: "Nuova lezione",
+            style = MaterialTheme.typography.headlineSmall.copy(fontFamily = c.mano, fontWeight = FontWeight.SemiBold, fontSize = 30.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 8.dp),
+        )
+        Onde(s.parlando && !s.inPausa)
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 1.dp) {
+            Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton(
+                    onClick = s::cambiaVelocita,
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    modifier = Modifier.height(40.dp),
+                ) { Text(etichettaVelocita(s.velocita)) }
+                BottoneIcona(
+                    if (s.muto) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+                    if (s.muto) "Attiva la voce" else "Silenzia",
+                    onClick = s::alternaMuto,
+                )
+                BottoneIcona(
+                    if (!s.inEsecuzione || s.inPausa) R.drawable.ic_play_arrow else R.drawable.ic_pause,
+                    if (!s.inEsecuzione) "Rileggi" else if (s.inPausa) "Riprendi" else "Pausa",
+                    attivo = s.lezione != null,
+                ) { if (!s.inEsecuzione) s.rileggi() else s.alternaPausa() }
+                BottoneIcona(R.drawable.ic_history, "Tutte le lezioni", onClick = onElenco)
+            }
+        }
+    }
+}
+
+/** Tre barrette che si muovono mentre la voce parla. */
+@Composable
+private fun Onde(attive: Boolean) {
+    Row(Modifier.height(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (attive) {
+            val t = rememberInfiniteTransition(label = "onde")
+            val a by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "a")
+            val b by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "b")
+            val c by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "c")
+            Box(Modifier.width(3.dp).height(20.dp * a).background(VirgolaGiallo, RoundedCornerShape(2.dp)))
+            Box(Modifier.width(3.dp).height(20.dp * b).background(VirgolaGiallo, RoundedCornerShape(2.dp)))
+            Box(Modifier.width(3.dp).height(20.dp * c).background(VirgolaGiallo, RoundedCornerShape(2.dp)))
+        } else {
+            repeat(3) { Box(Modifier.width(3.dp).height(5.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(2.dp))) }
+        }
+    }
+}
+
+@Composable
+private fun Lavagna(s: SessioneLezione, modifier: Modifier) {
+    val c = rememberCaratteri()
+    val scroll = rememberScrollState()
+    var segui by remember { mutableStateOf(true) }
+    val punti = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+    val ultimo = s.visibili.lastOrNull()
+    // Dove sta ogni blocco (cima, altezza) nella colonna: serve a ancorare i tratti di penna e a ridisegnarli.
+    val posti = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
+    var corrente by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    LaunchedEffect(s.lezione?.id) { segui = true; posti.clear() }
+    LaunchedEffect(s.visibili.size, ultimo?.scritti, s.spunti.size) {
+        if (segui && s.inEsecuzione) scroll.scrollTo(scroll.maxValue)
+    }
+    Box(
+        modifier
+            .shadow(2.dp, MaterialTheme.shapes.extraLarge)
+            .clip(MaterialTheme.shapes.extraLarge)
+            .background(MaterialTheme.colorScheme.surface)
+            .drawWithCache {
+                val passo = 26.dp.toPx()
+                val r = 1.25.dp.toPx()
+                val trama = Path()
+                var y = passo / 2f
+                while (y < size.height) {
+                    var x = passo / 2f
+                    while (x < size.width) {
+                        trama.addOval(Rect(x - r, y - r, x + r, y + r))
+                        x += passo
+                    }
+                    y += passo
+                }
+                onDrawBehind { drawPath(trama, punti) }
+            }
+            // Se tocchi la lavagna smette di seguire la scrittura; "Segui" la riprende.
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); segui = false } },
+    ) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(
+                Modifier.widthIn(max = 760.dp).fillMaxWidth()
+                    .drawWithContent {
+                        drawContent()
+                        val w = size.width
+                        fun colonna(a: Annotazione): Path? {
+                            val (top, h) = posti[a.blocco] ?: return null
+                            val path = Path()
+                            for (i in 0 until a.punti.size / 2) {
+                                val x = a.punti[2 * i] * w; val y = top + a.punti[2 * i + 1] * h
+                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            }
+                            return path
+                        }
+                        for (a in s.annotazioni) {
+                            val path = colonna(a) ?: continue
+                            drawPath(
+                                path, Color(a.colore).copy(alpha = if (a.evidenziatore) 0.4f else 1f),
+                                style = Stroke(if (a.evidenziatore) 14.dp.toPx() else 2.6.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+                            )
+                        }
+                        if (corrente.size > 1) {
+                            val path = Path().apply { moveTo(corrente[0].x, corrente[0].y); corrente.drop(1).forEach { lineTo(it.x, it.y) } }
+                            drawPath(
+                                path, Color(s.colorePenna).copy(alpha = if (s.evidenziatore) 0.4f else 1f),
+                                style = Stroke(if (s.evidenziatore) 14.dp.toPx() else 2.6.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+                            )
+                        }
+                    }
+                    // Penna attiva: stilo (o dito, se e' acceso nelle impostazioni) disegna; il dito altrimenti scorre.
+                    .pointerInput(s.penna, s.disegnaConDita) {
+                        if (!s.penna) return@pointerInput
+                        awaitEachGesture {
+                            val giu = awaitFirstDown(requireUnconsumed = false)
+                            if (!(giu.type == PointerType.Stylus || giu.type == PointerType.Mouse || s.disegnaConDita)) return@awaitEachGesture
+                            giu.consume()
+                            val pts = mutableListOf(giu.position)
+                            corrente = pts.toList()
+                            while (true) {
+                                val ch = awaitPointerEvent().changes.firstOrNull { it.id == giu.id } ?: break
+                                if (!ch.pressed) break
+                                ch.consume(); pts += ch.position; corrente = pts.toList()
+                            }
+                            corrente = emptyList()
+                            if (pts.size < 2 || posti.isEmpty()) return@awaitEachGesture
+                            val y0 = pts[0].y
+                            val (b, v) = posti.entries.minByOrNull { (_, tv) -> if (y0 < tv.first) tv.first - y0 else if (y0 > tv.first + tv.second) y0 - tv.first - tv.second else 0f }!!
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val h = v.second.coerceAtLeast(1f)
+                            val f = FloatArray(pts.size * 2)
+                            pts.forEachIndexed { i, o -> f[2 * i] = (o.x / w).coerceIn(0f, 1f); f[2 * i + 1] = (o.y - v.first) / h }
+                            s.aggiungiAnnotazione(Annotazione(b, if (s.evidenziatore) 0xFFFFD54F.toInt() else s.colorePenna, s.evidenziatore, f))
+                        }
+                    },
+            ) {
+                if (s.visibili.isEmpty() && s.attesa == null) {
+                    Text(
+                        "Chiedi un argomento, per esempio «i monomi». Scrivi qui sotto, a mano o con la tastiera.",
+                        style = TextStyle(fontFamily = c.etichette, fontSize = 24.sp, lineHeight = 30.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!s.voceNeuraleInstallata) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "La voce neurale non è ancora scaricata: per ora leggo con la voce di Android. Puoi scaricarla in Impostazioni › Lezioni.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                s.visibili.forEachIndexed { i, v ->
+                    Box(Modifier.fillMaxWidth().onGloballyPositioned { posti[i] = it.positionInParent().y to it.size.height.toFloat() }) {
+                        BloccoUi(v, c, attivo = s.inEsecuzione && i == s.visibili.lastIndex)
+                    }
+                }
+                s.attesa?.let {
+                    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(it, style = TextStyle(fontFamily = c.etichette, fontSize = 22.sp))
+                    }
+                }
+                s.errore?.let {
+                    Text(it, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+                s.avvisoVoce?.let {
+                    Text(it, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!s.inEsecuzione && s.lezione != null && s.visibili.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    when {
+                        s.inSalvataggio -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text("Metto la lezione nel notebook…", style = TextStyle(fontFamily = c.etichette, fontSize = 22.sp))
+                        }
+                        s.collocata != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Messa in «${s.collocataIn}».",
+                                style = TextStyle(fontFamily = c.etichette, fontSize = 22.sp), modifier = Modifier.weight(1f, fill = false),
+                            )
+                            TextButton(onClick = s::apriCollocata) { Text("Apri la nota") }
+                        }
+                        else -> OutlinedButton(onClick = s::chiediNotebook) {
+                            Icona(R.drawable.ic_folder, null, dimensione = 20.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Metti in un notebook")
+                        }
+                    }
+                }
+            }
+        }
+        if (!segui && s.inEsecuzione) {
+            OutlinedButton(
+                onClick = { segui = true },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.background),
+            ) {
+                Icona(R.drawable.ic_keyboard_arrow_down, null, dimensione = 20.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("Segui")
+            }
+        }
+    }
+}
+
+
+/** Porta "3x^2" a "3x" con il 2 in apice. */
+internal fun formatta(s: String): AnnotatedString = buildAnnotatedString {
+    var ultimo = 0
+    for (m in Regex("\\^([0-9a-zA-Z]+)").findAll(s)) {
+        append(s.substring(ultimo, m.range.first))
+        withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.65.em)) { append(m.groupValues[1]) }
+        ultimo = m.range.last + 1
+    }
+    append(s.substring(ultimo))
+}
+
+@Composable
+private fun BloccoUi(v: BloccoVisibile, c: Caratteri, attivo: Boolean) {
+    val b = v.blocco
+    val n = v.scritti
+    val inchiostro = MaterialTheme.colorScheme.onBackground
+    val accento = VirgolaGiallo
+    val accentoTesto = MaterialTheme.colorScheme.accentoTesto
+    val colore = if (b.colore == "pu") accentoTesto else inchiostro
+    val cursore = if (attivo && n < b.lunghezza) "\u258F" else ""
+    val principale = b.testo.take(n)
+    val finito = n >= b.testo.length
+    val nota = b.nota?.take((n - b.testo.length).coerceAtLeast(0)).orEmpty()
+    fun mano(dim: Int) = TextStyle(fontFamily = c.mano, fontWeight = FontWeight.SemiBold, fontSize = dim.sp, lineHeight = (dim * 1.15f).sp)
+    fun etichetta(dim: Int) = TextStyle(fontFamily = c.etichette, fontSize = dim.sp, lineHeight = (dim * 1.25f).sp)
+
+    when (b.tipo) {
+        "title" -> {
+            val sotto by animateFloatAsState(if (finito) 1f else 0f, tween(500), label = "sottolineatura")
+            Box(
+                Modifier.padding(bottom = 10.dp)
+                    .drawBehind {
+                        if (sotto > 0f) {
+                            val y = size.height - 2.dp.toPx()
+                            drawLine(accento, Offset(0f, y), Offset(size.width * sotto, y), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+                        }
+                    }
+                    .padding(bottom = 8.dp),
+            ) { Text(formatta(principale + cursore), color = inchiostro, style = mano(46)) }
+        }
+        "def", "ex", "list", "map" -> BloccoRicco(b, n, attivo, c)
+        "box" -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (b.freccia) Icona(R.drawable.ic_keyboard_arrow_down, null, tinta = inchiostro, dimensione = 28.dp)
+            Box(
+                Modifier.padding(vertical = 4.dp)
+                    .border(2.5.dp, inchiostro, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
+            ) { Text(formatta(principale + cursore), color = inchiostro, textAlign = TextAlign.Center, style = etichetta(24)) }
+        }
+        "hl" -> Text(
+            formatta(principale + cursore), color = MaterialTheme.colorScheme.onPrimaryContainer, style = mano(36),
+            modifier = Modifier.padding(vertical = 6.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp),
+        )
+        else -> Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                formatta(principale + if (n <= b.testo.length) cursore else ""), color = colore,
+                style = mano(if (b.tipo == "small") 26 else 34), modifier = Modifier.weight(1f, fill = false),
+            )
+            if (b.nota != null && finito) {
+                Icona(R.drawable.ic_arrow_back, null, Modifier.padding(horizontal = 8.dp), tinta = inchiostro.copy(alpha = 0.8f), dimensione = 26.dp)
+                Text(nota + if (n > b.testo.length) cursore else "", color = inchiostro, style = etichetta(22))
+            }
+        }
+    }
+}
+
+/** Il pannello a destra: scegli come chiedere (a mano o con la tastiera), azioni rapide, suggerimenti, e la zona di scrittura che occupa tutto il resto. */
+@Composable
+private fun PannelloDomanda(s: SessioneLezione, modifier: Modifier) {
+    var amano by rememberSaveable { mutableStateOf(true) }
+    var testo by rememberSaveable { mutableStateOf("") }
+    val invia = { s.chiedi(testo); testo = "" }
+    Surface(modifier, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 2.dp) {
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Chiedi", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                ModoIngresso(amano) { amano = it }
+            }
+            AzioniLezione(s)
+            SpuntiLezione(s)
+            if (amano) {
+                // Niente ritaglio: l'inchiostro in corso resta visibile fino ai bordi del pad.
+                Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.large)) {
+                    key(s.pad) { AndroidView(factory = { s.pad.vista }, modifier = Modifier.fillMaxSize()) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PulsanteFoto(s)
+                    BottoneIcona(R.drawable.ic_delete, "Cancella quello che hai scritto", attivo = s.pad.haScritto, onClick = s::svuotaPad)
+                    Spacer(Modifier.weight(1f))
+                    PulsanteInvia(s.pad.haScritto && s.attesa == null, s::inviaScrittura)
+                }
+            } else {
+                OutlinedTextField(
+                    value = testo, onValueChange = { testo = it }, modifier = Modifier.weight(1f).fillMaxWidth(),
+                    placeholder = { Text("Chiedi qualcosa…") }, shape = MaterialTheme.shapes.large,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { invia() }),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PulsanteFoto(s)
+                    Spacer(Modifier.weight(1f))
+                    PulsanteInvia(testo.isNotBlank() && s.attesa == null) { invia() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PulsanteInvia(attivo: Boolean, onClick: () -> Unit) {
+    Button(onClick = onClick, enabled = attivo, shape = CircleShape, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp)) {
+        Icona(R.drawable.ic_send, null, dimensione = 20.dp)
+        Spacer(Modifier.width(8.dp))
+        Text("Invia", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+    }
+}
+
+/** Selettore Mano / Tastiera: la scelta attiva e' la pillola scura che scivola. */
+@Composable
+private fun ModoIngresso(amano: Boolean, onCambia: (Boolean) -> Unit) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(Modifier.padding(3.dp)) {
+            SegmentoIngresso("Mano", R.drawable.ic_draw, amano) { onCambia(true) }
+            SegmentoIngresso("Tastiera", R.drawable.ic_keyboard, !amano) { onCambia(false) }
+        }
+    }
+}
+
+@Composable
+private fun SegmentoIngresso(testo: String, icona: Int, attivo: Boolean, onClick: () -> Unit) {
+    val sfondo by animateColorAsState(if (attivo) MaterialTheme.colorScheme.primary else Color.Transparent, spring(dampingRatio = 0.7f, stiffness = 320f), label = "segmento")
+    val colore = if (attivo) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    Surface(onClick = onClick, shape = CircleShape, color = sfondo) {
+        Row(Modifier.height(36.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icona(icona, null, dimensione = 18.dp, tinta = colore)
+            Spacer(Modifier.width(6.dp))
+            Text(testo, style = MaterialTheme.typography.labelLarge, color = colore, maxLines = 1)
+        }
+    }
+}
+
+/** Dopo la lezione: idee per continuare, come pillole su cui toccare. */
+@Composable
+private fun SpuntiLezione(s: SessioneLezione) {
+    if (s.spunti.isEmpty() || s.inEsecuzione) return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Vuoi continuare?", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        s.spunti.forEach { spunto ->
+            Surface(onClick = { s.chiedi(spunto) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                Text(spunto, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: Int, onRipasso: () -> Unit, onChiudi: () -> Unit, onNuova: () -> Unit) {
+    val formato = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    val c = rememberCaratteri()
+    val titoloMano = TextStyle(fontFamily = c.mano, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 30.sp)
+    val etichetta = TextStyle(fontFamily = c.etichette, fontSize = 17.sp, lineHeight = 22.sp)
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(if (incorporato) Modifier.fillMaxSize() else Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            if (incorporato) {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Le tue lezioni", style = titoloMano.copy(fontSize = 32.sp), modifier = Modifier.weight(1f))
+                    if (s.salvate.isNotEmpty()) FilledTonalButton(onClick = onRipasso, modifier = Modifier.padding(end = 8.dp)) {
+                        Text(if (nRipasso > 0) "Ripasso · $nRipasso" else "Ripasso")
+                    }
+                    Button(onClick = onNuova) { Text("Nuova lezione") }
+                }
+            } else {
+                Surface(
+                    Modifier.fillMaxWidth().padding(8.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 1.dp,
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BottoneIcona(R.drawable.ic_arrow_back, "Chiudi", onClick = onChiudi)
+                        Text("Lezioni salvate", style = titoloMano, modifier = Modifier.padding(start = 8.dp).weight(1f))
+                        if (s.salvate.isNotEmpty()) FilledTonalButton(onClick = onRipasso, modifier = Modifier.padding(end = 6.dp)) {
+                            Text(if (nRipasso > 0) "Ripasso · $nRipasso" else "Ripasso")
+                        }
+                        Button(onClick = onNuova, modifier = Modifier.padding(end = 6.dp)) { Text("Nuova") }
+                    }
+                }
+            }
+            if (s.salvate.isEmpty()) {
+                Text("Nessuna lezione salvata ancora. Premi «Nuova lezione» e fai la tua prima domanda.", Modifier.padding(24.dp), style = etichetta.copy(fontSize = 20.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(320.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(s.salvate, key = { it.id }) { l ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(MaterialTheme.shapes.large)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { s.apri(l); onChiudi() }
+                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(l.titolo, style = titoloMano, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (l.domanda.isNotBlank()) {
+                                Text(l.domanda, style = etichetta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(
+                                formato.format(Date(l.creata)) + if (l.note.isNotEmpty()) "  ·  nel notebook" else "",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BottoneIcona(R.drawable.ic_delete, "Elimina") { s.elimina(l) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Finita la lezione chiede in quale notebook metterla (o se crearne uno nuovo). */
+@Composable
+private fun DialogNotebook(s: SessioneLezione) {
+    val cartelle by s.cartelle.collectAsState()
+    var nuovo by remember { mutableStateOf(false) }
+    var nome by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = s::annullaDove,
+        title = { Text("In quale notebook la metto?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (nuovo) {
+                    OutlinedTextField(
+                        value = nome, onValueChange = { nome = it }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Nome del notebook") }, singleLine = true,
+                    )
+                } else {
+                    cartelle.forEach { c ->
+                        TextButton(onClick = { s.mettiIn(c.id, c.nome) }, modifier = Modifier.fillMaxWidth()) {
+                            Icona(R.drawable.ic_folder, null, dimensione = 20.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(c.nome, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    TextButton(onClick = { s.mettiIn(null, null) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Senza notebook, nella libreria", Modifier.weight(1f))
+                    }
+                    TextButton(onClick = { nuovo = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("+ Nuovo notebook…", Modifier.weight(1f))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (nuovo) TextButton(enabled = nome.isNotBlank(), onClick = { s.mettiInNuovo(nome) }) { Text("Crea e metti qui") }
+        },
+        dismissButton = {
+            TextButton(onClick = { if (nuovo) nuovo = false else s.annullaDove() }) { Text(if (nuovo) "Indietro" else "Non adesso") }
+        },
+    )
+}
+
+/** Sotto la lavagna: rispiega, ripasso, PDF. */
+@Composable
+private fun AzioniLezione(s: SessioneLezione) {
+    val l = s.lezione ?: return
+    if (s.visibili.isEmpty()) return
+    val creaPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> if (uri != null) s.esportaPdf(uri) }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (s.inEsecuzione) FilledTonalButton(onClick = s::saltaPasso) { Text("Salta ⏭") }
+        FilledTonalButton(onClick = s::nonHoCapito, enabled = s.attesa == null) { Text("Non ho capito") }
+        if (!s.inEsecuzione) {
+            FilledTonalButton(onClick = s::alternaPenna) { Text(if (s.penna) "Penna ✓" else "Penna") }
+            if (s.penna) BarraPenna(s)
+            val libero = s.attesa == null
+            FilledTonalButton(onClick = { s.approfondisci("esempio") }, enabled = libero) { Text("Un esempio") }
+            FilledTonalButton(onClick = { s.approfondisci("approfondisci") }, enabled = libero) { Text("Più a fondo") }
+            FilledTonalButton(onClick = { s.approfondisci("esercizio") }, enabled = libero) { Text("Esercizio") }
+            FilledTonalButton(onClick = { s.approfondisci("riassunto") }, enabled = libero) { Text("Riassumi") }
+            FilledTonalButton(onClick = s::condividi) { Text("Condividi") }
+            FilledTonalButton(
+                onClick = s::avviaQuiz, enabled = s.attesa == null && !s.quizInCaricamento,
+                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+            ) {
+                Text(if (s.quizInCaricamento) "Preparo il quiz…" else "Mettimi alla prova")
+            }
+            FilledTonalButton(onClick = {
+                creaPdf.launch(l.titolo.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "Lezione" } + ".pdf")
+            }) {
+                Icona(R.drawable.ic_picture_as_pdf, null, dimensione = 18.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("PDF")
+            }
+        }
+        s.info?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/** Colori, evidenziatore, annulla e cancella: gli strumenti della penna sulla lavagna. */
+@Composable
+private fun BarraPenna(s: SessioneLezione) {
+    listOf(0xFF26231B, 0xFFD32F2F, 0xFF1976D2, 0xFF2E7D32).forEach { c ->
+        val col = c.toInt()
+        val scelto = !s.evidenziatore && s.colorePenna == col
+        Box(
+            Modifier.size(30.dp).clip(CircleShape).background(Color(col))
+                .border(if (scelto) 3.dp else 1.dp, if (scelto) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
+                .clickable { s.scegliColore(col) },
+        )
+    }
+    FilledTonalButton(onClick = s::alternaEvidenziatore) { Text(if (s.evidenziatore) "Evidenzia ✓" else "Evidenzia") }
+    FilledTonalButton(onClick = s::annullaAnnotazione, enabled = s.annotazioni.isNotEmpty()) { Text("Annulla") }
+    FilledTonalButton(onClick = s::cancellaAnnotazioni, enabled = s.annotazioni.isNotEmpty()) { Text("Cancella") }
+}
+
+/** Fotografa un esercizio o lo sceglie dalla galleria: la lezione lo spiega passo passo. */
+@Composable
+private fun PulsanteFoto(s: SessioneLezione) {
+    val contesto = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    var scatto by remember { mutableStateOf<Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) scatto?.let { s.chiediConFoto(it) } }
+    val galleria = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) s.chiediConFoto(uri) }
+    Box {
+        BottoneIcona(R.drawable.ic_add_photo_alternate, "Foto di un esercizio", attivo = s.attesa == null) { menu = true }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Scatta una foto") }, onClick = {
+                menu = false
+                val cartella = File(contesto.cacheDir, "condivisi").apply { mkdirs() }
+                val f = File(cartella, "esercizio.jpg").apply { delete(); createNewFile() }
+                val u = FileProvider.getUriForFile(contesto, contesto.packageName + ".file", f)
+                scatto = u
+                camera.launch(u)
+            })
+            DropdownMenuItem(text = { Text("Scegli dalla galleria") }, onClick = {
+                menu = false
+                galleria.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            })
+        }
+    }
+}
+
+@Composable
+private fun QuizUi(s: SessioneLezione, q: StatoQuiz) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Surface(
+                Modifier.fillMaxWidth().padding(8.dp),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = 1.dp,
+            ) {
+                Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BottoneIcona(R.drawable.ic_close, "Chiudi", onClick = s::chiudiQuiz)
+                    Text("Mettiti alla prova", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    if (!q.finito) Text("${q.indice + 1} / ${q.domande.size}", Modifier.padding(end = 16.dp), style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                    if (q.finito) {
+                        Text("Hai risposto bene a ${q.punti} domande su ${q.domande.size}.", style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(20.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedButton(onClick = { s.chiudiQuiz(); s.avviaQuiz() }, enabled = !s.quizInCaricamento) { Text("Altre domande") }
+                            Button(onClick = s::chiudiQuiz) { Text("Chiudi") }
+                        }
+                    } else {
+                        val d = q.domande[q.indice]
+                        Text(formatta(d.domanda), style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(12.dp))
+                        val verde = LocalTrattoColors.current.success
+                        d.opzioni.forEachIndexed { i, o ->
+                            val corretta = q.scelta != null && i == d.giusta
+                            val sbagliata = q.scelta == i && i != d.giusta
+                            val forma = MaterialTheme.shapes.large
+                            val sfondo = when {
+                                corretta -> verde.copy(alpha = 0.2f)
+                                sbagliata -> MaterialTheme.colorScheme.errorContainer
+                                else -> Color.Transparent
+                            }
+                            val bordo = when {
+                                corretta -> verde
+                                sbagliata -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.outline
+                            }
+                            Box(
+                                Modifier.fillMaxWidth().padding(top = 10.dp).background(sfondo, forma).border(1.5.dp, bordo, forma)
+                                    .clickable(enabled = q.scelta == null) { s.rispondi(i) }.padding(16.dp),
+                            ) { Text(formatta((if (corretta) "✓  " else if (sbagliata) "✗  " else "") + o), style = MaterialTheme.typography.bodyLarge) }
+                        }
+                        if (q.scelta != null) {
+                            Spacer(Modifier.height(16.dp))
+                            if (d.perche.isNotBlank()) Text(formatta(d.perche), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(16.dp))
+                            Button(onClick = s::avanti) { Text(if (q.indice == q.domande.size - 1) "Vedi il risultato" else "Avanti") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
