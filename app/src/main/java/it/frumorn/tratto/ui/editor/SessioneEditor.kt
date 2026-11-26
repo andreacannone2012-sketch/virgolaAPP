@@ -150,6 +150,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         val v = !disegnaConDita
         disegnaConDita = v
         vista.disegnaConDita = v
+        listOfNotNull(vistaLibro, vistaAppuntiSx, vistaAppuntiDx).forEach { it.disegnaConDita = v }
         stato.preferenze.impostaDita(v)
     }
 
@@ -161,11 +162,30 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Vero se la nota e' un PDF: solo allora si puo' leggere come libro. */
     val haPdf: Boolean get() = pdf != null
 
-    fun vaiALibro(p: Int) {
-        paginaLibro = p.coerceIn(0, maxOf(0, numeroPagine - 1))
+    var saltoPrecedenteLibro by mutableStateOf<Int?>(null)
+        private set
+
+    fun vaiALibro(p: Int, daSalto: Boolean = false) {
+        val destinazione = p.coerceIn(0, maxOf(0, numeroPagine - 1))
+        if (daSalto && kotlin.math.abs(destinazione - paginaLibro) > 1) {
+            saltoPrecedenteLibro = paginaLibro
+        } else if (!daSalto && saltoPrecedenteLibro == destinazione) {
+            saltoPrecedenteLibro = null
+        }
+        paginaLibro = destinazione
         // Girando pagina i fogli di appunti si richiudono: ogni pagina ha il suo.
         appuntiSx = false
         appuntiDx = false
+    }
+
+    fun tornaDaSalto() {
+        val p = saltoPrecedenteLibro ?: return
+        saltoPrecedenteLibro = null
+        vaiALibro(p)
+    }
+
+    fun annullaSalto() {
+        saltoPrecedenteLibro = null
     }
 
     /** Si ricorda l'ultima pagina letta (chiamata con un po' di ritardo da LibroUi: non a ogni passo del cursore). */
@@ -187,7 +207,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun impostaScarto(v: Int) { scartoNumeri = v; stato.preferenze.salvaScartoLibro(id, v) }
 
     /** Va alla pagina che sulla carta porta il numero [n]. */
-    fun vaiAStampata(n: Int) = vaiALibro(n - 1 + scartoNumeri)
+    fun vaiAStampata(n: Int, daSalto: Boolean = false) = vaiALibro(n - 1 + scartoNumeri, daSalto)
 
     /** Il segnalibro dell'apertura mostrata: se una delle sue pagine e' segnata lo toglie, altrimenti segna la prima. */
     fun alternaSegnalibro(pagine: List<Int>) {
@@ -201,6 +221,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     // ---- Indice del PDF e pagine con segni
     class Capitolo(val titolo: String, val pagina: Int, val livello: Int)
+
     class PaginaConSegni(val pagina: Int, val evidenziatore: Int, val penna: Int, val appunti: Boolean)
 
     /** I capitoli del PDF, se ne ha. Le pagine sono quelle della nota. */
@@ -257,6 +278,22 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         v.alPennaGiu = { suggerimento.nascondi() }
         v.foglio.spazioSopra = vista.foglio.spazioSopra
         copiaColori(v)
+        // Lo strato dell'inchiostro a bassa latenza si prepara subito: se aspetta il primo tratto, quel tratto
+        // compare in ritardo (o solo a penna alzata). Succedeva sulle viste extra del libro, mai preparate.
+        v.post { v.preriscalda() }
+        v.impostaMaschera(maschereBarre)
+    }
+
+    private var maschereBarre: List<android.graphics.RectF> = emptyList()
+
+    /** Le barre coprono parte dello schermo: l'inchiostro in corso non ci disegna sopra, in tutte le viste aperte. */
+    fun impostaMascheraTutte(rettangoli: List<android.graphics.RectF>) {
+        // Nel libro la maschera si toglie: ritagliare l'inchiostro in corso con un percorso rende lo strato lento
+        // (il tratto compare in ritardo), e li' le barre sono poche e piccole.
+        val effettive = if (libro) emptyList() else rettangoli
+        maschereBarre = effettive
+        vista.impostaMaschera(effettive)
+        listOfNotNull(vistaLibro, vistaAppuntiSx, vistaAppuntiDx).forEach { it.impostaMaschera(effettive) }
     }
 
     private fun entraInLibro() {
@@ -285,6 +322,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         appuntiDx = false
         vista.foglio.compagno = null
         vistaLibro?.foglio?.compagno = null
+        vista.vistaCompagna = null
+        vistaLibro?.vistaCompagna = null
         documento?.alCambio = { aggiornaStato() }
         vista.foglio.mostraTuttePagine()
         vista.foglio.vaiAPagina(paginaLibro)
@@ -295,6 +334,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     private fun collega(a: EditorView?, b: EditorView?) {
         a?.foglio?.compagno = b?.foglio
         b?.foglio?.compagno = a?.foglio
+        a?.vistaCompagna = b
+        b?.vistaCompagna = a
     }
 
     /** Restituisce la vista effettivamente visibile sopra la pagina di ciascun lato. */
@@ -306,7 +347,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     /** La coppia attiva cambia quando si apre o si chiude il foglio degli appunti su un lato. */
     private fun collegaVisteAttiveLibro() {
-        listOf(vista, vistaLibro, vistaAppuntiSx, vistaAppuntiDx).forEach { it?.foglio?.compagno = null }
+        listOf(vista, vistaLibro, vistaAppuntiSx, vistaAppuntiDx).forEach { it?.foglio?.compagno = null; it?.vistaCompagna = null }
         val (sx, dx) = visteAttiveLibro()
         collega(sx, dx)
     }
@@ -1108,7 +1149,14 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         salvataggio?.cancel()
         salvataggio = stato.scope.launch {
             delay(1000)
-            withContext(Dispatchers.IO) { documento?.salva() }
+            // Se il salvataggio fallisce (disco pieno, errore momentaneo) si riprova ogni 5 secondi: le modifiche restano da salvare.
+            while (true) {
+                val riuscito = withContext(Dispatchers.IO) {
+                    runCatching { documento?.salva() }.onFailure { android.util.Log.e("Editor", "Salvataggio non riuscito", it) }.isSuccess
+                }
+                if (riuscito) break
+                delay(5000)
+            }
             // Se la nota e' collegata a Google Docs, il documento si aggiorna qualche secondo dopo.
             GoogleDocs.modificata(contesto, id)
         }
@@ -1131,7 +1179,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             withContext(Dispatchers.IO) {
                 if (d != null) {
                     val cambiata = d.modificato
-                    d.salva()
+                    runCatching { d.salva() }.onFailure { android.util.Log.e("Editor", "Salvataggio alla chiusura non riuscito", it) }
                     GoogleDocs.finisciInBackground(contesto, id, cambiata)
                     // Ora che la cronologia non serve piu', le immagini tolte possono sparire dal disco.
                     runCatching { stato.archivio.immaginiOrfane(id) }
