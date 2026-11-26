@@ -2,6 +2,7 @@ package it.frumorn.tratto.ui.editor
 
 import it.frumorn.tratto.pdf.EsportaLibro
 import it.frumorn.tratto.pdf.IndicePdf
+import it.frumorn.tratto.pdf.RicercaPdf
 import android.content.Context
 import android.view.View
 import androidx.compose.runtime.getValue
@@ -232,6 +233,19 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             val i = d.pagine.indexOfFirst { it.pagina.pdfPagina == v.pagina }.takeIf { it >= 0 } ?: v.pagina.takeIf { it < d.pagine.size }
             i?.let { Capitolo(v.titolo, it, v.livello) }
         }
+    }
+
+    /** Cerca nel testo del libro; [trovato] riceve la pagina (della nota) e il brano, man mano che li trova. */
+    suspend fun cercaNelLibro(testo: String, trovato: (Int, String) -> Unit) = withContext(Dispatchers.IO) {
+        val d = documento ?: return@withContext
+        val lavoro = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+        val filePdf = stato.archivio.filePdf(id)
+        if (!filePdf.exists()) return@withContext
+        val risultati = RicercaPdf.cerca(context, filePdf, testo, 300, { lavoro?.isActive != false }) { r ->
+            val i = d.pagine.indexOfFirst { it.pagina.pdfPagina == r.pagina }.takeIf { it >= 0 } ?: runCatching { r.pagina.takeIf { it < d.pagine.size } }.getOrNull()
+            if (i != null) trovato(i, r.frase)
+        }
+        Unit
     }
 
     /** Le pagine su cui hai scritto o sottolineato (nel libro o negli appunti). Il Boolean e' vero se tutte le pagine sono state lette. */
