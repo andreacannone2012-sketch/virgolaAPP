@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -384,7 +383,6 @@ private fun Pannello(vista: EditorView, pagina: Int, n: Int, dorso: Int, modifie
 private fun BarraLibro(s: SessioneEditor, doppia: Boolean, sinistra: Int, n: Int, modifier: Modifier) {
     var sfoglia by remember { mutableStateOf(false) }
     var vai by remember { mutableStateOf(false) }
-    var cerca by remember { mutableStateOf(false) }
     val scarto = s.scartoNumeri
     // Con i numeri stampati diversi da quelli del PDF si scrivono tutti e due: «Pag. 25-26 (PDF 26-27 di 323)».
     fun due(a: Int, b: Int) = if (b < 0) s.nomePagina(a) else "${s.nomePagina(a)}-${s.nomePagina(b)}"
@@ -409,7 +407,6 @@ private fun BarraLibro(s: SessioneEditor, doppia: Boolean, sinistra: Int, n: Int
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            BottoneIcona(R.drawable.ic_search, "Cerca nel testo del libro") { cerca = true }
             BottoneIcona(R.drawable.ic_format_list_bulleted, "Pagine, indice e segnalibri") { sfoglia = true }
             BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
                 s.alternaSegnalibro(visibili)
@@ -434,7 +431,6 @@ private fun BarraLibro(s: SessioneEditor, doppia: Boolean, sinistra: Int, n: Int
     }
     if (sfoglia) SfogliaLibro(s) { sfoglia = false }
     if (vai) DialogVai(s, if (doppia) maxOf(sinistra, 0) else s.paginaLibro) { vai = false }
-    if (cerca) DialogCerca(s) { cerca = false }
 }
 
 /** «Vai a pagina»: il numero si intende quello stampato sulla carta; si puo' anche dire che numero ha la pagina che si sta guardando. */
@@ -477,56 +473,3 @@ private fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
     )
 }
 
-/** Dialog per cercare nel testo del libro. */
-@Composable
-private fun DialogCerca(s: SessioneEditor, onChiudi: () -> Unit) {
-    var testo by remember { mutableStateOf("") }
-    var risultati by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
-    var caricando by remember { mutableStateOf(false) }
-
-    LaunchedEffect(testo) {
-        if (testo.isBlank()) {
-            risultati = emptyList()
-            return@LaunchedEffect
-        }
-        caricando = true
-        risultati = mutableListOf<Pair<Int, String>>()
-        s.cercaNelLibro(testo) { pagina, frase ->
-            risultati = risultati + (pagina to frase)
-        }
-        caricando = false
-    }
-
-    AlertDialog(
-        onDismissRequest = onChiudi,
-        title = { Text("Cerca nel libro") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    testo, { testo = it }, singleLine = true,
-                    label = { Text("Testo da cercare") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                )
-                Spacer(Modifier.size(16.dp))
-                if (caricando) {
-                    Text("Ricerca in corso...", style = MaterialTheme.typography.bodySmall)
-                } else if (risultati.isEmpty() && testo.isNotEmpty()) {
-                    Text("Nessun risultato trovato.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Text("Risultati (${risultati.size}):", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                    Spacer(Modifier.size(8.dp))
-                   risultati.forEach { (pagina, frase) ->
-                        TextButton(onClick = {
-                            s.vaiALibro(pagina)
-                            onChiudi()
-                        }) {
-                            Text("$pagina: \"$frase\"", maxLines = 1)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onChiudi) { Text("OK") } },
-        dismissButton = { TextButton(onChiudi) { Text("Annulla") } },
-    )
-}
