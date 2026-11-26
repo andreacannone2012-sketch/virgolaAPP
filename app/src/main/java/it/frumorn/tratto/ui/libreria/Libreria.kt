@@ -653,16 +653,13 @@ private fun SharedTransitionScope.SchedaNota(
             val img = anteprima(stato, n)
             if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             val letta = if (n.inLibri && n.pagine > 1) stato.preferenze.paginaLibro(n.id).coerceIn(0, n.pagine - 1) else 0
-            if (n.inLibri && letta == 0) Etichetta("Libro", Modifier.align(Alignment.BottomStart).padding(8.dp))
-            // Libro iniziato: a che punto sei (pagina e barra), cosi' si vede subito cosa riprendere.
-            if (letta > 0) Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text("p. ${letta + 1} di ${n.pagine} \u00b7 ${(letta + 1) * 100 / n.pagine}%", style = MaterialTheme.typography.labelMedium, color = Color.White)
-                Box(Modifier.padding(top = 5.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.35f))) {
-                    Box(Modifier.fillMaxWidth((letta + 1f) / n.pagine).fillMaxHeight().background(Color.White))
-                }
-            }
+            // Libro iniziato: a che punto sei (pagina), cosi' si vede subito cosa riprendere.
+            if (letta > 0) Text(
+                "p. ${letta + 1} di ${n.pagine}".padEnd(20),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+            )
             if (n.preferita) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)), contentAlignment = Alignment.Center) {
                 Icona(R.drawable.ic_star_filled, "Preferita", tinta = VirgolaGiallo, dimensione = 18.dp)
             }
