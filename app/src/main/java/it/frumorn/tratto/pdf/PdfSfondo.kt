@@ -60,8 +60,13 @@ class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
             try {
                 if (chiuso) return@execute
                 // Durante uno zoom o uno scorrimento veloce si accodano molte scale che non servono piu'.
-                val chiesta = ultimaRichiesta[chiave]
-                if (chiesta == null || SystemClock.uptimeMillis() - chiesta > SCADENZA_RICHIESTA_MS) return@execute
+                // Chi ha chiesto la pagina non ha ancora ricevuto nulla: si avvisa la vista perche' ridisegni e richieda di nuovo,
+                // altrimenti la pagina resterebbe bianca finche' l'utente non tocca lo schermo.
+                val chiesta = ultimaRichiesta[chiave] ?: return@execute
+                if (SystemClock.uptimeMillis() - chiesta > SCADENZA_RICHIESTA_MS) {
+                    pronto()
+                    return@execute
+                }
                 val bmp = renderer.openPage(pagina).use { p ->
                     val h = (larghezza.toFloat() * p.height / p.width).toInt().coerceAtLeast(1)
                     Bitmap.createBitmap(larghezza, h, Bitmap.Config.ARGB_8888).also {

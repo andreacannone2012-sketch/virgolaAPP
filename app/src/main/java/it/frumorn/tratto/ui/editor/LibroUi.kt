@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -104,7 +105,7 @@ private fun SchermoIntero(attivo: Boolean) {
 /**
  * Il centro dell'editor. Fuori dalla modalita' libro e' la vista di sempre (tutte le pagine in colonna);
  * nella modalita' libro: due pagine affiancate in orizzontale, una sola in verticale, con la barra per sfogliare.
- * Sopra ogni pagina puo' stare il suo foglio di appunti, che la copre: si apre con la linguetta in basso.
+ * Sopra ogni pagina puo' stare il suo foglio di appunti, che la copre: si apre con la linguetta in alto.
  * La vista principale sta sempre nello stesso punto dell'albero, cosi' non cambia mai "genitore".
  */
 @Composable
@@ -174,6 +175,8 @@ private fun Modifier.girandoColDito(attivo: Boolean, s: SessioneEditor, avanti: 
 /**
  * Il pinch viene raccolto qui, sopra entrambe le pagine. In questo modo le due dita possono
  * stare anche su pannelli diversi e il centro del gesto appartiene all'intera doppia pagina.
+ * Quando un dito si rialza e si riappoggia, il primo frame con due dita si usa solo per ricordare
+ * centro e distanza: non si applica nessuno zoom con valori vecchi, altrimenti la pagina salta.
  */
 private fun Modifier.zoomUnicoDoppia(s: SessioneEditor, attivo: Boolean): Modifier =
     if (!attivo) this else pointerInput(s, attivo) {
@@ -182,6 +185,7 @@ private fun Modifier.zoomUnicoDoppia(s: SessioneEditor, attivo: Boolean): Modifi
             if (primoTocco.type != PointerType.Touch) return@awaitEachGesture
 
             var zoomAttivo = false
+            var dueDitiPrima = false
             var centroPrecedente = Offset.Zero
             var distanzaPrecedente = 0f
             try {
@@ -204,7 +208,9 @@ private fun Modifier.zoomUnicoDoppia(s: SessioneEditor, attivo: Boolean): Modifi
                         if (!zoomAttivo) {
                             zoomAttivo = true
                             s.iniziaZoomLibroDoppia()
-                        } else {
+                        }
+                        // Solo se nel frame precedente c'erano gia' due dita ha senso confrontare: altrimenti si parte da qui.
+                        if (dueDitiPrima) {
                             val fattore = distanza / distanzaPrecedente.coerceAtLeast(1f)
                             val spostamento = centro - centroPrecedente
                             s.zoomLibroDoppia(
@@ -220,13 +226,17 @@ private fun Modifier.zoomUnicoDoppia(s: SessioneEditor, attivo: Boolean): Modifi
                         }
                         centroPrecedente = centro
                         distanzaPrecedente = distanza
+                        dueDitiPrima = true
                         // Ferma lo stesso pinch nei due EditorView figli: non devono avviare
                         // un secondo ScaleGestureDetector locale.
                         evento.changes.forEach { it.consume() }
-                    } else if (zoomAttivo) {
-                        // Dopo aver sollevato un dito, assorbi anche il dito rimasto: non deve
-                        // riprendere a trascinare/zoomare il singolo pannello.
-                        evento.changes.forEach { it.consume() }
+                    } else {
+                        dueDitiPrima = false
+                        if (zoomAttivo) {
+                            // Dopo aver sollevato un dito, assorbi anche il dito rimasto: non deve
+                            // riprendere a trascinare/zoomare il singolo pannello.
+                            evento.changes.forEach { it.consume() }
+                        }
                     }
 
                     if (evento.changes.none { it.pressed }) break
@@ -265,20 +275,21 @@ private fun BarraTornaDaSalto(s: SessioneEditor) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
             ) {
                 Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icona(R.drawable.ic_arrow_back, null, dimensione = 16.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text("Torna a pag. ${s.nomePagina(precedente)}", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.width(8.dp))
+                    Text("Torna a pag. ${s.nomePagina(precedente)}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 4.dp))
+                    // Area di tocco di 32 dp (la X sola era di 16 dp, troppo piccola da centrare con il dito).
                     Box(
                         Modifier
-                            .size(16.dp)
-                            .clickable { s.annullaSalto() },
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = { s.annullaSalto() }),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icona(R.drawable.ic_close, "Chiudi", dimensione = 12.dp)
+                        Icona(R.drawable.ic_close, "Chiudi", dimensione = 16.dp)
                     }
                 }
             }
@@ -313,12 +324,14 @@ private fun PannelloLibro(
             }
         }
         if (libro && valida && s.infoAppunti != null) {
+            // Il numero sulla linguetta e' quello stampato, come nella barra: una sola fonte per il nome della pagina.
             Linguetta(
-                testo = if (aperto) "Libro p. ${pagina + 1}" else "Appunti p. ${pagina + 1}",
+                testo = if (aperto) "Libro p. ${s.nomePagina(pagina)}" else "Appunti p. ${s.nomePagina(pagina)}",
                 pallino = !aperto && s.haAppunti(pagina),
                 aperta = aperto,
                 onClick = { s.alternaAppunti(lato == 1) },
-                modifier = Modifier.align(if (angoloDestro) Alignment.BottomEnd else Alignment.BottomStart),
+                // In alto e non in basso: li' si appoggiano le dita per lo zoom, e un tocco involontario apriva gli appunti.
+                modifier = Modifier.align(if (angoloDestro) Alignment.TopEnd else Alignment.TopStart),
             )
         }
     }
@@ -360,8 +373,6 @@ private fun Linguetta(testo: String, pallino: Boolean, aperta: Boolean, onClick:
 
 @Composable
 private fun Pannello(vista: EditorView, pagina: Int, n: Int, dorso: Int, modifier: Modifier) {
-    // Si rifa' l'adattamento solo quando cambia la pagina: ridisegnare non deve azzerare lo zoom.
-    val ultima = remember { intArrayOf(Int.MIN_VALUE) }
     AndroidView(
         factory = { vista },
         modifier = modifier,
@@ -370,10 +381,10 @@ private fun Pannello(vista: EditorView, pagina: Int, n: Int, dorso: Int, modifie
             v.visibility = if (valida) View.VISIBLE else View.INVISIBLE
             // Prima il dorso, poi la pagina: cosi' la pagina si adatta una volta sola, gia' contro il dorso.
             v.foglio.dorso = if (pagina == TUTTE) 0 else dorso
-            if (valida && ultima[0] != pagina) {
-                ultima[0] = pagina
-                if (pagina == TUTTE) v.foglio.mostraTuttePagine() else if (v.foglio.documento != null) v.foglio.mostraSoloPagina(pagina)
-            }
+            // Si confronta con quello che la vista mostra gia', non con un ricordo di composizione: quel ricordo si perdeva
+            // quando il foglio di appunti usciva e rientrava, e lo zoom ripartiva da capo. Cosi' si rifa' l'adattamento solo quando la pagina cambia davvero.
+            if (pagina == TUTTE) v.foglio.mostraTuttePagine()
+            else if (valida && v.foglio.documento != null && v.foglio.soloPagina != pagina) v.foglio.mostraSoloPagina(pagina)
         },
     )
 }
@@ -472,4 +483,3 @@ private fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
         dismissButton = { TextButton(onChiudi) { Text("Annulla") } },
     )
 }
-

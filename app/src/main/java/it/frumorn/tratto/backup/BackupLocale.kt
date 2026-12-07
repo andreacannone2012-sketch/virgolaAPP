@@ -74,6 +74,13 @@ object BackupLocale {
     private const val MARGINE_SPAZIO = 32L shl 20
     private const val CONTROLLO_SPAZIO = 8L shl 20
 
+    /**
+     * Tetti alla dimensione una volta decompresso: uno zip costruito ad arte puo' essere piccolo e occupare
+     * tutto lo spazio del dispositivo. Un singolo file (un PDF molto grande) sta comunque ampiamente sotto.
+     */
+    private const val MAX_BYTE_PER_VOCE = 2L shl 30
+    private const val MAX_BYTE_TOTALI = 8L shl 30
+
     /** Gia' compressi: nello zip si salvano senza ricomprimerli (piu' veloce, stesso peso). */
     private val GIA_COMPRESSI = setOf("pdf", "webp", "jpg", "jpeg", "png", "m4a", "mp3", "zip")
 
@@ -198,7 +205,7 @@ object BackupLocale {
 
     /**
      * Estrae lo zip in [dest]: solo manifest.json e tratto/..., senza i .tmp.
-     * Rifiuta i percorsi che uscirebbero da [dest] (zip-slip).
+     * Rifiuta i percorsi che uscirebbero da [dest] (zip-slip) e i file che superano i tetti di dimensione.
      */
     internal fun estrai(input: InputStream, dest: File) {
         if (!dest.mkdirs() && !dest.isDirectory) throw IOException("Impossibile creare la cartella temporanea per il ripristino.")
@@ -219,11 +226,15 @@ object BackupLocale {
                         if (!f.path.startsWith(base.path + File.separator)) throw BackupNonValido("$PERCORSO_NON_VALIDO: $nome")
                         f.parentFile?.mkdirs()
                         FileOutputStream(f).use { out ->
+                            var questaVoce = 0L
                             while (true) {
                                 val n = zip.read(buf)
                                 if (n < 0) break
+                                questaVoce += n
+                                if (questaVoce > MAX_BYTE_PER_VOCE) throw BackupNonValido("Il backup contiene un file troppo grande: non e' stato ripristinato.")
                                 out.write(buf, 0, n)
                                 scritti += n
+                                if (scritti > MAX_BYTE_TOTALI) throw BackupNonValido("Il backup è troppo grande per essere ripristinato.")
                                 if (scritti >= prossimoControllo) {
                                     if (base.usableSpace < MARGINE_SPAZIO) {
                                         throw IOException("Spazio insufficiente sul dispositivo per ripristinare il backup.")

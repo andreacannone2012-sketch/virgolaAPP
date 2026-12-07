@@ -193,6 +193,8 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
 
     // 0 = note (con Preferite e Cestino), 1 = Lezioni, 2 = Impostazioni: stesse linguette, stessa intestazione.
     val sezione = when (stato.schermata) { Schermata.Lezione -> 1; Schermata.Impostazioni -> 2; else -> 0 }
+    // "Nuova nota" ha senso solo dove si crea una nota: nelle note sciolte e dentro un notebook.
+    val puoCreare = sezione == 0 && (stato.filtro is Filtro.Tutte || stato.filtro is Filtro.InCartella)
     BackHandler(enabled = sezione != 0) { stato.schermata = Schermata.Libreria }
     BackHandler(enabled = sezione == 0 && selezionate.isEmpty() && stato.filtro !is Filtro.Tutte) { stato.filtro = Filtro.Tutte }
     BackHandler(enabled = selezionate.isNotEmpty()) { selezionate = emptySet() }
@@ -253,9 +255,10 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                 }
                 item(key = "nuovo-notebook") { SchedaNuovoNotebook(onClick = { mostraNuovaCartella = true }) }
             }
-            if (stato.filtro !is Filtro.InCartella && stato.ricerca.isBlank()) {
+            // Il titolo della sezione sta gia' nell'intestazione: qui si ripete solo tra le note sciolte della home.
+            if (stato.filtro is Filtro.Tutte && stato.ricerca.isBlank()) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "titolo-note") {
-                    TitoloSezione(if (stato.filtro == Filtro.Libri) "Libri" else "Note", Modifier.padding(top = 8.dp))
+                    TitoloSezione("Note", Modifier.padding(top = 8.dp))
                 }
             }
             if (stato.indiceCaricato && visibili.isEmpty() && (stato.filtro !is Filtro.Tutte || stato.ricerca.isNotBlank() || cartelle.isEmpty())) {
@@ -300,7 +303,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         // Pulsante "nuova nota": l'editor si apre crescendo da qui.
         val interazione = remember { MutableInteractionSource() }
         AnimatedVisibility(
-            visible = selezionate.isEmpty() && sezione == 0,
+            visible = selezionate.isEmpty() && puoCreare,
             modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBars).padding(28.dp),
             enter = scaleIn(spring(dampingRatio = 0.45f, stiffness = 300f), initialScale = 0.2f) + fadeIn(),
             exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) + fadeOut(),
@@ -492,7 +495,8 @@ private fun Intestazione(
                         }
                     }
                     if (onModificaNotebook != null) BottoneIcona(R.drawable.ic_edit_note, "Modifica il notebook", onClick = onModificaNotebook)
-                    if (stato.filtro == Filtro.Cestino) BottoneIcona(R.drawable.ic_delete, "Svuota il cestino", onClick = onSvuota)
+                    // Nel cestino lo svuotamento e' una parola, non un'altra icona del cestino accanto alla linguetta.
+                    if (stato.filtro == Filtro.Cestino) TextButton(onClick = onSvuota) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
                     else BottoneIcona(R.drawable.ic_picture_as_pdf, "Importa un PDF", onClick = onImporta)
                     }
                     }
@@ -653,12 +657,17 @@ private fun SharedTransitionScope.SchedaNota(
             val img = anteprima(stato, n)
             if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             val letta = if (n.inLibri && n.pagine > 1) stato.preferenze.paginaLibro(n.id).coerceIn(0, n.pagine - 1) else 0
-            // Libro iniziato: a che punto sei (pagina), cosi' si vede subito cosa riprendere.
+            // Libro iniziato: a che punto sei (pagina), cosi' si vede subito cosa riprendere. Pillola del colore primario: si legge su qualunque copertina.
             if (letta > 0) Text(
-                "p. ${letta + 1} di ${n.pagine}".padEnd(20),
+                "p. ${letta + 1} di ${n.pagine}",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
             )
             if (n.preferita) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)), contentAlignment = Alignment.Center) {
                 Icona(R.drawable.ic_star_filled, "Preferita", tinta = VirgolaGiallo, dimensione = 18.dp)
@@ -682,7 +691,6 @@ private fun SharedTransitionScope.SchedaNota(
     }
 }
 
-/** Le schede compaiono in sequenza solo alla prima apertura della libreria. */
 /** Le schede entrano a cascata: salgono, si ingrandiscono, si raddrizzano e rimbalzano appena. */
 private fun Modifier.comparsaMolla(): Modifier = composed {
     val comparsa = remember { Animatable(if (Comparse.gia) 1f else 0f) }
@@ -928,9 +936,9 @@ private fun SchedaNotebook(
             else CopertinaGenerata(cartella.nome, cartella.id, colore)
             // Il dorso del quaderno.
             Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(18.dp).background(lerp(colore, Color.Black, 0.2f)))
-            // Quante note contiene, in una pillola del colore del notebook.
+            // Quante note contiene, in alto a destra: lascia libero il nome in basso.
             Box(
-                Modifier.align(Alignment.BottomEnd).padding(10.dp).clip(CircleShape).background(colore).padding(horizontal = 12.dp, vertical = 5.dp),
+                Modifier.align(Alignment.TopEnd).padding(10.dp).clip(CircleShape).background(colore).padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
                 Text("$quante", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = VirgolaInchiostro)
@@ -982,10 +990,11 @@ private fun CopertinaGenerata(nome: String, id: String, colore: Color) {
             color = testo.copy(alpha = 0.92f),
             modifier = Modifier.align(Alignment.TopStart).padding(start = 30.dp, top = 12.dp),
         )
+        // Il nome ha tutta la larghezza della copertina: le parole non si spezzano.
         Text(
             nome, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = testo,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = 28.dp, end = 58.dp, bottom = 16.dp),
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 28.dp, end = 20.dp, bottom = 16.dp),
         )
     }
 }
@@ -993,7 +1002,8 @@ private fun CopertinaGenerata(nome: String, id: String, colore: Color) {
 @Composable
 private fun SchedaNuovoNotebook(onClick: () -> Unit) {
     val forma = MaterialTheme.shapes.large
-    Column(Modifier.comparsaMolla().clip(forma).clickable(onClick = onClick)) {
+    // Niente clip sulla colonna: l'etichetta sotto il riquadro non va tagliata dall'angolo arrotondato.
+    Column(Modifier.comparsaMolla().clickable(onClick = onClick)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1000f / 1414f).clip(forma)
                 .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),

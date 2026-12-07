@@ -22,6 +22,7 @@ import it.frumorn.tratto.pdf.PdfSfondo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -156,8 +157,9 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                     .filter { !archivio.fileAnteprima(it.id).exists() }
                     .sortedByDescending { it.modificata }
                     .take(10)) {
-                    // Con timeout per non bloccare troppo: 5 secondi massimo per nota
-                    runCatching {
+                    // Con timeout per non bloccare troppo: 5 secondi massimo per nota.
+                    // Si conta solo ciò che è davvero riuscito: un timeout o un errore non fa cambiare le miniature.
+                    val riuscita = runCatching {
                         withTimeoutOrNull(5_000) {
                             val d = Documento(archivio, n).also { it.apri() }
                             val f = archivio.filePdf(n.id)
@@ -168,9 +170,10 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                                 }
                                 Anteprima.crea(archivio, d, sfondo)
                             }
+                            true
                         }
-                        fatte++
-                    }
+                    }.getOrNull() == true
+                    if (riuscita) fatte++
                 }
             }
             if (fatte > 0) versioneAnteprime++
@@ -203,13 +206,18 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
             val risultato = withContext(Dispatchers.IO) {
                 runCatching {
                     archivio.caricaIndice()
-                    val tmp = File(context.cacheDir, "import.pdf")
-                    context.contentResolver.openInputStream(uri)!!.use { i -> tmp.outputStream().use { i.copyTo(it) } }
-                    val pagine = PdfSfondo.dimensioni(tmp)
-                    require(pagine.isNotEmpty()) { "Il PDF non ha pagine" }
-                    val titolo = nomeFile(uri)?.removeSuffix(".pdf")?.removeSuffix(".PDF") ?: "PDF"
-                    val cartella = (filtro as? Filtro.InCartella)?.id
-                    archivio.notaDaPdf(titolo, cartella, { dest -> if (!tmp.renameTo(dest)) tmp.copyTo(dest, overwrite = true) }, pagine).also { tmp.delete() }
+                    // Nome unico per ogni import: due PDF ricevuti ravvicinati non devono pestarsi i piedi.
+                    val tmp = File.createTempFile("import-", ".pdf", context.cacheDir)
+                    try {
+                        copiaPdfLimitata(uri, tmp)
+                        val pagine = PdfSfondo.dimensioni(tmp)
+                        require(pagine.isNotEmpty()) { "Il PDF non ha pagine" }
+                        val titolo = titoloDa(nomeFile(uri))
+                        val cartella = (filtro as? Filtro.InCartella)?.id
+                        archivio.notaDaPdf(titolo, cartella, { dest -> if (!tmp.renameTo(dest)) tmp.copyTo(dest, overwrite = true) }, pagine)
+                    } finally {
+                        tmp.delete()
+                    }
                 }
             }
             risultato.onSuccess { schermata = Schermata.Editor(it.id, "nuova") }
@@ -218,6 +226,35 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                     Toast.makeText(context, "Non riesco ad aprire il PDF: potrebbe essere danneggiato, protetto da password o troppo pesante.", Toast.LENGTH_LONG).show()
                 }
         }
+    }
+
+    /**
+     * Copia il PDF in [dest] e controlla che sia davvero un PDF: il tipo MIME lo dichiara chi invia, quindi non basta.
+     * Si ferma oltre [LIMITE_PDF_BYTE] per non riempire il disco con un file enorme.
+     */
+    private fun copiaPdfLimitata(uri: Uri, dest: File) {
+        val input = context.contentResolver.openInputStream(uri) ?: error("Il sistema non fornisce il file")
+        input.use { i ->
+            dest.outputStream().use { o ->
+                val buffer = ByteArray(64 * 1024)
+                var totale = 0L
+                while (true) {
+                    val letti = i.read(buffer)
+                    if (letti < 0) break
+                    totale += letti
+                    require(totale <= LIMITE_PDF_BYTE) { "PDF troppo grande" }
+                    o.write(buffer, 0, letti)
+                }
+            }
+        }
+        val intestazione = ByteArray(5)
+        val letti = dest.inputStream().use { it.read(intestazione) }
+        require(letti == 5 && intestazione.contentEquals(INTESTAZIONE_PDF)) { "Non è un PDF" }
+    }
+
+    private fun titoloDa(nome: String?): String {
+        val pulito = nome?.replace(REGEX_ESTENSIONE_PDF, "")?.trim()
+        return if (pulito.isNullOrEmpty()) "PDF" else pulito
     }
 
     private fun nomeFile(uri: Uri): String? = runCatching {
@@ -273,12 +310,31 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     fun esportaNotebook(c: it.frumorn.tratto.data.Cartella) {
         scope.launch {
             runCatching { it.frumorn.tratto.ui.esporta.Esporta.condividiNotebook(context, archivio, c) }
-                .onFailure { Toast.makeText(context, "Esportazione non riuscita: ${it.message}", Toast.LENGTH_LONG).show() }
+                .onFailure {
+                    android.util.Log.e("Esporta", "Esportazione del notebook non riuscita", it)
+                    Toast.makeText(context, "Esportazione non riuscita. Controlla lo spazio libero e riprova.", Toast.LENGTH_LONG).show()
+                }
         }
     }
 
     fun impostaSensibilita(v: Float) {
         preferenze.impostaSensibilita(v)
         Pennelli.sensibilita = v
+    }
+
+    /**
+     * Ferma i lavori in sottofondo di questa sessione (anteprime, indicizzazione, salvataggi di ricerca).
+     * Da chiamare quando l'activity finisce: lo scope prima non veniva mai cancellato.
+     */
+    fun chiudi() {
+        jobAnteprime?.cancel()
+        scope.cancel()
+    }
+
+    private companion object {
+        /** Un PDF importato non puo' superare questa dimensione (200 MB). */
+        const val LIMITE_PDF_BYTE = 200L * 1024 * 1024
+        val INTESTAZIONE_PDF = "%PDF-".toByteArray(Charsets.US_ASCII)
+        val REGEX_ESTENSIONE_PDF = Regex("\\.pdf$", RegexOption.IGNORE_CASE)
     }
 }

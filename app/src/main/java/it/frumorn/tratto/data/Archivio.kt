@@ -138,8 +138,17 @@ class Archivio(
     fun cartellaNota(id: String) = File(cartellaNote, id)
     fun fileAnteprima(id: String) = File(cartellaNota(id), "anteprima.webp")
     fun filePdf(id: String) = File(cartellaNota(id), "allegato.pdf")
-    private fun filePagina(notaId: String, paginaId: String) = File(cartellaNota(notaId), "pagine/$paginaId.tp")
-    private fun fileOggetti(notaId: String, paginaId: String) = File(cartellaNota(notaId), "pagine/$paginaId$OGGETTI")
+
+    /** Gli id di pagina finiscono nel nome del file: quelli non sicuri (con / o ..) vengono rifiutati. */
+    private fun filePagina(notaId: String, paginaId: String): File {
+        require(idSicuro(paginaId)) { "Id di pagina non valido" }
+        return File(cartellaNota(notaId), "pagine/$paginaId.tp")
+    }
+
+    private fun fileOggetti(notaId: String, paginaId: String): File {
+        require(idSicuro(paginaId)) { "Id di pagina non valido" }
+        return File(cartellaNota(notaId), "pagine/$paginaId$OGGETTI")
+    }
 
     /** File di un'immagine della nota; [file] e' il percorso relativo salvato nell'oggetto. */
     fun fileImmagine(notaId: String, file: String) = File(cartellaNota(notaId), file)
@@ -459,6 +468,11 @@ class Archivio(
         /** Suffisso dei file degli oggetti, accanto al .tp della pagina. */
         const val OGGETTI = ".oggetti.json"
 
+        /** Id ammessi nei nomi dei file: lettere, cifre, - e _ (niente / ne' punti, quindi niente percorsi). */
+        private val ID_SICURO = Regex("[A-Za-z0-9_-]{1,64}")
+
+        fun idSicuro(id: String): Boolean = ID_SICURO.matches(id)
+
         fun nuovoId(): String = UUID.randomUUID().toString().replace("-", "").take(16)
 
         fun scriviIndice(note: List<NotaInfo>, cartelle: List<Cartella>): String {
@@ -582,6 +596,7 @@ class Archivio(
             return sw.toString()
         }
 
+        /** Le pagine con un id non sicuro (un backup manomesso) vengono scartate: il loro id non deve mai finire in un percorso. */
         fun leggiPagine(testo: String): List<Pagina> {
             val out = ArrayList<Pagina>()
             JsonReader(StringReader(testo)).use { r ->
@@ -603,7 +618,7 @@ class Archivio(
                             else -> r.skipValue()
                         }
                         r.endObject()
-                        out += Pagina(id, sfondo, pdf, w, h, colore)
+                        if (idSicuro(id)) out += Pagina(id, sfondo, pdf, w, h, colore)
                     }
                     r.endArray()
                 }
