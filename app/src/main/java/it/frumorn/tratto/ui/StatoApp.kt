@@ -203,13 +203,18 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
             val risultato = withContext(Dispatchers.IO) {
                 runCatching {
                     archivio.caricaIndice()
-                    val tmp = File(context.cacheDir, "import.pdf")
-                    context.contentResolver.openInputStream(uri)!!.use { i -> tmp.outputStream().use { i.copyTo(it) } }
-                    val pagine = PdfSfondo.dimensioni(tmp)
-                    require(pagine.isNotEmpty()) { "Il PDF non ha pagine" }
-                    val titolo = nomeFile(uri)?.removeSuffix(".pdf")?.removeSuffix(".PDF") ?: "PDF"
-                    val cartella = (filtro as? Filtro.InCartella)?.id
-                    archivio.notaDaPdf(titolo, cartella, { dest -> if (!tmp.renameTo(dest)) tmp.copyTo(dest, overwrite = true) }, pagine).also { tmp.delete() }
+                    // Nome unico per ogni import: due PDF ricevuti ravvicinati non devono pestarsi i piedi.
+                    val tmp = File.createTempFile("import-", ".pdf", context.cacheDir)
+                    try {
+                        copiaPdfLimitata(uri, tmp)
+                        val pagine = PdfSfondo.dimensioni(tmp)
+                        require(pagine.isNotEmpty()) { "Il PDF non ha pagine" }
+                        val titolo = titoloDa(nomeFile(uri))
+                        val cartella = (filtro as? Filtro.InCartella)?.id
+                        archivio.notaDaPdf(titolo, cartella, { dest -> if (!tmp.renameTo(dest)) tmp.copyTo(dest, overwrite = true) }, pagine)
+                    } finally {
+                        tmp.delete()
+                    }
                 }
             }
             risultato.onSuccess { schermata = Schermata.Editor(it.id, "nuova") }
@@ -218,6 +223,35 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                     Toast.makeText(context, "Non riesco ad aprire il PDF: potrebbe essere danneggiato, protetto da password o troppo pesante.", Toast.LENGTH_LONG).show()
                 }
         }
+    }
+
+    /**
+     * Copia il PDF in [dest] e controlla che sia davvero un PDF: il tipo MIME lo dichiara chi invia, quindi non basta.
+     * Si ferma oltre [LIMITE_PDF_BYTE] per non riempire il disco con un file enorme.
+     */
+    private fun copiaPdfLimitata(uri: Uri, dest: File) {
+        val input = context.contentResolver.openInputStream(uri) ?: error("Il sistema non fornisce il file")
+        input.use { i ->
+            dest.outputStream().use { o ->
+                val buffer = ByteArray(64 * 1024)
+                var totale = 0L
+                while (true) {
+                    val letti = i.read(buffer)
+                    if (letti < 0) break
+                    totale += letti
+                    require(totale <= LIMITE_PDF_BYTE) { "PDF troppo grande" }
+                    o.write(buffer, 0, letti)
+                }
+            }
+        }
+        val intestazione = ByteArray(5)
+        val letti = dest.inputStream().use { it.read(intestazione) }
+        require(letti == 5 && intestazione.contentEquals(INTESTAZIONE_PDF)) { "Non è un PDF" }
+    }
+
+    private fun titoloDa(nome: String?): String {
+        val pulito = nome?.replace(REGEX_ESTENSIONE_PDF, "")?.trim()
+        return if (pulito.isNullOrEmpty()) "PDF" else pulito
     }
 
     private fun nomeFile(uri: Uri): String? = runCatching {
@@ -280,5 +314,12 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     fun impostaSensibilita(v: Float) {
         preferenze.impostaSensibilita(v)
         Pennelli.sensibilita = v
+    }
+
+    private companion object {
+        /** Un PDF importato non puo' superare questa dimensione (200 MB). */
+        const val LIMITE_PDF_BYTE = 200L * 1024 * 1024
+        val INTESTAZIONE_PDF = "%PDF-".toByteArray(Charsets.US_ASCII)
+        val REGEX_ESTENSIONE_PDF = Regex("\\.pdf$", RegexOption.IGNORE_CASE)
     }
 }
