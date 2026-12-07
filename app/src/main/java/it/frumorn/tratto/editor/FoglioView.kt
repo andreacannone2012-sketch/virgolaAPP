@@ -177,6 +177,7 @@ class FoglioView(context: Context) : View(context) {
     fun scalaMax() = scalaAdatta() * 5f
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        android.util.Log.d("TrattoAppunti", "onSizeChanged w=$w h=$h old=$oldw/$oldh soloPagina=$soloPagina dorso=$dorso doc=${documento != null}")
         if (oldw == 0) {
             scala = scalaAdatta()
             tx = (w - LARGHEZZA * scala) / 2f
@@ -295,6 +296,7 @@ class FoglioView(context: Context) : View(context) {
     }
 
     fun mostraSoloPagina(i: Int) {
+        android.util.Log.d("TrattoAppunti", "mostraSoloPagina i=$i w=$width h=$height dorso=$dorso doc=${documento != null}")
         soloPagina = i
         adattaPagina()
         invalidate(); alMovimento?.invoke()
