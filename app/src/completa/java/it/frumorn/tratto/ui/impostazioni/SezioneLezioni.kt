@@ -37,6 +37,9 @@ import it.frumorn.tratto.R
 import it.frumorn.tratto.ui.StatoApp
 import kotlinx.coroutines.launch
 
+/** Il solo server che la versione completa raggiunge in http (rete di casa). Vedi res/xml/rete_lezioni.xml. */
+private const val HOST_NAS_IN_CHIARO = "192.168.1.207"
+
 /** Preferenze delle lezioni: connessione al server e voce neurale, nello stesso linguaggio della UI. */
 @Composable
 fun SezioneLezioni(stato: StatoApp) {
@@ -50,6 +53,13 @@ fun SezioneLezioni(stato: StatoApp) {
     var erroreVoce by remember { mutableStateOf<String?>(null) }
     var inProvaVoce by remember { mutableStateOf(false) }
     var rapporto by remember { mutableStateOf(VoceNeurale.ultimoErrore?.let { "Ultimo errore durante una lezione: $it" }) }
+
+    // In chiaro (http) l'app accetta solo il NAS di casa: per altri indirizzi il campo segnala il problema.
+    val indirizzoNormalizzato = ClienteLezioni.normalizza(prefs.indirizzo)
+    val hostInserito = runCatching { java.net.URI(indirizzoNormalizzato).host }.getOrNull()
+    val chiaroNonAmmesso = prefs.indirizzo.isNotBlank() &&
+        indirizzoNormalizzato.startsWith("http://") &&
+        hostInserito != HOST_NAS_IN_CHIARO
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Surface(
@@ -73,12 +83,22 @@ fun SezioneLezioni(stato: StatoApp) {
             onValueChange = prefs::impostaIndirizzo,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Indirizzo del server") },
-            placeholder = { Text("http://192.168.1.207:8430") },
+            placeholder = { Text("http://$HOST_NAS_IN_CHIARO:8430") },
             singleLine = true,
+            isError = chiaroNonAmmesso,
+            supportingText = {
+                Text(
+                    if (chiaroNonAmmesso) {
+                        "Senza https il tablet accetta solo il server di casa ($HOST_NAS_IN_CHIARO). Per questo indirizzo usa https."
+                    } else {
+                        "Il server di casa ($HOST_NAS_IN_CHIARO) risponde in http sulla rete di casa: e' l'unico indirizzo in chiaro accettato."
+                    },
+                )
+            },
             shape = MaterialTheme.shapes.large,
         )
         OutlinedButton(
-            enabled = prefs.indirizzo.isNotBlank() && !inProva,
+            enabled = prefs.indirizzo.isNotBlank() && !inProva && !chiaroNonAmmesso,
             onClick = {
                 inProva = true
                 esito = null
