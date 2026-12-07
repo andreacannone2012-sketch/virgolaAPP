@@ -6,6 +6,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.derivedStateOf
@@ -198,7 +199,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     BackHandler(enabled = sezione != 0) { stato.schermata = Schermata.Libreria }
     BackHandler(enabled = sezione == 0 && selezionate.isEmpty() && stato.filtro !is Filtro.Tutte) { stato.filtro = Filtro.Tutte }
     BackHandler(enabled = selezionate.isNotEmpty()) { selezionate = emptySet() }
-
+val fondoGriglia = 120.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val statoGriglia = rememberLazyGridState()
     // L'intestazione e' fissa in alto: scorrendo si compatta (titolo piu' piccolo, meno spazio) e si solleva con un'ombra.
     val compatta by remember { derivedStateOf { statoGriglia.firstVisibleItemIndex > 0 || statoGriglia.firstVisibleItemScrollOffset > 24 } }
@@ -238,7 +239,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
             state = statoGriglia,
             columns = GridCells.Adaptive(172.dp),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 120.dp),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = fondoGriglia),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
