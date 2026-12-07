@@ -16,7 +16,6 @@ import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.editor.StatoStrumenti
 import it.frumorn.tratto.editor.FoglioView
 import it.frumorn.tratto.data.Penna
-import it.frumorn.tratto.googledocs.GoogleDocs
 import it.frumorn.tratto.scrittura.BellaScrittura
 import it.frumorn.tratto.scrittura.Stile
 import it.frumorn.tratto.scrittura.Trascrittore
@@ -495,7 +494,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             }
             val msg = esito.fold(
                 { n -> if (n == 0) "Nessuna pagina ha appunti: non c'e' niente da esportare." else "PDF salvato: $n pagine con appunti." },
-                { e -> "Esportazione non riuscita: ${e.message ?: e.javaClass.simpleName}" },
+                { e ->
+                    android.util.Log.e("Esporta", "Esportazione del libro non riuscita", e)
+                    "Esportazione non riuscita. Controlla lo spazio libero e riprova."
+                },
             )
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
         }
@@ -539,13 +541,15 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 if (daAppunti != null) { entraInLibro(); vaiALibro(daAppunti) }
                 else if (stato.preferenze.apriComeLibro(id)) entraInLibro()
             }
-            // Le altre pagine in sottofondo, a partire da quelle vicine.
+            // Le altre pagine in sottofondo. Si caricano tutte e poi si ridisegna una volta sola:
+            // ridisegnare a ogni pagina caricata, con centinaia di pagine, rallentava l'apertura.
             withContext(Dispatchers.IO) {
                 for (p in doc.pagine) {
                     if (chiusa) break
-                    if (!p.caricata) { doc.caricaTratti(p); vista.post { vista.ridisegna() } }
+                    if (!p.caricata) doc.caricaTratti(p)
                 }
             }
+            if (!chiusa) vista.post { vista.ridisegna() }
         }
     }
 
@@ -747,7 +751,6 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun rinomina(nuovo: String) {
         titolo = nuovo
         stato.rinomina(id, nuovo.trim())
-        GoogleDocs.modificata(contesto, id)
     }
 
     /** Pannello della trascrizione: null se chiuso. */
@@ -1157,8 +1160,6 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 if (riuscito) break
                 delay(5000)
             }
-            // Se la nota e' collegata a Google Docs, il documento si aggiorna qualche secondo dopo.
-            GoogleDocs.modificata(contesto, id)
         }
     }
 
@@ -1180,7 +1181,6 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 if (d != null) {
                     val cambiata = d.modificato
                     runCatching { d.salva() }.onFailure { android.util.Log.e("Editor", "Salvataggio alla chiusura non riuscito", it) }
-                    GoogleDocs.finisciInBackground(contesto, id, cambiata)
                     // Ora che la cronologia non serve piu', le immagini tolte possono sparire dal disco.
                     runCatching { stato.archivio.immaginiOrfane(id) }
                     val copertinaMancante = !stato.archivio.fileAnteprima(id).exists()
@@ -1216,9 +1216,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         salvataggio?.cancel()
         val d = documento ?: return
         stato.scope.launch(Dispatchers.IO) {
-            val cambiata = d.modificato
             d.salva()
-            GoogleDocs.finisciInBackground(contesto, id, cambiata)
         }
     }
 }
