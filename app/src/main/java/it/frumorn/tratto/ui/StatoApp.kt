@@ -156,8 +156,9 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                     .filter { !archivio.fileAnteprima(it.id).exists() }
                     .sortedByDescending { it.modificata }
                     .take(10)) {
-                    // Con timeout per non bloccare troppo: 5 secondi massimo per nota
-                    runCatching {
+                    // Con timeout per non bloccare troppo: 5 secondi massimo per nota.
+                    // Si conta solo ciò che è davvero riuscito: un timeout o un errore non fa cambiare le miniature.
+                    val riuscita = runCatching {
                         withTimeoutOrNull(5_000) {
                             val d = Documento(archivio, n).also { it.apri() }
                             val f = archivio.filePdf(n.id)
@@ -168,9 +169,10 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                                 }
                                 Anteprima.crea(archivio, d, sfondo)
                             }
+                            true
                         }
-                        fatte++
-                    }
+                    }.getOrNull() == true
+                    if (riuscita) fatte++
                 }
             }
             if (fatte > 0) versioneAnteprime++
