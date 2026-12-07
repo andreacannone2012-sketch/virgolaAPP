@@ -4,6 +4,11 @@ build/
 /app/build/
 .kotlin/
 *.keystore
+*.jks
+*.p12
+*.rej
+*.orig
+.artifacts/
 .idea/
 *.iml
 docs/research/img/
