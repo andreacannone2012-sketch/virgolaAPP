@@ -86,6 +86,12 @@ class MainActivity : ComponentActivity() {
         sessione?.salvaOra()
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        // Lo stato e' di questa activity: alla sua fine si fermano anche i lavori in sottofondo.
+        if (::stato.isInitialized) stato.chiudi()
+    }
+
     companion object {
         const val AZIONE_NUOVA_NOTA = "it.frumorn.tratto.NUOVA_NOTA"
         const val AZIONE_APRI_NOTA = "it.frumorn.tratto.APRI_NOTA"
