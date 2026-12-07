@@ -190,6 +190,17 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Si ricorda l'ultima pagina letta (chiamata con un po' di ritardo da LibroUi: non a ogni passo del cursore). */
     fun ricordaPagina() { stato.preferenze.salvaPaginaLibro(id, paginaLibro) }
 
+    /**
+     * Salva subito la pagina che si sta leggendo, senza attendere il ritardo di [ricordaPagina]: se la nota si chiude
+     * o si esce dal libro prima di quel ritardo, la posizione andrebbe persa e la nota si riaprirebbe dall'inizio.
+     * In libro e' la pagina in primo piano; fuori dal libro e' quella della vista normale.
+     */
+    fun ricordaPaginaOra() {
+        if (documento == null) return
+        val p = if (libro) paginaLibro else vista.foglio.paginaCorrente()
+        stato.preferenze.salvaPaginaLibro(id, p)
+    }
+
     /** Con il dito si scrive: allora girare pagina con uno scorrimento non e' possibile. */
     val ditoScrive: Boolean get() = stato.preferenze.disegnaConDita
 
@@ -316,6 +327,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     private fun esciDaLibro() {
+        // Si salva subito la pagina letta: il salvataggio ritardato di LibroUi puo' non arrivare fare in tempo.
+        ricordaPaginaOra()
         libro = false
         appuntiSx = false
         appuntiDx = false
@@ -536,11 +549,14 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             // Arrivati dagli appunti con «Vai al libro»: si apre direttamente in modalita' libro, su quella pagina.
             val daAppunti = stato.libroApriPagina
             stato.libroApriPagina = null
+            // La nota si riapre dalla pagina che si stava leggendo, non dall'inizio.
+            val ultima = stato.preferenze.paginaLibro(id).coerceIn(0, maxOf(0, doc.pagine.size - 1))
             if (pdf != null) {
                 // I libri sono libri: un PDF si apre subito in modalita' libro (a meno che non lo si sia lasciato come foglio normale).
                 if (daAppunti != null) { entraInLibro(); vaiALibro(daAppunti) }
                 else if (stato.preferenze.apriComeLibro(id)) entraInLibro()
             }
+            if (!libro && ultima > 0) vista.post { if (!libro && !chiusa) vista.foglio.vaiAPagina(ultima) }
             // Le altre pagine in sottofondo. Si caricano tutte e poi si ridisegna una volta sola:
             // ridisegnare a ogni pagina caricata, con centinaia di pagine, rallentava l'apertura.
             withContext(Dispatchers.IO) {
@@ -1166,6 +1182,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Salva, aggiorna la copertina e libera le risorse. */
     fun chiudi() {
         if (chiusa) return
+        // La pagina letta si salva prima di tutto: alla riapertura la nota torna qui.
+        ricordaPaginaOra()
         // La casella di testo aperta si salva con il resto.
         vista.chiudiTesto()
         chiusa = true
