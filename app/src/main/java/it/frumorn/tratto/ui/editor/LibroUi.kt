@@ -385,6 +385,7 @@ private fun Pannello(vista: EditorView, pagina: Int, n: Int, dorso: Int, modifie
             // quando il foglio di appunti usciva e rientrava, e lo zoom ripartiva da capo. Cosi' si rifa' l'adattamento solo quando la pagina cambia davvero.
             if (pagina == TUTTE) v.foglio.mostraTuttePagine()
             else if (valida && v.foglio.documento != null && v.foglio.soloPagina != pagina) v.foglio.mostraSoloPagina(pagina)
+            android.util.Log.d("TrattoAppunti", "pagina=$pagina soloPagina=${v.foglio.soloPagina} doc=${v.foglio.documento != null} w=${v.width} h=${v.height} dorso=${v.foglio.dorso}")
         },
     )
 }
