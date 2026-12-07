@@ -22,6 +22,7 @@ import it.frumorn.tratto.pdf.PdfSfondo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -309,13 +310,25 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     fun esportaNotebook(c: it.frumorn.tratto.data.Cartella) {
         scope.launch {
             runCatching { it.frumorn.tratto.ui.esporta.Esporta.condividiNotebook(context, archivio, c) }
-                .onFailure { Toast.makeText(context, "Esportazione non riuscita: ${it.message}", Toast.LENGTH_LONG).show() }
+                .onFailure {
+                    android.util.Log.e("Esporta", "Esportazione del notebook non riuscita", it)
+                    Toast.makeText(context, "Esportazione non riuscita. Controlla lo spazio libero e riprova.", Toast.LENGTH_LONG).show()
+                }
         }
     }
 
     fun impostaSensibilita(v: Float) {
         preferenze.impostaSensibilita(v)
         Pennelli.sensibilita = v
+    }
+
+    /**
+     * Ferma i lavori in sottofondo di questa sessione (anteprime, indicizzazione, salvataggi di ricerca).
+     * Da chiamare quando l'activity finisce: lo scope prima non veniva mai cancellato.
+     */
+    fun chiudi() {
+        jobAnteprime?.cancel()
+        scope.cancel()
     }
 
     private companion object {
