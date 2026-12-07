@@ -556,7 +556,13 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 if (daAppunti != null) { entraInLibro(); vaiALibro(daAppunti) }
                 else if (stato.preferenze.apriComeLibro(id)) entraInLibro()
             }
-            if (!libro && ultima > 0) vista.post { if (!libro && !chiusa) vista.foglio.vaiAPagina(ultima) }
+            if (!libro && ultima > 0) stato.scope.launch {
+                // Il foglio puo' posizionare la pagina solo dopo la prima misura: prima, il primo layout
+                // annullava lo scorrimento e la nota si apriva dall'inizio. Si aspetta la misura (con un limite).
+                var giri = 0
+                while (vista.foglio.height == 0 && giri++ < 60 && !chiusa) delay(50)
+                withContext(Dispatchers.Main) { if (!libro && !chiusa) vista.foglio.vaiAPagina(ultima) }
+            }
             // Le altre pagine in sottofondo. Si caricano tutte e poi si ridisegna una volta sola:
             // ridisegnare a ogni pagina caricata, con centinaia di pagine, rallentava l'apertura.
             withContext(Dispatchers.IO) {
@@ -1231,6 +1237,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Salvataggio immediato quando l'app va in secondo piano (anche la casella di testo aperta). */
     fun salvaOra() {
         vista.chiudiTesto()
+        // Anche la pagina letta: se il processo viene chiuso in background, la posizione non si perde.
+        ricordaPaginaOra()
         salvataggio?.cancel()
         val d = documento ?: return
         stato.scope.launch(Dispatchers.IO) {
