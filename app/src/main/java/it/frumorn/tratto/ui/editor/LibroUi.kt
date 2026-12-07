@@ -274,20 +274,21 @@ private fun BarraTornaDaSalto(s: SessioneEditor) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
             ) {
                 Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icona(R.drawable.ic_arrow_back, null, dimensione = 16.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text("Torna a pag. ${s.nomePagina(precedente)}", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.width(8.dp))
+                    Text("Torna a pag. ${s.nomePagina(precedente)}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 4.dp))
+                    // Area di tocco di 32 dp (la X sola era di 16 dp, troppo piccola da centrare con il dito).
                     Box(
                         Modifier
-                            .size(16.dp)
-                            .clickable { s.annullaSalto() },
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = { s.annullaSalto() }),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icona(R.drawable.ic_close, "Chiudi", dimensione = 12.dp)
+                        Icona(R.drawable.ic_close, "Chiudi", dimensione = 16.dp)
                     }
                 }
             }
