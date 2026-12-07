@@ -199,7 +199,19 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     BackHandler(enabled = sezione != 0) { stato.schermata = Schermata.Libreria }
     BackHandler(enabled = sezione == 0 && selezionate.isEmpty() && stato.filtro !is Filtro.Tutte) { stato.filtro = Filtro.Tutte }
     BackHandler(enabled = selezionate.isNotEmpty()) { selezionate = emptySet() }
-val fondoGriglia = 120.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // Il fondo della griglia lascia spazio sia al pulsante "Nuova nota" sia alla barra di navigazione di sistema.
+    val fondoGriglia = 120.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    // Ogni vista ha la sua chiave: cambiando sezione o filtro (Note, Preferite, Libri, Cestino, notebook) la vista scorre.
+    val indiceFiltro = when (stato.filtro) {
+        Filtro.Tutte -> 0
+        Filtro.Preferite -> 1
+        Filtro.Libri -> 2
+        Filtro.Cestino -> 3
+        is Filtro.InCartella -> 4
+    }
+    val chiaveVista = if (sezione == 0) indiceFiltro else sezione * 10
+
     val statoGriglia = rememberLazyGridState()
     // L'intestazione e' fissa in alto: scorrendo si compatta (titolo piu' piccolo, meno spazio) e si solleva con un'ombra.
     val compatta by remember { derivedStateOf { statoGriglia.firstVisibleItemIndex > 0 || statoGriglia.firstVisibleItemScrollOffset > 24 } }
@@ -223,7 +235,7 @@ val fondoGriglia = 120.dp + WindowInsets.navigationBars.asPaddingValues().calcul
                     onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { rinominaCartella = c } } }, compatta = compatta && sezione == 0)
         }
         AnimatedContent(
-            targetState = sezione,
+            targetState = chiaveVista,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             transitionSpec = {
                 val avanti = targetState > initialState
@@ -231,8 +243,8 @@ val fondoGriglia = 120.dp + WindowInsets.navigationBars.asPaddingValues().calcul
                     (slideOutHorizontally(tween(160)) { if (avanti) -it / 6 else it / 6 } + fadeOut(tween(120)))
             },
             label = "sezione",
-        ) { sez ->
-        when (sez) {
+        ) { chiave ->
+        when (chiave / 10) {
         1 -> SchermataLezione(stato, incorporata = true)
         2 -> Impostazioni(stato, incorporata = true)
         else -> LazyVerticalGrid(
