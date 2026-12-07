@@ -371,8 +371,6 @@ private fun Linguetta(testo: String, pallino: Boolean, aperta: Boolean, onClick:
 
 @Composable
 private fun Pannello(vista: EditorView, pagina: Int, n: Int, dorso: Int, modifier: Modifier) {
-    // Si rifa' l'adattamento solo quando cambia la pagina: ridisegnare non deve azzerare lo zoom.
-    val ultima = remember { intArrayOf(Int.MIN_VALUE) }
     AndroidView(
         factory = { vista },
         modifier = modifier,
@@ -381,10 +379,10 @@ private fun Pannello(vista: EditorView, pagina: Int, n: Int, dorso: Int, modifie
             v.visibility = if (valida) View.VISIBLE else View.INVISIBLE
             // Prima il dorso, poi la pagina: cosi' la pagina si adatta una volta sola, gia' contro il dorso.
             v.foglio.dorso = if (pagina == TUTTE) 0 else dorso
-            if (valida && ultima[0] != pagina) {
-                ultima[0] = pagina
-                if (pagina == TUTTE) v.foglio.mostraTuttePagine() else if (v.foglio.documento != null) v.foglio.mostraSoloPagina(pagina)
-            }
+            // Si confronta con quello che la vista mostra gia', non con un ricordo di composizione: quel ricordo si perdeva
+            // quando il foglio di appunti usciva e rientrava, e lo zoom ripartiva da capo. Cosi' si rifa' l'adattamento solo quando la pagina cambia davvero.
+            if (pagina == TUTTE) v.foglio.mostraTuttePagine()
+            else if (valida && v.foglio.documento != null && v.foglio.soloPagina != pagina) v.foglio.mostraSoloPagina(pagina)
         },
     )
 }
