@@ -166,7 +166,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         val v = !disegnaConDita
         disegnaConDita = v
         vista.disegnaConDita = v
-        superficiLibro.impostaDita(v)
+        lettoreLibro.impostaDita(v)
         stato.preferenze.impostaDita(v)
     }
 
@@ -178,22 +178,22 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Vero se la nota e' un PDF: solo allora si puo' leggere come libro. */
     val haPdf: Boolean get() = pdf != null
 
-    val saltoPrecedenteLibro: Int? get() = statoLibro.saltoPrecedente
+    val saltoPrecedenteLibro: Int? get() = lettoreLibro.saltoPrecedente
 
     fun vaiALibro(p: Int, daSalto: Boolean = false) {
-        statoLibro.vai(p, numeroPagine, daSalto)
+        lettoreLibro.vai(p, numeroPagine, daSalto)
         // Girando pagina i fogli di appunti si richiudono: ogni pagina ha il suo.
         appuntiSx = false
         appuntiDx = false
     }
 
     fun tornaDaSalto() {
-        statoLibro.tornaDaSalto(numeroPagine)
+        lettoreLibro.tornaDaSalto(numeroPagine)
         appuntiSx = false
         appuntiDx = false
     }
 
-    fun annullaSalto() = statoLibro.annullaSalto()
+    fun annullaSalto() = lettoreLibro.annullaSalto()
 
     /** Apre il link PDF identificato dal tocco nello strumento Mano/Link. */
     private fun toccaCollegamentoPdf(paginaPdf: Int, x: Float, y: Float) {
@@ -251,7 +251,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     /** Si ricorda l'ultima pagina letta dopo una pausa nella navigazione. */
-    fun ricordaPagina() = statoLibro.ricorda()
+    fun ricordaPagina() = lettoreLibro.ricordaPagina()
 
     /**
      * Salva subito la pagina che si sta leggendo, senza attendere il ritardo di [ricordaPagina]: se la nota si chiude
@@ -261,22 +261,22 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun ricordaPaginaOra() {
         if (documento == null) return
         val p = if (libro) paginaLibro else vista.foglio.paginaCorrente()
-        statoLibro.ricorda(p)
+        lettoreLibro.ricordaPagina(p)
     }
 
     /** Con il dito si scrive: allora girare pagina con uno scorrimento non e' possibile. */
     val ditoScrive: Boolean get() = stato.preferenze.disegnaConDita
 
     // ---- Segnalibri e numeri di pagina stampati
-    val segnalibri: Set<Int> get() = statoLibro.segnalibri
+    val segnalibri: Set<Int> get() = lettoreLibro.segnalibri
     /** Pagine del PDF prima della pagina «1» stampata. */
-    val scartoNumeri: Int get() = statoLibro.scartoNumeri
+    val scartoNumeri: Int get() = lettoreLibro.scartoNumeri
 
-    fun nomePagina(p: Int): String = statoLibro.nomePagina(p)
-    fun impostaScarto(v: Int) = statoLibro.impostaScarto(v)
-    fun vaiAStampata(n: Int, daSalto: Boolean = false) = statoLibro.vaiAStampata(n, numeroPagine, daSalto)
-    fun alternaSegnalibro(pagine: List<Int>) = statoLibro.alternaSegnalibro(pagine, numeroPagine)
-    fun togliSegnalibro(p: Int) = statoLibro.togliSegnalibro(p)
+    fun nomePagina(p: Int): String = lettoreLibro.nomePagina(p)
+    fun impostaScarto(v: Int) = lettoreLibro.impostaScarto(v)
+    fun vaiAStampata(n: Int, daSalto: Boolean = false) = lettoreLibro.vaiAStampata(n, numeroPagine, daSalto)
+    fun alternaSegnalibro(pagine: List<Int>) = lettoreLibro.alternaSegnalibro(pagine, numeroPagine)
+    fun togliSegnalibro(p: Int) = lettoreLibro.togliSegnalibro(p)
 
     // ---- Indice del PDF e pagine con segni
     class Capitolo(val titolo: String, val pagina: Int, val livello: Int)
@@ -319,7 +319,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
      */
     fun impostaSpazioSopra(px: Float) {
         vista.foglio.spazioSopra = px
-        superficiLibro.impostaSpazioSopra(px)
+        lettoreLibro.impostaSpazioSopra(px)
     }
 
     /** Una vista in piu': stessi strumenti e stessi salvataggi della principale. */
@@ -353,24 +353,19 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         val effettive = if (libro) emptyList() else rettangoli
         maschereBarre = effettive
         vista.impostaMaschera(effettive)
-        superficiLibro.impostaMaschera(effettive)
+        lettoreLibro.impostaMaschera(effettive)
     }
 
     private fun entraInLibro() {
         val d = documento ?: return
         if (pdf == null) return
 
-        // Ripristino del lettore precedente: la seconda superficie viene creata all'ingresso
-        // e rimane pronta per il passaggio portrait/landscape senza ricreare il documento.
-        superficiLibro.preparaLibro()
-        superficiLibro.copiaColori()
-        superficiLibro.collegaLibro()
-
-        paginaLibro = if (vista.foglio.soloPagina < 0 && vista.foglio.paginaCorrente() == 0) {
+        val paginaIniziale = if (vista.foglio.soloPagina < 0 && vista.foglio.paginaCorrente() == 0) {
             stato.preferenze.paginaLibro(id).coerceIn(0, maxOf(0, numeroPagine - 1))
         } else {
             vista.foglio.paginaCorrente()
         }
+        lettoreLibro.apri(paginaIniziale, numeroPagine)
         libro = true
         d.alCambio = {
             ultimoSuAppunti = false
@@ -381,38 +376,22 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         preparaAppunti()
     }
 
-    /** Le superfici secondarie sono create e possedute dal gestore del lettore. */
-    private fun preparaVistaLibro() = superficiLibro.preparaLibro()
-
-    private fun preparaVistaAppuntiDestra() {
-        docAppunti?.let { superficiLibro.preparaAppuntiDestra(it) }
-    }
-
-    /** Aggiorna il layout grafico e prepara le superfici necessarie. */
+    /** Aggiorna il layout del lettore e prepara le superfici necessarie. */
     fun preparaLayoutLibro(doppia: Boolean) {
-        if (!libro) return
-        if (doppia) {
-            // Se il secondo renderer non era disponibile al primo tentativo, riprova al cambio layout.
-            preparaVistaLibro()
-            if (docAppunti != null) preparaVistaAppuntiDestra()
-        }
-        layoutDoppioAttivo = doppia && vistaLibro != null
-        collegaVisteAttiveLibro()
+        if (libro) lettoreLibro.preparaLayout(doppia, appuntiSx, appuntiDx)
     }
 
     fun impostaPreferenzaDoppiaPagina(doppia: Boolean) {
-        statoLibro.impostaDoppiaPagina(doppia)
-        preparaLayoutLibro(doppia)
+        lettoreLibro.impostaDoppiaPagina(doppia, appuntiSx, appuntiDx)
     }
 
     private fun esciDaLibro() {
         // Si salva subito la pagina letta: il salvataggio ritardato di LibroUi puo' non arrivare fare in tempo.
         ricordaPaginaOra()
         libro = false
-        layoutDoppioAttivo = false
         appuntiSx = false
         appuntiDx = false
-        superficiLibro.scollegaTutte()
+        lettoreLibro.esci()
         documento?.alCambio = { aggiornaStato() }
         vista.foglio.mostraTuttePagine()
         vista.foglio.vaiAPagina(paginaLibro)
@@ -421,11 +400,11 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     /** Restituisce le superfici effettivamente visibili sui due lati. */
     private fun visteAttiveLibro(): Pair<EditorView?, EditorView?> =
-        superficiLibro.visteAttive(appuntiSx, appuntiDx)
+        lettoreLibro.visteAttive(appuntiSx, appuntiDx)
 
     /** Aggiorna il collegamento tra le superfici attive. */
     private fun collegaVisteAttiveLibro() =
-        superficiLibro.collegaVisteAttive(appuntiSx, appuntiDx, layoutDoppioAttivo)
+        lettoreLibro.collegaVisteAttive(appuntiSx, appuntiDx)
 
     /** Segnala alle due pagine che il pinch e' gestito una sola volta dal contenitore della doppia pagina. */
     fun iniziaZoomLibroDoppia() {
@@ -470,7 +449,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         v.foglio.invalidate()
     }
 
-    private fun copiaColoriLibro() = superficiLibro.copiaColori()
+    private fun copiaColoriLibro() = lettoreLibro.copiaColori()
 
     // ---- Appunti del libro (il foglio sopra la pagina)
 
@@ -489,7 +468,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             val (info, d) = coppia
             docAppunti = d
             d.alCambio = { alCambioAppunti() }
-            superficiLibro.preparaAppunti(d, layoutDoppioAttivo)
+            lettoreLibro.preparaAppunti(d, appuntiSx, appuntiDx)
             infoAppunti = info
             collegaVisteAttiveLibro()
         }
@@ -668,7 +647,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun cambiaStrumenti(nuovo: StatoStrumenti) {
         strumenti = nuovo
         vista.strumenti = nuovo
-        superficiLibro.impostaStrumenti(nuovo)
+        lettoreLibro.impostaStrumenti(nuovo)
         stato.preferenze.salvaStrumenti(nuovo)
     }
 
@@ -740,7 +719,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         val d = documento ?: return
         d.cambiaSfondoTutte(s)
         vista.ridisegna()
-        superficiLibro.ridisegnaTutte()
+        lettoreLibro.ridisegna()
         programmaSalvataggio()
     }
 
@@ -1318,7 +1297,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                     }
                 }
                 p?.close()
-                superficiLibro.chiudi()
+                lettoreLibro.chiudi()
             }
             val fileAnteprima = stato.archivio.fileAnteprima(id)
             val pronta = Anteprima.valida(fileAnteprima) ||
