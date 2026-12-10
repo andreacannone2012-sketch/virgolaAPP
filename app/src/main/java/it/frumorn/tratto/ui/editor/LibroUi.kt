@@ -47,6 +47,7 @@ import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.libri.model.LayoutLibro
 import it.frumorn.tratto.ui.libri.model.ModalitaPagineLibro
 import it.frumorn.tratto.ui.libri.model.PreferenzaLayoutLibro
+import it.frumorn.tratto.ui.libri.ui.IconaAzioneLibro
 import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 import it.frumorn.tratto.ui.libri.reader.SuperficiePaginaLibro
 import androidx.compose.material3.CircularProgressIndicator
@@ -250,7 +251,7 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    BottoneIcona(R.drawable.ic_close, "Chiudi Appunti") {
+                                    BottoneIcona(IconaAzioneLibro.CHIUDI.risorsa, "Chiudi Appunti") {
                                         s.chiudiPannelloAppunti()
                                     }
                                 }
@@ -545,21 +546,21 @@ private fun BarraLibro(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            BottoneIcona(R.drawable.ic_format_list_bulleted, "Pagine, indice e segnalibri") { sfoglia = true }
-            BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
+            BottoneIcona(IconaAzioneLibro.INDICE.risorsa, "Pagine, indice e segnalibri") { sfoglia = true }
+            BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else IconaAzioneLibro.SEGNALIBRO.risorsa, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
                 s.alternaSegnalibro(visibili)
             }
             BottoneIcona(
-                R.drawable.ic_edit_note,
+                IconaAzioneLibro.APPUNTI.risorsa,
                 if (s.pannelloAppuntiAperto) "Chiudi Appunti" else "Apri Appunti",
                 selezionato = s.pannelloAppuntiAperto,
             ) { s.apriChiudiPannelloAppunti() }
             BottoneIcona(
-                if (doppia) R.drawable.ic_view_agenda else R.drawable.ic_pages,
+                if (doppia) IconaAzioneLibro.PAGINA_SINGOLA.risorsa else IconaAzioneLibro.DOPPIA_PAGINA.risorsa,
                 if (doppia) "Passa a pagina singola" else "Passa a doppia pagina",
                 selezionato = doppia,
             ) { onCambiaLayout(!doppia) }
-            BottoneIcona(R.drawable.ic_chevron_left, "Pagina precedente", attivo = sinistra > (if (doppia) -1 else 0)) {
+            BottoneIcona(IconaAzioneLibro.PRECEDENTE.risorsa, "Pagina precedente", attivo = sinistra > (if (doppia) -1 else 0)) {
                 s.vaiALibro(if (doppia) sinistra - passo else s.paginaLibro - 1)
             }
             if (n > 1) {
@@ -572,7 +573,7 @@ private fun BarraLibro(
             }
             // Toccando l'etichetta si scrive il numero della pagina a cui andare.
             Text(etichetta, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable { vai = true }.padding(horizontal = 8.dp, vertical = 12.dp))
-            BottoneIcona(R.drawable.ic_chevron_right, "Pagina successiva", attivo = (if (doppia) sinistra + passo else s.paginaLibro + 1) <= n - 1) {
+            BottoneIcona(IconaAzioneLibro.SUCCESSIVA.risorsa, "Pagina successiva", attivo = (if (doppia) sinistra + passo else s.paginaLibro + 1) <= n - 1) {
                 s.vaiALibro(if (doppia) sinistra + passo else s.paginaLibro + 1)
             }
         }
