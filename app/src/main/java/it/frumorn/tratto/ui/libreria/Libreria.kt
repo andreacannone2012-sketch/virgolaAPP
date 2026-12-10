@@ -170,8 +170,6 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     var mostraNuovaCartella by remember { mutableStateOf(false) }
     var menuNuovo by remember { mutableStateOf(false) }
     val contestoLibreria = androidx.compose.ui.platform.LocalContext.current
-    var confermaElimina by remember { mutableStateOf(false) }
-    var confermaSvuota by remember { mutableStateOf(false) }
     var rinominaCartella by remember { mutableStateOf<Cartella?>(null) }
     val importa = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) stato.importaPdf(uri) }
 
@@ -234,9 +232,9 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     onLibro = { val sel = note.filter { it.id in selezionate && it.conPdf }; stato.inLibri(sel.map { it.id }.toSet(), !sel.all { it.inLibri }); selezionate = emptySet() },
                     mostraLibro = note.any { it.id in selezionate && it.conPdf },
                     onSposta = { cartellaId -> stato.sposta(selezionate, cartellaId); selezionate = emptySet() },
-                    onElimina = { confermaElimina = true },
+                    onElimina = { if (stato.filtro == Filtro.Cestino) stato.eliminaPerSempre(selezionate) else stato.elimina(selezionate); selezionate = emptySet() },
                     onRipristina = { stato.ripristina(selezionate); selezionate = emptySet() },
-                    onSvuota = { confermaSvuota = true },
+                    onSvuota = { stato.svuotaCestino() },
                     onImporta = { importa.launch(arrayOf("application/pdf")) },
                     onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { rinominaCartella = c } } }, compatta = compatta && sezione == 0)
         }
@@ -366,29 +364,6 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     rinominaCartella?.let { c ->
         DialogoCartella(c, onChiudi = { rinominaCartella = null }, onElimina = { stato.eliminaCartella(c.id) }, onCopertina = { stato.modificaCopertina(c.id) }, copertinaDisegnata = c.copertinaDisegnata, onCopertinaGenerata = { stato.inBackground { stato.archivio.usaCopertinaDisegnata(c.id, false) } }, onInAlto = { stato.inBackground { stato.archivio.cartellaInAlto(c.id) } }, onPdf = { stato.esportaNotebook(c) }) { nome, _ -> stato.inBackground { stato.archivio.rinominaCartella(c.id, nome) } }
     }
-    if (confermaElimina) {
-        AlertDialog(
-            onDismissRequest = { confermaElimina = false },
-            title = { Text(if (selezionate.size == 1) "Eliminare la nota?" else "Eliminare ${selezionate.size} note?") },
-            text = { Text(if (stato.filtro == Filtro.Cestino) "Non si possono recuperare, a meno di avere un backup." else "Restano nel cestino per ${Cestino.GIORNI} giorni.") },
-            confirmButton = {
-                TextButton({
-                    if (stato.filtro == Filtro.Cestino) stato.eliminaPerSempre(selezionate) else stato.elimina(selezionate)
-                    selezionate = emptySet(); confermaElimina = false
-                }) { Text(if (stato.filtro == Filtro.Cestino) "Elimina per sempre" else "Elimina", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton({ confermaElimina = false }) { Text("Annulla") } },
-        )
-    }
-    if (confermaSvuota) {
-        AlertDialog(
-            onDismissRequest = { confermaSvuota = false },
-            title = { Text("Svuotare il cestino?") },
-            text = { Text("Le note dentro si cancellano per sempre, a meno di avere un backup.") },
-            confirmButton = { TextButton({ stato.svuotaCestino(); confermaSvuota = false }) { Text("Svuota", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ confermaSvuota = false }) { Text("Annulla") } },
-        )
-    }
 }
 
 @Composable
@@ -424,6 +399,8 @@ private fun Intestazione(
     sezione: Int = 0,
 ) {
     var menuSposta by remember { mutableStateOf(false) }
+    var confermaElimina by remember { mutableStateOf(false) }
+    var confermaSvuota by remember { mutableStateOf(false) }
     val su by animateDpAsState(if (compatta) 6.dp else 28.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "su")
     val scalaTitolo by animateFloatAsState(if (compatta) 0.7f else 1f, spring(dampingRatio = 0.5f, stiffness = 360f), label = "scalaTitolo")
     val titolo = if (sezione == 1) "Lezioni" else if (sezione == 2) "Impostazioni" else when (val f = stato.filtro) {
@@ -465,7 +442,19 @@ private fun Intestazione(
                                     }
                                 }
                             }
-                            BottoneIcona(R.drawable.ic_delete, "Elimina", onClick = onElimina)
+                            Box {
+                                BottoneIcona(R.drawable.ic_delete, "Elimina") { confermaElimina = true }
+                                DropdownMenu(confermaElimina, { confermaElimina = false }) {
+                                    Column(Modifier.width(280.dp).padding(12.dp)) {
+                                        Text(if (stato.filtro == Filtro.Cestino) "Eliminare per sempre?" else if (selezionate.size == 1) "Eliminare la nota?" else "Eliminare ${selezionate.size} note?", style = MaterialTheme.typography.titleSmall)
+                                        Text(if (stato.filtro == Filtro.Cestino) "Non potrai recuperarle senza un backup." else "Resteranno nel cestino per ${Cestino.GIORNI} giorni.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                            TextButton(onClick = { confermaElimina = false }) { Text("Annulla") }
+                                            TextButton(onClick = { confermaElimina = false; onElimina() }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -512,7 +501,19 @@ private fun Intestazione(
                     }
                     if (onModificaNotebook != null) BottoneIcona(R.drawable.ic_edit_note, "Modifica il notebook", onClick = onModificaNotebook)
                     // Nel cestino lo svuotamento e' una parola, non un'altra icona del cestino accanto alla linguetta.
-                    if (stato.filtro == Filtro.Cestino) TextButton(onClick = onSvuota) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
+                    if (stato.filtro == Filtro.Cestino) Box {
+                        TextButton(onClick = { confermaSvuota = true }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
+                        DropdownMenu(confermaSvuota, { confermaSvuota = false }) {
+                            Column(Modifier.width(280.dp).padding(12.dp)) {
+                                Text("Svuotare il cestino?", style = MaterialTheme.typography.titleSmall)
+                                Text("Le note dentro si cancellano per sempre, a meno di avere un backup.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = { confermaSvuota = false }) { Text("Annulla") }
+                                    TextButton(onClick = { confermaSvuota = false; onSvuota() }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
+                                }
+                            }
+                        }
+                    }
                     else BottoneIcona(R.drawable.ic_picture_as_pdf, "Importa un PDF", onClick = onImporta)
                     }
                     }
