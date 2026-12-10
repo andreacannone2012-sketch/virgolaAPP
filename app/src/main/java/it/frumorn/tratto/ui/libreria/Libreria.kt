@@ -128,6 +128,7 @@ import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.editor.Anteprima
 import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.pdf.CopertinaPdf
+import it.frumorn.tratto.pdf.PdfSfondo
 import it.frumorn.tratto.ui.Filtro
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
@@ -780,19 +781,25 @@ private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
 
                 var bitmap = leggi(fileNota)
 
-                // Le copertine disegnate sono note vere: se il file anteprima manca o e' corrotto,
-                // lo ricreiamo dal documento, invece di lasciare per sempre la copertina generata.
-                if (bitmap == null && n.copertina) {
+                // Se l'anteprima manca o non e' decodificabile, la rigeneriamo dal documento.
+                // Vale per tutte le note, non solo per le prime dieci elaborate all'avvio.
+                if (bitmap == null) {
                     runCatching {
                         val doc = Documento(stato.archivio, n).also { it.apri() }
-                        Anteprima.crea(stato.archivio, doc, null)
+                        val filePdf = stato.archivio.filePdf(n.id)
+                        val sfondoPdf = if ((n.conPdf || n.inLibri) && filePdf.exists()) PdfSfondo(filePdf) {} else null
+                        try {
+                            Anteprima.crea(stato.archivio, doc, sfondoPdf)
+                        } finally {
+                            sfondoPdf?.close()
+                        }
                     }
                     bitmap = leggi(fileNota)
                 }
 
-                // Un PDF usa la sua prima pagina come copertina di riserva. Il fallback viene
-                // provato anche quando anteprima.webp esiste ma non e' decodificabile.
-                if (bitmap == null && n.inLibri) {
+                // Un PDF usa la sua prima pagina come copertina di riserva. Si prova anche quando
+                // anteprima.webp esiste ma e' danneggiata o il renderer di Anteprima non e' riuscito.
+                if (bitmap == null && (n.conPdf || n.inLibri)) {
                     val filePdf = CopertinaPdf.file(stato.archivio, n.id)
                     if (!CopertinaPdf.esiste(stato.archivio, n.id)) filePdf.delete()
                     if (CopertinaPdf.crea(stato.archivio, n.id)) bitmap = leggi(filePdf)
