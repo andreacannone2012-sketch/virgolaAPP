@@ -498,7 +498,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 esistenti ?: stato.archivio.appuntiDelLibro(id)
             } ?: return@launch
             apri(info)
-            stato.libroDaRiprendere = if (libro) id to paginaLibro else null
+            stato.libroDaRiprendere = if (libro) RipresaLibro(id, paginaLibro, vista.foglio.salvaVistaPagina()) else null
         }
     }
 
@@ -616,12 +616,19 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             // Arrivati dagli appunti con «Vai al libro»: si apre direttamente in modalita' libro, su quella pagina.
             val daAppunti = stato.libroApriPagina
             stato.libroApriPagina = null
-            // La nota si riapre dalla pagina che si stava leggendo, non dall'inizio.
+            val vistaDaRipristinare = stato.libroApriVista
+            stato.libroApriVista = null
+            // La nota si riapre dalla pagina e dalla vista che si stavano leggendo, non dall'inizio.
             val ultima = stato.preferenze.paginaLibro(id).coerceIn(0, maxOf(0, doc.pagine.size - 1))
             if (pdf != null) {
                 // I libri sono libri: un PDF si apre subito in modalita' libro (a meno che non lo si sia lasciato come foglio normale).
-                if (daAppunti != null) { entraInLibro(); vaiALibro(daAppunti) }
-                else if (stato.preferenze.apriComeLibro(id)) entraInLibro()
+                if (daAppunti != null) {
+                    entraInLibro()
+                    vaiALibro(daAppunti)
+                    vistaDaRipristinare?.let { salvata ->
+                        vista.postOnAnimation { if (!chiusa) vista.foglio.ripristinaVistaPagina(daAppunti, salvata) }
+                    }
+                } else if (stato.preferenze.apriComeLibro(id)) entraInLibro()
             }
             if (!libro && ultima > 0) stato.scope.launch {
                 // Il foglio puo' posizionare la pagina solo dopo la prima misura: prima, il primo layout

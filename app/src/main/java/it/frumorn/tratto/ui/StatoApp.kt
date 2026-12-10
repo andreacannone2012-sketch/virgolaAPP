@@ -15,6 +15,7 @@ import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.data.Tratto
 import it.frumorn.tratto.editor.Anteprima
 import it.frumorn.tratto.editor.Documento
+import it.frumorn.tratto.editor.VistaPaginaSalvata
 import it.frumorn.tratto.ink.Pennelli
 import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.pdf.CopertinaPdf
@@ -50,6 +51,8 @@ sealed interface Filtro {
 /** [immagine] e' un data URL JPEG. */
 class RichiestaLezione(val immagine: String)
 
+data class RipresaLibro(val id: String, val pagina: Int, val vista: VistaPaginaSalvata?)
+
 /** Stato di tutta l'app: schermata corrente, filtri della libreria e operazioni sulle note. */
 class StatoApp(private val context: Context, val archivio: Archivio, val preferenze: Preferenze) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -61,8 +64,9 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     var lezioneDaAprire by mutableStateOf<String?>(null)
     /** Pagina del libro da mostrare in modalita' libro appena si apre la nota-libro (arriva da «Vai al libro» negli appunti). */
     var libroApriPagina by mutableStateOf<Int?>(null)
-    /** Libro/pagina da riprendere quando si torna dall'editor separato dei suoi appunti. */
-    var libroDaRiprendere by mutableStateOf<Pair<String, Int>?>(null)
+    var libroApriVista by mutableStateOf<VistaPaginaSalvata?>(null)
+    /** Libro/pagina/vista da riprendere quando si torna dall'editor separato dei suoi appunti. */
+    var libroDaRiprendere by mutableStateOf<RipresaLibro?>(null)
     var filtro by mutableStateOf<Filtro>(Filtro.Tutte)
     var ricerca by mutableStateOf("")
     var indiceCaricato by mutableStateOf(false)
@@ -188,18 +192,21 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
 
     fun apri(info: NotaInfo, origine: String = "nota-${info.id}") {
         libroDaRiprendere = null
+        libroApriVista = null
         schermata = Schermata.Editor(info.id, origine)
     }
 
-    /** Indietro dagli appunti riapre il libro alla pagina da cui erano stati aperti. */
+    /** Indietro dagli appunti riapre il libro alla stessa pagina, zoom e porzione visibile. */
     fun indietroEditor() {
         val ritorno = libroDaRiprendere
         libroDaRiprendere = null
-        val info = ritorno?.let { (id, _) -> archivio.note.value.firstOrNull { it.id == id } }
+        val info = ritorno?.let { archivio.note.value.firstOrNull { it.id == ritorno.id } }
         if (ritorno != null && info != null) {
-            libroApriPagina = ritorno.second
+            libroApriPagina = ritorno.pagina
+            libroApriVista = ritorno.vista
             schermata = Schermata.Editor(info.id, "libro-${info.id}")
         } else {
+            libroApriVista = null
             schermata = Schermata.Libreria
         }
     }

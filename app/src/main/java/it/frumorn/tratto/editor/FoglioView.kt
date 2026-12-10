@@ -30,6 +30,8 @@ import kotlin.math.min
  * scorrimento si ridisegna solo il nodo (costo quasi nullo), e il nodo si rifa' quando la pagina
  * cambia o quando lo zoom si ferma su una scala diversa.
  */
+data class VistaPaginaSalvata(val zoomRelativo: Float, val centroX: Float, val centroY: Float)
+
 class FoglioView(context: Context) : View(context) {
     var documento: Documento? = null
         set(v) { field = v; cache.clear(); requestLayout(); invalidate() }
@@ -359,6 +361,36 @@ class FoglioView(context: Context) : View(context) {
     fun vaiAPagina(i: Int) {
         ty = -cimaPagina(i) * scala + spazioSopra
         limita(); invalidate(); alMovimento?.invoke()
+    }
+
+    /** Salva zoom relativo al fit e punto centrale della pagina, per riprendere la lettura dopo un cambio schermata. */
+    fun salvaVistaPagina(): VistaPaginaSalvata? {
+        if (soloPagina < 0 || width == 0 || height == 0 || scala <= 0f) return null
+        val p = documento?.pagine?.getOrNull(soloPagina) ?: return null
+        val centroVisibileY = spazioSopra + (height - spazioSopra - spazioSotto) / 2f
+        val fit = scalaAdattaPagina().coerceAtLeast(0.001f)
+        return VistaPaginaSalvata(
+            zoomRelativo = (scala / fit).coerceIn(1f, 5f),
+            centroX = ((width / 2f - tx) / scala).coerceIn(0f, LARGHEZZA),
+            centroY = ((centroVisibileY - ty) / scala - cimaPagina(soloPagina)).coerceIn(0f, p.pagina.altezza),
+        )
+    }
+
+    /** Ripristina la stessa porzione della pagina, adattando il rapporto di zoom alla nuova finestra. */
+    fun ripristinaVistaPagina(i: Int, salvata: VistaPaginaSalvata) {
+        val d = documento ?: return
+        val p = d.pagine.getOrNull(i) ?: return
+        if (width == 0 || height == 0) return
+        soloPagina = i
+        val fit = scalaAdattaPagina().coerceAtLeast(0.001f)
+        scala = (fit * salvata.zoomRelativo).coerceIn(fit, fit * 5f)
+        tx = width / 2f - salvata.centroX.coerceIn(0f, LARGHEZZA) * scala
+        val centroVisibileY = spazioSopra + (height - spazioSopra - spazioSotto) / 2f
+        ty = centroVisibileY - (cimaPagina(i) + salvata.centroY.coerceIn(0f, p.pagina.altezza)) * scala
+        limita()
+        invalidate()
+        alMovimento?.invoke()
+        alleaMovimento()
     }
 
     /** Porta al centro della finestra il punto di destinazione di un link PDF, conservando lo zoom corrente. */
