@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
@@ -181,54 +180,42 @@ private fun Segnalibri(s: SessioneEditor, vai: (Int) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(pagine, key = { it }) { p ->
             val etichetta = s.etichettaSegnalibro(p)
+            var modifica by remember(p) { mutableStateOf(false) }
+            var valore by remember(p, etichetta) { mutableStateOf(etichetta.orEmpty()) }
             RigaPagina(s, p, etichetta ?: "Pagina ${s.nomePagina(p)}", if (etichetta == null) "Nessun nome personalizzato" else "Pagina ${s.nomePagina(p)}", { vai(p) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BottoneIcona(R.drawable.ic_edit, "Rinomina segnalibro") { paginaDaRinominare = p }
+                    Box {
+                        BottoneIcona(R.drawable.ic_edit, "Rinomina segnalibro") { modifica = true }
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = modifica,
+                            onDismissRequest = { modifica = false },
+                        ) {
+                            Column(Modifier.width(280.dp).padding(16.dp)) {
+                                Text("Segnalibro · pagina ${s.nomePagina(p)}", style = MaterialTheme.typography.titleSmall)
+                                OutlinedTextField(
+                                    value = valore,
+                                    onValueChange = { valore = it.take(60) },
+                                    label = { Text("Nome del segnalibro") },
+                                    placeholder = { Text("Es. Inizio capitolo 3") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                    if (etichetta != null) {
+                                        TextButton(onClick = { s.impostaEtichettaSegnalibro(p, ""); modifica = false }) { Text("Rimuovi") }
+                                    }
+                                    TextButton(onClick = { modifica = false }) { Text("Annulla") }
+                                    TextButton(onClick = { s.impostaEtichettaSegnalibro(p, valore); modifica = false }) { Text("Salva") }
+                                }
+                            }
+                        }
+                    }
                     BottoneIcona(IconaAzioneLibro.RIMUOVI_SEGNALIBRO.risorsa, "Togli il segnalibro") { s.togliSegnalibro(p) }
                 }
             }
         }
     }
-    if (paginaDaRinominare >= 0) {
-        val pagina = paginaDaRinominare
-        DialogEtichettaSegnalibro(
-            pagina = pagina,
-            iniziale = s.etichettaSegnalibro(pagina).orEmpty(),
-            onChiudi = { paginaDaRinominare = -1 },
-            onSalva = { s.impostaEtichettaSegnalibro(pagina, it); paginaDaRinominare = -1 },
-        )
-    }
-}
-
-@Composable
-private fun DialogEtichettaSegnalibro(
-    pagina: Int,
-    iniziale: String,
-    onChiudi: () -> Unit,
-    onSalva: (String) -> Unit,
-) {
-    var etichetta by remember(pagina, iniziale) { mutableStateOf(iniziale) }
-    AlertDialog(
-        onDismissRequest = onChiudi,
-        title = { Text("Segnalibro · pagina ${pagina + 1}") },
-        text = {
-            OutlinedTextField(
-                value = etichetta,
-                onValueChange = { etichetta = it.take(60) },
-                label = { Text("Nome del segnalibro") },
-                placeholder = { Text("Es. Inizio capitolo 3") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-            )
-        },
-        confirmButton = { TextButton(onClick = { onSalva(etichetta) }) { Text("Salva") } },
-        dismissButton = {
-            Row {
-                if (iniziale.isNotEmpty()) TextButton(onClick = { onSalva("") }) { Text("Rimuovi nome") }
-                TextButton(onClick = onChiudi) { Text("Annulla") }
-            }
-        },
-    )
 }
 
 @Composable
