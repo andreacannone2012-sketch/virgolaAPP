@@ -37,10 +37,13 @@ jobs:
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools
+          packages: platform-tools "platforms;android-37.0" "build-tools;37.0.0"
 
-      - name: Install Android platform 37
-        run: sdkmanager "platforms;android-37"
+      - name: Add Android 37 platform alias for Gradle
+        run: |
+          if [ -d "$ANDROID_SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$ANDROID_SDK_ROOT/platforms/android-37" ]; then
+            ln -s android-37.0 "$ANDROID_SDK_ROOT/platforms/android-37"
+          fi
 
       - name: Verify wrapper
         run: chmod +x gradlew
