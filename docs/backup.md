@@ -7,7 +7,7 @@ Virgola conserva il formato di backup ereditato da Tratto per mantenere la compa
 
 Hanno le stesse regole di ripristino, così un backup non cancella mai note che esistono solo sul tablet.
 
-Il backup su Drive c'è solo nella versione **completa** dell'app. Nella versione **libera** (quella per F-Droid, senza librerie Google) al suo posto c'è il backup automatico in una cartella: vedi §4.
+Il backup su Drive c'è solo nella versione **completa** dell'app. Nella versione **libera** (senza librerie Google) al suo posto c'è il backup automatico in una cartella: vedi §4.
 
 ---
 
@@ -211,7 +211,7 @@ BackupWorker.backupOra(context)
 
 ## 4. Versione libera: backup in una cartella
 
-La versione libera (flavor `libera`, per F-Droid) non ha Play services, quindi niente Drive. Il codice di Drive (`DriveBackup`, `DriveRest`, `AccessoDrive`) è in `src/completa`. Al suo posto c'è `BackupCartella`, in `src/libera`.
+La versione libera (flavor `libera`) non ha Play services, quindi niente Drive. Il codice di Drive (`DriveBackup`, `DriveRest`, `AccessoDrive`) è in `src/completa`. Al suo posto c'è `BackupCartella`, in `src/libera`.
 
 - **Scelta della cartella**: la UI apre il selettore di sistema con `OpenDocumentTree` (Storage Access Framework). `BackupCartella.scegli` rende persistente il permesso di lettura e scrittura, così il worker ci scrive anche dopo un riavvio. In `StatoBackup` finiscono l'URI dell'albero (`cartella`) e il nome da mostrare (`nomeCartella`). Può essere una cartella del tablet, una scheda SD o la cartella di un'app che sincronizza da sola (Nextcloud, Syncthing…).
 - **Backup** (`BackupCartella.esegui`):
