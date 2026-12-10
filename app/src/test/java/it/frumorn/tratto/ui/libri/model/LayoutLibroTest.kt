@@ -16,6 +16,29 @@ class LayoutLibroTest {
         )
     }
 
+    @Test fun pannelloAppuntiRispettaLaLarghezzaDelLibro() {
+        assertEquals(
+            336f,
+            LayoutLibro.larghezzaPannelloAppunti(800f, 440f),
+            0.01f,
+        )
+        assertEquals(
+            228f,
+            LayoutLibro.larghezzaPannelloAppunti(600f, 440f),
+            0.01f,
+        )
+        assertEquals(
+            440f,
+            LayoutLibro.larghezzaPannelloAppunti(1200f, 440f),
+            0.01f,
+        )
+    }
+
+    @Test fun pannelloAppuntiNonSuperaIlLimiteDisponibile() {
+        assertEquals(0f, LayoutLibro.larghezzaPannelloAppunti(300f, 440f), 0.01f)
+        assertEquals(266f, LayoutLibro.massimaLarghezzaPannelloAppunti(700f), 0.01f)
+    }
+
     @Test fun preferenzaManualePrevaleSullaLarghezza() {
         assertEquals(
             ModalitaPagineLibro.DOPPIA,
