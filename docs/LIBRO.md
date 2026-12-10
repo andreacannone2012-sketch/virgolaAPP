@@ -6,7 +6,7 @@ I PDF importati come libri si aprono nel lettore dedicato. Dal menu della nota s
 
 - **Pagina singola o doppia**: automatico in base alla larghezza realmente disponibile; è possibile fissare singola o doppia per quel PDF. La copertina resta sempre singola, le pagine successive si accoppiano.
 - **Sfogliare**: frecce, cursore in basso e scorrimento orizzontale con un dito quando la pagina è interamente visibile. Nella doppia pagina si avanza per spread.
-- **Zoom e posizione**: con due dita si ingrandisce e si sposta lo spread come un unico foglio. Pagina, livello di zoom e punto centrale vengono memorizzati per pagina e ripristinati quando si torna al libro.
+- **Zoom e posizione**: con due dita si ingrandisce e si sposta lo spread come un unico foglio. Lo zoom è unico per libro; il punto centrale viene conservato per pagina, così si ritrova la stessa porzione quando si torna su una pagina già letta. Pagina e layout vengono ricordati per documento.
 - **Scrivere e sottolineare**: penna, evidenziatore, gomma, testo, immagini e selezione agiscono sopra il PDF. Le annotazioni restano nel formato documento già usato da Virgola.
 - **Appunti**: il pannello laterale si apre dalla barra del lettore, si può ridimensionare e chiudere. Non viene creata una nota Appunti durante l'importazione. Alla prima apertura esplicita si crea o si recupera il documento collegato; la larghezza e lo stato del pannello vengono ricordati.
 - **Anteprime**: il lettore e le anteprime usano la stessa routine di rasterizzazione PDF. La copertina di libreria compone PDF, testo, immagini e annotazioni; miniature e copertine vengono validate e salvate in modo atomico.
