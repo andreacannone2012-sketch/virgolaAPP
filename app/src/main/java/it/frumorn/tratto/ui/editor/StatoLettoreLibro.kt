@@ -26,6 +26,17 @@ internal class StatoLettoreLibro(
     var segnalibri by mutableStateOf(preferenze.segnalibri(idLibro))
         private set
 
+    var etichetteSegnalibri by mutableStateOf(preferenze.etichetteSegnalibri(idLibro))
+        private set
+
+    fun etichettaSegnalibro(pagina: Int): String? = etichetteSegnalibri[pagina]
+
+    fun impostaEtichettaSegnalibro(pagina: Int, valore: String) {
+        if (pagina !in segnalibri) return
+        preferenze.salvaEtichettaSegnalibro(idLibro, pagina, valore)
+        etichetteSegnalibri = preferenze.etichetteSegnalibri(idLibro)
+    }
+
     var scartoNumeri by mutableIntStateOf(preferenze.scartoLibro(idLibro))
         private set
 
@@ -82,16 +93,20 @@ internal class StatoLettoreLibro(
     fun alternaSegnalibro(pagine: List<Int>, numeroPagine: Int) {
         val valide = pagine.filter { it in 0 until numeroPagine }
         if (valide.isEmpty()) return
-        segnalibri = if (valide.any { it in segnalibri }) {
-            segnalibri - valide.toSet()
+        if (valide.any { it in segnalibri }) {
+            segnalibri = segnalibri - valide.toSet()
+            etichetteSegnalibri = etichetteSegnalibri - valide.toSet()
+            valide.forEach { preferenze.salvaEtichettaSegnalibro(idLibro, it, "") }
         } else {
-            segnalibri + valide.first()
+            segnalibri = segnalibri + valide.first()
         }
         preferenze.salvaSegnalibri(idLibro, segnalibri)
     }
 
     fun togliSegnalibro(p: Int) {
         segnalibri = segnalibri - p
+        etichetteSegnalibri = etichetteSegnalibri - p
+        preferenze.salvaEtichettaSegnalibro(idLibro, p, "")
         preferenze.salvaSegnalibri(idLibro, segnalibri)
     }
 }
