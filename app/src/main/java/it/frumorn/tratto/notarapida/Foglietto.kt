@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -195,17 +196,20 @@ private fun AreaScrittura(
     // Il pulsante sta nella barra sopra l'area: convertiamo la sua posizione nella radice
     // alle coordinate locali dell'area di scrittura per ancorare la tavolozza senza centrarla.
     var area by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val ancoraLocale = remember(ancoraColore, area) {
-        val origine = area?.positionInRoot()
-        if (ancoraColore == null || origine == null) null
+    var origineArea by remember { mutableStateOf(Offset.Zero) }
+    val ancoraLocale = remember(ancoraColore, origineArea) {
+        if (ancoraColore == null) null
         else Rect(
-            left = ancoraColore.left - origine.x,
-            top = ancoraColore.top - origine.y,
-            right = ancoraColore.right - origine.x,
-            bottom = ancoraColore.bottom - origine.y,
+            left = ancoraColore.left - origineArea.x,
+            top = ancoraColore.top - origineArea.y,
+            right = ancoraColore.right - origineArea.x,
+            bottom = ancoraColore.bottom - origineArea.y,
         )
     }
-    Box(modifier.onGloballyPositioned { area = it }) {
+    Box(modifier.onGloballyPositioned {
+        area = it
+        origineArea = it.positionInRoot()
+    }) {
         AndroidView(factory = { s.vista }, modifier = Modifier.fillMaxSize())
         EtichettaSuggerimento(s.suggerimento, s.vista) { s.scriviSuggerimento() }
         AnimatedVisibility(
