@@ -624,7 +624,7 @@ private fun DialogCercaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
             lavoro?.cancel()
             onChiudi()
         },
-        title = { Text("Cerca nel libro") },
+        title = { Text("Cerca in questa pagina") },
         text = {
             Column {
                 OutlinedTextField(
@@ -641,10 +641,10 @@ private fun DialogCercaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
                 if (caricamento) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text("  Cerco nel documento…", style = MaterialTheme.typography.bodyMedium)
+                        Text("  Cerco in questa pagina…", style = MaterialTheme.typography.bodyMedium)
                     }
                 } else if (risultati.isNotEmpty()) {
-                    Text("${risultati.size} pagine trovate", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                    Text("Risultato nella pagina ${s.nomePagina(s.paginaLibro)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(risultati, key = { it.pagina }) { risultato ->
                             Column(
@@ -677,8 +677,8 @@ private fun DialogCercaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
                     val richiesta = query.trim()
                     lavoro = scope.launch {
                         try {
-                            risultati = s.cercaNelLibro(richiesta)
-                            if (risultati.isEmpty()) messaggio = "Nessun risultato. Se il PDF è una scansione, il testo potrebbe non essere selezionabile."
+                            risultati = s.cercaNelLibro(richiesta, s.paginaLibro)
+                            if (risultati.isEmpty()) messaggio = "Nessun risultato in questa pagina. Se è una scansione, il testo potrebbe non essere selezionabile."
                         } catch (annullata: CancellationException) {
                             throw annullata
                         } catch (errore: Exception) {
