@@ -116,8 +116,10 @@ internal class LettoreLibro(
         superfici.scollegaTutte()
     }
 
+    /** Rilascia il renderer: il distacco delle viste viene eseguito prima, sul thread UI. */
     fun chiudi() {
-        esci()
+        aperto = false
+        doppiaPaginaAttiva = false
         superfici.chiudi()
         documentoAppunti = null
     }
