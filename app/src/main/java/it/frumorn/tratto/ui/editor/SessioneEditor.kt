@@ -21,6 +21,7 @@ import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.editor.StatoStrumenti
 import it.frumorn.tratto.editor.FoglioView
+import it.frumorn.tratto.editor.VistaPaginaSalvata
 import it.frumorn.tratto.data.Penna
 import it.frumorn.tratto.scrittura.BellaScrittura
 import it.frumorn.tratto.scrittura.Stile
