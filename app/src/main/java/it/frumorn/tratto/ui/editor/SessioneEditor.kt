@@ -47,10 +47,13 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     // e le proprieta' delegate devono essere gia' inizializzate.
     var libro by mutableStateOf(false)
         private set
-    /** La pagina PDF attualmente mostrata in modalita' libro (indice da 0). */
-    var paginaLibro by mutableIntStateOf(0)
-        private set
-    /** Stato temporaneo del layout: la doppia pagina segue l'orientamento corrente. */
+    /** Controller isolato per pagina, segnalibri, numerazione e layout del lettore. */
+    private val statoLibro = StatoLettoreLibro(id, stato.preferenze)
+    var paginaLibro: Int
+        get() = statoLibro.pagina
+        private set(value) { statoLibro.impostaPagina(value, numeroPagine) }
+    val preferenzaDoppiaPagina: Boolean? get() = statoLibro.doppiaPagina
+    /** Layout effettivo della superficie, derivato dall'orientamento o dalla scelta salvata. */
     private var layoutDoppioAttivo by mutableStateOf(false)
     var vistaLibro by mutableStateOf<EditorView?>(null)
         private set
@@ -175,31 +178,22 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Vero se la nota e' un PDF: solo allora si puo' leggere come libro. */
     val haPdf: Boolean get() = pdf != null
 
-    var saltoPrecedenteLibro by mutableStateOf<Int?>(null)
-        private set
+    val saltoPrecedenteLibro: Int? get() = statoLibro.saltoPrecedente
 
     fun vaiALibro(p: Int, daSalto: Boolean = false) {
-        val destinazione = p.coerceIn(0, maxOf(0, numeroPagine - 1))
-        if (daSalto && destinazione != paginaLibro) {
-            saltoPrecedenteLibro = paginaLibro
-        } else if (!daSalto && saltoPrecedenteLibro == destinazione) {
-            saltoPrecedenteLibro = null
-        }
-        paginaLibro = destinazione
+        statoLibro.vai(p, numeroPagine, daSalto)
         // Girando pagina i fogli di appunti si richiudono: ogni pagina ha il suo.
         appuntiSx = false
         appuntiDx = false
     }
 
     fun tornaDaSalto() {
-        val p = saltoPrecedenteLibro ?: return
-        saltoPrecedenteLibro = null
-        vaiALibro(p)
+        statoLibro.tornaDaSalto(numeroPagine)
+        appuntiSx = false
+        appuntiDx = false
     }
 
-    fun annullaSalto() {
-        saltoPrecedenteLibro = null
-    }
+    fun annullaSalto() = statoLibro.annullaSalto()
 
     /** Apre il link PDF identificato dal tocco nello strumento Mano/Link. */
     private fun toccaCollegamentoPdf(paginaPdf: Int, x: Float, y: Float) {
@@ -256,8 +250,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         }
     }
 
-    /** Si ricorda l'ultima pagina letta (chiamata con un po' di ritardo da LibroUi: non a ogni passo del cursore). */
-    fun ricordaPagina() { stato.preferenze.salvaPaginaLibro(id, paginaLibro) }
+    /** Si ricorda l'ultima pagina letta dopo una pausa nella navigazione. */
+    fun ricordaPagina() = statoLibro.ricorda()
 
     /**
      * Salva subito la pagina che si sta leggendo, senza attendere il ritardo di [ricordaPagina]: se la nota si chiude
@@ -267,36 +261,22 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun ricordaPaginaOra() {
         if (documento == null) return
         val p = if (libro) paginaLibro else vista.foglio.paginaCorrente()
-        stato.preferenze.salvaPaginaLibro(id, p)
+        statoLibro.ricorda(p)
     }
 
     /** Con il dito si scrive: allora girare pagina con uno scorrimento non e' possibile. */
     val ditoScrive: Boolean get() = stato.preferenze.disegnaConDita
 
     // ---- Segnalibri e numeri di pagina stampati
-    var segnalibri by mutableStateOf(stato.preferenze.segnalibri(id))
-        private set
-    /** Pagine del PDF prima della pagina «1» stampata (copertina, indici...): numero stampato = pagina del PDF - scarto. */
-    var scartoNumeri by mutableIntStateOf(stato.preferenze.scartoLibro(id))
-        private set
+    val segnalibri: Set<Int> get() = statoLibro.segnalibri
+    /** Pagine del PDF prima della pagina «1» stampata. */
+    val scartoNumeri: Int get() = statoLibro.scartoNumeri
 
-    /** Il numero con cui si chiama la pagina [p] (da 0): quello stampato, oppure (n) tra parentesi se e' prima della pagina 1. */
-    fun nomePagina(p: Int): String { val st = p + 1 - scartoNumeri; return if (st >= 1) "$st" else "(${p + 1})" }
-
-    fun impostaScarto(v: Int) { scartoNumeri = v; stato.preferenze.salvaScartoLibro(id, v) }
-
-    /** Va alla pagina che sulla carta porta il numero [n]. */
-    fun vaiAStampata(n: Int, daSalto: Boolean = false) = vaiALibro(n - 1 + scartoNumeri, daSalto)
-
-    /** Il segnalibro dell'apertura mostrata: se una delle sue pagine e' segnata lo toglie, altrimenti segna la prima. */
-    fun alternaSegnalibro(pagine: List<Int>) {
-        val valide = pagine.filter { it in 0 until numeroPagine }
-        if (valide.isEmpty()) return
-        segnalibri = if (valide.any { it in segnalibri }) segnalibri - valide.toSet() else segnalibri + valide.first()
-        stato.preferenze.salvaSegnalibri(id, segnalibri)
-    }
-
-    fun togliSegnalibro(p: Int) { segnalibri = segnalibri - p; stato.preferenze.salvaSegnalibri(id, segnalibri) }
+    fun nomePagina(p: Int): String = statoLibro.nomePagina(p)
+    fun impostaScarto(v: Int) = statoLibro.impostaScarto(v)
+    fun vaiAStampata(n: Int, daSalto: Boolean = false) = statoLibro.vaiAStampata(n, numeroPagine, daSalto)
+    fun alternaSegnalibro(pagine: List<Int>) = statoLibro.alternaSegnalibro(pagine, numeroPagine)
+    fun togliSegnalibro(p: Int) = statoLibro.togliSegnalibro(p)
 
     // ---- Indice del PDF e pagine con segni
     class Capitolo(val titolo: String, val pagina: Int, val livello: Int)
@@ -431,12 +411,17 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     /** Imposta il layout effettivo (automatico o scelto) e prepara le superfici necessarie. */
-    /** Il lettore torna al layout automatico precedente: doppia pagina in orizzontale. */
+    /** Aggiorna il layout grafico, mentre la scelta salvata vive nel controller del lettore. */
     fun preparaLayoutLibro(doppia: Boolean) {
         if (!libro) return
         layoutDoppioAttivo = doppia
         if (doppia && docAppunti != null) preparaVistaAppuntiDestra()
         collegaVisteAttiveLibro()
+    }
+
+    fun impostaPreferenzaDoppiaPagina(doppia: Boolean) {
+        statoLibro.impostaDoppiaPagina(doppia)
+        preparaLayoutLibro(doppia)
     }
 
     private fun esciDaLibro() {
