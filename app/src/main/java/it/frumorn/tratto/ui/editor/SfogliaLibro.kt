@@ -46,6 +46,7 @@ import it.frumorn.tratto.R
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.libri.ui.IconaAzioneLibro
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -84,12 +85,30 @@ fun SfogliaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
     }
 }
 
+private data class StatoMiniatura(
+    val immagine: ImageBitmap? = null,
+    val conclusa: Boolean = false,
+)
+
 @Composable
-private fun miniatura(s: SessioneEditor, i: Int, larghezza: Int): ImageBitmap? {
-    val immagine by produceState<ImageBitmap?>(null, s.id, i, larghezza, s.versioneMiniature) {
-        value = withContext(Dispatchers.Default) { s.miniatura(i, larghezza)?.asImageBitmap() }
+private fun miniatura(s: SessioneEditor, i: Int, larghezza: Int): StatoMiniatura {
+    val stato by produceState(StatoMiniatura(), s.id, i, larghezza, s.versioneMiniature) {
+        repeat(2) { tentativo ->
+            val immagine = withContext(Dispatchers.IO) {
+                s.miniatura(i, larghezza)?.asImageBitmap()
+            }
+            if (immagine != null) {
+                value = StatoMiniatura(immagine, conclusa = true)
+                return@produceState
+            }
+            // Un renderer PDF può essere momentaneamente occupato da una pagina del lettore.
+            // Un solo nuovo tentativo evita miniature bloccate all'infinito senza creare una coda
+            // di tentativi aggressiva quando il file è davvero illeggibile.
+            if (tentativo == 0) delay(450)
+        }
+        value = StatoMiniatura(conclusa = true)
     }
-    return immagine
+    return stato
 }
 
 @Composable
@@ -112,9 +131,12 @@ private fun Pagine(s: SessioneEditor, vai: (Int) -> Unit) {
                     border = BorderStroke(if (attuale) 3.dp else 1.dp, if (attuale) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        val immagine = miniatura(s, i, 240)
-                        if (immagine != null) Image(immagine, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                        else CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                        val anteprima = miniatura(s, i, 240)
+                        when {
+                            anteprima.immagine != null -> Image(anteprima.immagine, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                            !anteprima.conclusa -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            else -> Text("Anteprima\nnon disponibile", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
                 Text((if (segnata) "★ " else "") + s.nomePagina(i), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
@@ -192,7 +214,12 @@ private fun RigaPagina(s: SessioneEditor, pagina: Int, titolo: String, sotto: St
     ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(72.dp).aspectRatio(0.707f)) {
-                miniatura(s, pagina, 200)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                val anteprima = miniatura(s, pagina, 200)
+                when {
+                    anteprima.immagine != null -> Image(anteprima.immagine, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    !anteprima.conclusa -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(18.dp), strokeWidth = 2.dp)
+                    else -> Text("PDF", modifier = Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (segnata) {
                     Box(Modifier.padding(4.dp).align(Alignment.TopStart).size(12.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                 }
