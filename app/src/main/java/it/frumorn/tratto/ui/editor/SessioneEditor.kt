@@ -213,6 +213,12 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                         if (destinazione in 0 until numeroPagine) {
                             if (libro) vaiALibro(destinazione, daSalto = true)
                             else vista.foglio.vaiAPagina(destinazione)
+                            vista.post {
+                                if (!chiusa && documento?.pagine?.getOrNull(destinazione)?.pagina?.pdfPagina == collegamento.pagina) {
+                                    vista.foglio.vaiAllaPosizione(destinazione, collegamento.x, collegamento.y)
+                                    if (libro) ricordaPagina()
+                                }
+                            }
                         }
                     }
                     is PdfSfondo.Collegamento.Esterno -> {

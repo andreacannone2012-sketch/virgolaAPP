@@ -73,7 +73,13 @@ class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
             val interno = p.gotoLinks.firstOrNull { link -> link.bounds.any { it.contains(xPunti, yPunti) } }
             if (interno != null) {
                 val d = interno.destination
-                return@use Collegamento.Interno(d.pageNumber, d.xCoordinate, d.yCoordinate, d.zoom)
+                if (d.pageNumber !in 0 until renderer.pageCount) return@use null
+                // Le destinazioni Android sono in punti PDF (origine in alto a sinistra); il foglio usa 1000 unita' di larghezza.
+                val (xDoc, yDoc) = renderer.openPage(d.pageNumber).use { destinazione ->
+                    val unitaPerPunto = Foglio.LARGHEZZA / destinazione.width.toFloat()
+                    d.xCoordinate * unitaPerPunto to d.yCoordinate * unitaPerPunto
+                }
+                return@use Collegamento.Interno(d.pageNumber, xDoc, yDoc, d.zoom)
             }
             p.linkContents.firstOrNull { link -> link.bounds.any { it.contains(xPunti, yPunti) } }
                 ?.let { Collegamento.Esterno(it.uri) }

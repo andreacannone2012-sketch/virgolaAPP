@@ -338,6 +338,24 @@ class FoglioView(context: Context) : View(context) {
         limita(); invalidate(); alMovimento?.invoke()
     }
 
+    /** Porta al centro della finestra il punto di destinazione di un link PDF, conservando lo zoom corrente. */
+    fun vaiAllaPosizione(i: Int, x: Float, y: Float) {
+        val d = documento ?: return
+        val p = d.pagine.getOrNull(i) ?: return
+        if (width == 0 || height == 0) { vaiAPagina(i); return }
+        val px = x.coerceIn(0f, LARGHEZZA)
+        val py = y.coerceIn(0f, p.pagina.altezza)
+        val centroX = tx + px * scala
+        val centroY = ty + (cimaPagina(i) + py) * scala
+        val centroVisibileY = spazioSopra + (height - spazioSopra - spazioSotto) / 2f
+        tx += width / 2f - centroX
+        ty += centroVisibileY - centroY
+        limita()
+        invalidate()
+        alMovimento?.invoke()
+        alleaMovimento()
+    }
+
     /** Impedisce di perdere di vista le pagine. */
     fun limita() {
         if (width == 0) return
