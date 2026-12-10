@@ -54,8 +54,11 @@ class FoglioView(context: Context) : View(context) {
         set(v) {
             val prima = field
             field = v
-            if (ty == prima || ty == -0f) ty = v
-            if (soloPagina >= 0 && prima != v) adattaPagina() else limita()
+            if (soloPagina >= 0) {
+                // Un cambio di toolbar/insets sposta il foglio, ma non deve annullare lo zoom scelto.
+                ty += v - prima
+            } else if (ty == prima || ty == -0f) ty = v
+            limita()
             invalidate()
         }
 
@@ -167,30 +170,50 @@ class FoglioView(context: Context) : View(context) {
     }
 
     /** Scala che fa entrare la pagina in larghezza, con un piccolo margine. */
-    fun scalaAdatta(): Float {
-        if (width == 0) return 1f
-        val margine = if (width > height) 0.18f else 0.035f
-        return width * (1f - 2 * margine) / LARGHEZZA
+    fun scalaAdatta(larghezza: Int = width, altezza: Int = height): Float {
+        if (larghezza == 0) return 1f
+        val margine = if (larghezza > altezza) 0.18f else 0.035f
+        return larghezza * (1f - 2 * margine) / LARGHEZZA
     }
 
-    fun scalaMin() = scalaAdatta() * 0.5f
-    fun scalaMax() = scalaAdatta() * 5f
+    /** Fit effettivo del libro: tiene conto sia della larghezza sia dell'altezza visibile. */
+    private fun scalaAdattaPagina(larghezza: Int = width, altezza: Int = height): Float {
+        if (larghezza == 0 || altezza == 0) return scalaAdatta(larghezza, altezza)
+        val d = documento ?: return scalaAdatta(larghezza, altezza)
+        val p = d.pagine.getOrNull(soloPagina) ?: return scalaAdatta(larghezza, altezza)
+        val disponibile = (altezza - spazioSopra - spazioSotto).toFloat().coerceAtLeast(1f)
+        val largoUtile = if (dorso != 0) larghezza - margineDorso - 6 * densita else larghezza * 0.92f
+        val altezzaPagina = if (unito) {
+            val altra = compagno?.let { it.documento?.pagine?.getOrNull(it.soloPagina)?.pagina?.altezza } ?: p.pagina.altezza
+            max(p.pagina.altezza, altra)
+        } else p.pagina.altezza
+        return min(largoUtile / LARGHEZZA, disponibile / altezzaPagina).coerceAtLeast(0.001f)
+    }
+
+    fun scalaMin() = if (soloPagina >= 0) scalaAdattaPagina() else scalaAdatta() * 0.5f
+    fun scalaMax() = if (soloPagina >= 0) scalaAdattaPagina() * 5f else scalaAdatta() * 5f
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         android.util.Log.d("TrattoAppunti", "onSizeChanged w=$w h=$h old=$oldw/$oldh soloPagina=$soloPagina dorso=$dorso doc=${documento != null}")
-        if (oldw == 0) {
-            scala = scalaAdatta()
+        if (oldw == 0 || oldh == 0 || scala <= 0f) {
+            scala = if (soloPagina >= 0) scalaAdattaPagina(w, h) else scalaAdatta(w, h)
             tx = (w - LARGHEZZA * scala) / 2f
             ty = spazioSopra
-        } else {
-            // Mantiene il punto al centro dello schermo dopo una rotazione.
-            val cx = (oldw / 2f - tx) / scala
-            val cy = (oldh / 2f - ty) / scala
-            scala = scalaAdatta()
-            tx = w / 2f - cx * scala
-            ty = h / 2f - cy * scala
+            if (soloPagina >= 0) adattaPagina() else limita()
+            return
         }
-        if (soloPagina >= 0) adattaPagina() else limita()
+        // Mantiene sia il punto osservato sia il livello di zoom relativo al fit precedente.
+        val fitPrecedente = if (soloPagina >= 0) scalaAdattaPagina(oldw, oldh) else scalaAdatta(oldw, oldh)
+        val rapportoZoom = if (fitPrecedente > 0f) (scala / fitPrecedente).coerceAtLeast(1f) else 1f
+        val centroXPagina = (oldw / 2f - tx) / scala
+        val centroSchermoY = spazioSopra + (oldh - spazioSopra - spazioSotto) / 2f
+        val centroYPagina = (centroSchermoY - ty) / scala
+        val fitNuovo = if (soloPagina >= 0) scalaAdattaPagina(w, h) else scalaAdatta(w, h)
+        scala = (fitNuovo * rapportoZoom).coerceIn(scalaMin(), scalaMax())
+        tx = w / 2f - centroXPagina * scala
+        val nuovoCentroSchermoY = spazioSopra + (h - spazioSopra - spazioSotto) / 2f
+        ty = nuovoCentroSchermoY - centroYPagina * scala
+        limita()
     }
 
     fun trasla(dx: Float, dy: Float) {
