@@ -42,7 +42,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     // e le proprieta' delegate devono essere gia' inizializzate.
     var libro by mutableStateOf(false)
         private set
-    /** La pagina del libro in primo piano (indice da 0). Nella doppia pagina e' una delle due mostrate. */
+    /** La pagina PDF attualmente mostrata in modalita' libro (indice da 0). */
     var paginaLibro by mutableIntStateOf(0)
         private set
     var vistaLibro by mutableStateOf<EditorView?>(null)
@@ -160,7 +160,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Oggetti della pagina: immagini, caselle di testo, appunti (vedi OggettiSessione.kt). */
     val oggetti = OggettiSessione(this, stato, context.applicationContext)
 
-    // ---- Modalita' libro: i PDF si leggono a doppia pagina (in orizzontale) o a pagina singola (in verticale).
+    // ---- Modalita' libro: i PDF si leggono sempre a pagina singola, in qualunque orientamento.
     // Servono due viste dell'editor sullo stesso documento: ciascuna mostra una sola pagina, intera nel suo pannello.
     /** Vero se la nota e' un PDF: solo allora si puo' leggere come libro. */
     val haPdf: Boolean get() = pdf != null
