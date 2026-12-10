@@ -23,6 +23,7 @@ object Anteprima {
      * Genera un'anteprima verificata. Il file temporaneo ha un nome univoco: la chiusura dell'editor,
      * la libreria e la rigenerazione iniziale non possono sovrascriversi a vicenda.
      */
+    @Synchronized
     fun crea(archivio: Archivio, doc: Documento, pdf: PdfSfondo?): Boolean {
         val p = doc.pagine.firstOrNull() ?: return false
         if (p.pagina.pdfPagina >= 0) {
