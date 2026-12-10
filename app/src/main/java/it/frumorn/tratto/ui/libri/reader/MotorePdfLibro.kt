@@ -179,18 +179,7 @@ class MotorePdfLibro(
         val pdf = renderer ?: error("Renderer PDF non inizializzato")
         require(indice in 0 until pdf.pageCount) { "Pagina PDF fuori intervallo: $indice" }
 
-        return pdf.openPage(indice).use { pagina ->
-            val altezza = ceil(larghezza.toDouble() * pagina.height / pagina.width).toInt().coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(larghezza, altezza, Bitmap.Config.ARGB_8888)
-            try {
-                bitmap.eraseColor(Color.WHITE)
-                pagina.render(bitmap, Rect(0, 0, larghezza, altezza), null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                bitmap
-            } catch (errore: Throwable) {
-                bitmap.recycle()
-                throw errore
-            }
-        }
+        return pdf.openPage(indice).use { pagina -> renderizzaPagina(pagina, larghezza) }
     }
 
     private fun consegna(
@@ -223,6 +212,37 @@ class MotorePdfLibro(
     }
 
     companion object {
+        /**
+         * Stessa routine del lettore, usata dalle copertine e dalle miniature quando non esiste
+         * una sessione di lettura aperta. Il renderer temporaneo viene chiuso sempre.
+         */
+        internal fun renderizzaDiretta(file: File, numeroPagina: Int, larghezzaRichiesta: Int): Bitmap? =
+            runCatching {
+                if (!file.isFile || !file.canRead()) return null
+                val larghezza = larghezzaCache(larghezzaRichiesta)
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    PdfRenderer(fd).use { pdf ->
+                        require(numeroPagina in 0 until pdf.pageCount) { "Pagina PDF fuori intervallo: $numeroPagina" }
+                        pdf.openPage(numeroPagina).use { pagina -> renderizzaPagina(pagina, larghezza) }
+                    }
+                }
+            }.onFailure {
+                android.util.Log.w("VirgolaLibro", "Rendering diretto non riuscito: ${file.name}", it)
+            }.getOrNull()
+
+        private fun renderizzaPagina(pagina: PdfRenderer.Page, larghezza: Int): Bitmap {
+            val altezza = ceil(larghezza.toDouble() * pagina.height / pagina.width).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(larghezza, altezza, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(Color.WHITE)
+                pagina.render(bitmap, Rect(0, 0, larghezza, altezza), null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                return bitmap
+            } catch (errore: Throwable) {
+                bitmap.recycle()
+                throw errore
+            }
+        }
+
         private const val MIN_CACHE_BYTES = 16 * 1024 * 1024
         private const val MAX_CACHE_BYTES = 96 * 1024 * 1024
         private val BUDGET_CACHE = (Runtime.getRuntime().maxMemory() / 10)
