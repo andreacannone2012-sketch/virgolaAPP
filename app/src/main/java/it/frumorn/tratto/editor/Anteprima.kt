@@ -106,12 +106,19 @@ object Anteprima {
         }.getOrNull()
     }
 
-    /** Controlla l'intestazione dell'immagine senza allocare una bitmap completa. */
+    /** Verifica che il WebP sia davvero decodificabile, non solo che abbia un'intestazione plausibile. */
     fun valida(file: File): Boolean {
         if (!file.isFile || file.length() <= 0L) return false
-        val opzioni = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, opzioni)
-        return opzioni.outWidth > 0 && opzioni.outHeight > 0
+        return runCatching {
+            val opzioni = BitmapFactory.Options().apply {
+                inJustDecodeBounds = false
+                inSampleSize = 8
+            }
+            val prova = BitmapFactory.decodeFile(file.path, opzioni) ?: return false
+            val valida = prova.width > 0 && prova.height > 0
+            prova.recycle()
+            valida
+        }.getOrDefault(false)
     }
 
     /** Una pagina qualsiasi rimpicciolita a [larghezza] pixel: carta, sfondo, oggetti e tratti. */
