@@ -7,6 +7,7 @@ import it.frumorn.tratto.data.Preferenze
 import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.editor.StatoStrumenti
+import it.frumorn.tratto.pdf.PdfSfondo
 import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 
 /**
@@ -24,6 +25,7 @@ internal class LettoreLibro(
     documento: () -> Documento?,
     configuraVista: (EditorView, Boolean) -> Unit,
     paginaPdfPronta: () -> Unit,
+    rendererDiRipiego: () -> PdfSfondo?,
 ) {
     private val stato = StatoLettoreLibro(idLibro, preferenze)
     private val superfici = SuperficiLibro(
@@ -34,6 +36,7 @@ internal class LettoreLibro(
         documento = documento,
         configura = configuraVista,
         paginaPdfPronta = paginaPdfPronta,
+        rendererDiRipiego = rendererDiRipiego,
     )
 
     private var documentoAppunti: Documento? = null
