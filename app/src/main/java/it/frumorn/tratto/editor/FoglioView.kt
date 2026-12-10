@@ -342,6 +342,11 @@ class FoglioView(context: Context) : View(context) {
     fun vaiAllaPosizione(i: Int, x: Float, y: Float) {
         val d = documento ?: return
         val p = d.pagine.getOrNull(i) ?: return
+        // Un link puo' puntare a un'altra pagina rispetto a quella attualmente mostrata nel lettore.
+        if (soloPagina >= 0 && soloPagina != i) {
+            soloPagina = i
+            adattaPagina()
+        }
         if (width == 0 || height == 0) { vaiAPagina(i); return }
         val px = x.coerceIn(0f, LARGHEZZA)
         val py = y.coerceIn(0f, p.pagina.altezza)
