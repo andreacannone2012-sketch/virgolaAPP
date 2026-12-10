@@ -7,6 +7,7 @@ import it.frumorn.tratto.data.Preferenze
 import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.editor.StatoStrumenti
+import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 
 /**
  * Confine unico della funzionalità Libri.
@@ -48,6 +49,7 @@ internal class LettoreLibro(
     val saltoPrecedente: Int? get() = stato.saltoPrecedente
 
     val vistaDestra: EditorView? get() = superfici.vistaDestra
+    val motorePdf: MotorePdfLibro? get() = superfici.motorePdf
     val appuntiSinistra: EditorView? get() = superfici.appuntiSinistra
     val appuntiDestra: EditorView? get() = superfici.appuntiDestra
 
