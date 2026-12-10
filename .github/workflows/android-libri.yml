@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/libri-2-0
+      - fix/qualita-rendering-pdf-libro
   pull_request:
     branches:
       - main
@@ -19,7 +20,7 @@ concurrency:
 
 jobs:
   test-and-build:
-    name: Test JVM e APK flavor libera
+    name: Test JVM e APK flavor libera e completa
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -68,12 +69,20 @@ jobs:
         run: chmod +x gradlew
 
       - name: JVM tests and debug APK
-        run: ./gradlew :app:testLiberaDebugUnitTest :app:assembleLiberaDebug --stacktrace --no-daemon
+        run: ./gradlew :app:testLiberaDebugUnitTest :app:testCompletaDebugUnitTest :app:assembleLiberaDebug :app:assembleCompletaDebug --stacktrace --no-daemon
 
-      - name: Upload debug APK
+      - name: Upload APK versione libera
         uses: actions/upload-artifact@v4
         with:
-          name: virgola-libri-2-0-debug
+          name: virgola-libri-2-0-libera-debug
           path: app/build/outputs/apk/libera/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload APK versione completa
+        uses: actions/upload-artifact@v4
+        with:
+          name: virgola-libri-2-0-completa-debug
+          path: app/build/outputs/apk/completa/debug/*.apk
           if-no-files-found: error
           retention-days: 7
