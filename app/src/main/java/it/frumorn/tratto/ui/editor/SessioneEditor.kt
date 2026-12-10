@@ -59,6 +59,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         documento = { documento },
         configuraVista = { v, perAppunti -> configuraVista(v, perAppunti) },
         paginaPdfPronta = { versioneMiniature++ },
+        rendererDiRipiego = { pdf },
     )
     val paginaLibro: Int get() = lettoreLibro.pagina
     val preferenzaDoppiaPagina: Boolean? get() = lettoreLibro.doppiaPaginaPreferita
