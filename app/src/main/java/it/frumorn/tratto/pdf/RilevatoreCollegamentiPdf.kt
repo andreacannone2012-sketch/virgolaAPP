@@ -10,7 +10,7 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
+import com.google.zxing.multi.qrcode.QRCodeMultiReader
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -48,7 +48,7 @@ class RilevatoreCollegamentiPdf(
     private data class CachePagina(
         val altezzaLogica: Float,
         val testo: List<Rilevamento>,
-        val qr: List<Rilevamento>,
+        var qr: List<Rilevamento>? = null,
     )
 
     private val appContext = context.applicationContext
@@ -80,8 +80,11 @@ class RilevatoreCollegamentiPdf(
                     val pagina = cache[paginaPdf]?.takeIf { kotlin.math.abs(it.altezzaLogica - altezzaLogica) < 0.5f }
                         ?: caricaPagina(paginaPdf, altezzaLogica).also { cache[paginaPdf] = it }
 
-                    pagina.testo.firstOrNull { it.area.contains(xLogico, yLogico) }
-                        ?: pagina.qr.firstOrNull { it.area.contains(xLogico, yLogico) }
+                    // Se il tocco cade su un URL testuale non serve rasterizzare né decodificare la pagina.
+                    pagina.testo.firstOrNull { it.area.contains(xLogico, yLogico) } ?: run {
+                        val codici = pagina.qr ?: leggiQr(paginaPdf, altezzaLogica).also { pagina.qr = it }
+                        codici.firstOrNull { it.area.contains(xLogico, yLogico) }
+                    }
                 }.onFailure {
                     Log.w(TAG, "Riconoscimento link/QR non riuscito nella pagina $paginaPdf", it)
                 }.getOrNull()
@@ -93,12 +96,8 @@ class RilevatoreCollegamentiPdf(
         }
     }
 
-    private fun caricaPagina(indice: Int, altezzaLogica: Float): CachePagina {
-        val linkTestuali = leggiUrl(indice, altezzaLogica)
-        // Prima di decodificare una bitmap si conserva il risultato testuale, anche se non ci sono QR.
-        val qr = leggiQr(indice, altezzaLogica)
-        return CachePagina(altezzaLogica, linkTestuali, qr)
-    }
+    private fun caricaPagina(indice: Int, altezzaLogica: Float): CachePagina =
+        CachePagina(altezzaLogica, leggiUrl(indice, altezzaLogica))
 
     private fun leggiUrl(indice: Int, altezzaLogica: Float): List<Rilevamento> {
         if (!file.isFile || !file.canRead()) return emptyList()
@@ -186,33 +185,35 @@ class RilevatoreCollegamentiPdf(
             bitmap.getPixels(pixel, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
             val luminanza = RGBLuminanceSource(bitmap.width, bitmap.height, pixel)
             val immagine = BinaryBitmap(HybridBinarizer(luminanza))
-            val risultato = runCatching {
-                QRCodeReader().decode(
+            val risultati = runCatching {
+                QRCodeMultiReader().decodeMultiple(
                     immagine,
                     mapOf(DecodeHintType.TRY_HARDER to true),
+                ).toList()
+            }.getOrNull().orEmpty()
+
+            risultati.mapNotNull { risultato ->
+                val contenuto = risultato.text?.trim().orEmpty()
+                if (contenuto.isEmpty()) return@mapNotNull null
+                val punti = risultato.resultPoints.orEmpty()
+                if (punti.isEmpty()) return@mapNotNull null
+
+                val left = punti.minOf { it.x }.coerceIn(0f, bitmap.width.toFloat())
+                val top = punti.minOf { it.y }.coerceIn(0f, bitmap.height.toFloat())
+                val right = punti.maxOf { it.x }.coerceIn(0f, bitmap.width.toFloat())
+                val bottom = punti.maxOf { it.y }.coerceIn(0f, bitmap.height.toFloat())
+
+                // I ResultPoint di ZXing descrivono i centri dei finder pattern, non il bordo completo:
+                // allarghiamo il rettangolo di un margine proporzionale alla distanza tra i punti.
+                val margine = max(24f, max(right - left, bottom - top) * 0.22f)
+                val area = RectF(
+                    (left - margine).coerceAtLeast(0f) * Foglio.LARGHEZZA / bitmap.width,
+                    (top - margine).coerceAtLeast(0f) * altezzaLogica / bitmap.height,
+                    (right + margine).coerceAtMost(bitmap.width.toFloat()) * Foglio.LARGHEZZA / bitmap.width,
+                    (bottom + margine).coerceAtMost(bitmap.height.toFloat()) * altezzaLogica / bitmap.height,
                 )
-            }.getOrNull() ?: return emptyList()
-
-            val contenuto = risultato.text?.trim().orEmpty()
-            if (contenuto.isEmpty()) return emptyList()
-            val punti = risultato.resultPoints.orEmpty()
-            if (punti.isEmpty()) return emptyList()
-
-            val left = punti.minOf { it.x }.coerceIn(0f, bitmap.width.toFloat())
-            val top = punti.minOf { it.y }.coerceIn(0f, bitmap.height.toFloat())
-            val right = punti.maxOf { it.x }.coerceIn(0f, bitmap.width.toFloat())
-            val bottom = punti.maxOf { it.y }.coerceIn(0f, bitmap.height.toFloat())
-
-            // I ResultPoint di ZXing descrivono i centri dei finder pattern, non il bordo completo:
-            // allarghiamo il rettangolo di un margine proporzionale alla distanza tra i punti.
-            val margine = max(24f, max(right - left, bottom - top) * 0.22f)
-            val area = RectF(
-                (left - margine).coerceAtLeast(0f) * Foglio.LARGHEZZA / bitmap.width,
-                (top - margine).coerceAtLeast(0f) * altezzaLogica / bitmap.height,
-                (right + margine).coerceAtMost(bitmap.width.toFloat()) * Foglio.LARGHEZZA / bitmap.width,
-                (bottom + margine).coerceAtMost(bitmap.height.toFloat()) * altezzaLogica / bitmap.height,
-            )
-            Rilevamento(contenuto, normalizzaUrl(contenuto), area, codiceQr = true).let(::listOf)
+                Rilevamento(contenuto, normalizzaUrl(contenuto), area, codiceQr = true)
+            }
         } finally {
             bitmap.recycle()
         }
