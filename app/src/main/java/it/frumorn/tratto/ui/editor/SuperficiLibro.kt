@@ -150,6 +150,5 @@ internal class SuperficiLibro(
     fun chiudi() {
         rendererDestra?.close()
         rendererDestra = null
-        scollegaTutte()
     }
 }
