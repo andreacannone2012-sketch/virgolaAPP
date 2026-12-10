@@ -48,7 +48,7 @@ Anteprima delega il rendering PDF a MotorePdfLibro.renderizzaDiretta e compone l
 
 RilevatoreCollegamentiPdf:
 - estrae gli URL dal testo con PDFBox e mantiene le coordinate dei caratteri;
-- se il tocco non coincide con un URL, rasterizza la pagina toccata e cerca un codice QR con ZXing;
+- se il tocco non coincide con un URL, rasterizza la pagina toccata e cerca tutti i QR presenti con ZXing; la scansione viene rinviata finché non è necessaria;
 - riconosce URL HTTP/HTTPS; per un QR con testo non web presenta il contenuto da copiare;
 - lavora offline e non invia pagine o contenuto a servizi esterni.
 
