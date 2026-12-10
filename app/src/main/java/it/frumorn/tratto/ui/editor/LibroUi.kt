@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.view.View
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -42,9 +44,16 @@ import it.frumorn.tratto.R
 import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
+import it.frumorn.tratto.ui.libri.model.LayoutLibro
+import it.frumorn.tratto.ui.libri.model.ModalitaPagineLibro
+import it.frumorn.tratto.ui.libri.model.PreferenzaLayoutLibro
+import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
+import it.frumorn.tratto.ui.libri.reader.SuperficiePaginaLibro
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,6 +63,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.text.KeyboardOptions
@@ -113,43 +123,166 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
     val libro = s.libro
     SchermoIntero(libro)
     BoxWithConstraints(modifier) {
-        // La modalità scelta dall'utente prevale sull'automatismo; senza scelta segue l'orientamento.
-        val doppiaRichiesta = libro && (s.preferenzaDoppiaPagina ?: (maxWidth > maxHeight))
+        val pannelloAppuntiAperto = libro && s.pannelloAppuntiAperto
+        val larghezzaPannelloTarget = if (pannelloAppuntiAperto) s.larghezzaAppuntiDp.dp else 0.dp
+        val larghezzaPannello by animateDpAsState(
+            targetValue = larghezzaPannelloTarget,
+            animationSpec = tween(220),
+            label = "larghezza-appunti",
+        )
+        val spazioManiglia = if (pannelloAppuntiAperto || larghezzaPannello > 0.dp) 12.dp else 0.dp
+        val larghezzaLettore = (maxWidth - larghezzaPannelloTarget - spazioManiglia).coerceAtLeast(0.dp)
+        val preferenza = when (s.preferenzaDoppiaPagina) {
+            true -> PreferenzaLayoutLibro.DOPPIA_PAGINA
+            false -> PreferenzaLayoutLibro.PAGINA_SINGOLA
+            null -> PreferenzaLayoutLibro.AUTOMATICO
+        }
+        // La modalità automatica guarda lo spazio realmente rimasto dopo aver aperto il pannello Appunti.
+        val modalita = LayoutLibro.risolvi(preferenza, larghezzaLettore.value)
+        val doppiaRichiesta = libro && modalita == ModalitaPagineLibro.DOPPIA
         LaunchedEffect(libro, doppiaRichiesta) { if (libro) s.preparaLayoutLibro(doppiaRichiesta) }
+
         val doppia = doppiaRichiesta && s.vistaLibro != null
         val n = s.numeroPagine
         val p = s.paginaLibro.coerceIn(0, maxOf(0, n - 1))
         val sinistra = sinistraDi(p, doppia)
-        val appuntiPronti = s.infoAppunti != null
-        LaunchedEffect(sinistra, doppia, appuntiPronti, libro) {
-            if (libro && appuntiPronti) {
-                s.caricaPaginaAppunti(sinistra)
+
+        LaunchedEffect(sinistra, doppia, libro) {
+            if (libro && s.infoAppunti != null) {
+                s.caricaPaginaAppunti(sinistra.coerceAtLeast(0))
                 if (doppia) s.caricaPaginaAppunti(sinistra + 1)
             }
         }
-        // Si ricorda la pagina letta, ma solo quando ci si ferma un attimo (il cursore la cambia di continuo).
-        LaunchedEffect(p, libro) { if (libro) { delay(700); s.ricordaPagina() } }
+        LaunchedEffect(p, libro, s.pannelloAppuntiAperto) {
+            if (libro) {
+                delay(700)
+                s.ricordaPagina()
+                if (s.pannelloAppuntiAperto) s.caricaPaginaAppunti(p)
+            }
+        }
+
         val avanti by rememberUpdatedState({ s.vaiALibro(if (doppia) sinistra + 2 else p + 1) })
         val indietro by rememberUpdatedState({ s.vaiALibro(if (doppia) sinistra - 2 else p - 1) })
-        Column(Modifier.fillMaxSize().girandoColDito(libro, s, { avanti() }, { indietro() })) {
-            Row(Modifier.weight(1f).fillMaxWidth().zoomUnicoDoppia(s, doppia)) {
-                PannelloLibro(s, s.vista, s.vistaAppuntiSx, if (libro) sinistra else TUTTE, n, lato = 0, angoloDestro = !doppia, libro = libro, dorso = if (doppia) 1 else 0, modifier = Modifier.weight(1f).fillMaxHeight())
-                if (doppia) {
-                    s.vistaLibro?.let {
-                        PannelloLibro(s, it, s.vistaAppuntiDx, sinistra + 1, n, lato = 1, angoloDestro = true, libro = true, dorso = -1, modifier = Modifier.weight(1f).fillMaxHeight())
+
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.weight(1f).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier.weight(1f).fillMaxHeight().zoomUnicoDoppia(s, doppia)
+                        .girandoColDito(libro, s, { avanti() }, { indietro() }),
+                ) {
+                    PannelloLibro(
+                        s, s.vista, if (libro) sinistra else TUTTE, n,
+                        dorso = if (doppia) 1 else 0,
+                        libro = libro,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                    if (doppia) {
+                        s.vistaLibro?.let { vista ->
+                            PannelloLibro(
+                                s, vista, sinistra + 1, n,
+                                dorso = -1,
+                                libro = true,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
+                        }
+                    } else if (libro) {
+                        // La vista destra resta montata anche in pagina singola: passando a doppia
+                        // non perde Documento, zoom, penna né cronologia per un detach intermedio.
+                        s.vistaLibro?.let { vista ->
+                            PannelloLibro(
+                                s, vista, -1, n,
+                                dorso = -1,
+                                libro = true,
+                                modifier = Modifier.width(0.dp).fillMaxHeight(),
+                            )
+                        }
+                    }
+                }
+
+                if (pannelloAppuntiAperto || larghezzaPannello > 0.dp) {
+                    Box(
+                        Modifier.width(spazioManiglia).fillMaxHeight()
+                            .pointerInput(s.larghezzaAppuntiDp) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    s.aggiornaLarghezzaAppuntiDp(
+                                        s.larghezzaAppuntiDp - dragAmount.x / density,
+                                    )
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            Modifier.width(4.dp).fillMaxHeight(0.78f),
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        ) {}
+                    }
+                }
+
+                // Il pannello resta nella composizione anche quando è chiuso (larghezza zero):
+                // così l'EditorView degli Appunti non viene staccato e conserva la propria sessione.
+                Box(
+                    Modifier.width(larghezzaPannello).fillMaxHeight().clipToBounds(),
+                ) {
+                    val vistaAppunti = s.vistaAppuntiSx
+                    if (vistaAppunti != null) {
+                        Surface(
+                            Modifier.fillMaxSize(),
+                            shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 2.dp,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Column(Modifier.fillMaxSize()) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Appunti", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "Pagina ${s.nomePagina(p)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    BottoneIcona(R.drawable.ic_close, "Chiudi Appunti") {
+                                        s.chiudiPannelloAppunti()
+                                    }
+                                }
+                                androidx.compose.material3.HorizontalDivider()
+                                Pannello(
+                                    vistaAppunti,
+                                    p,
+                                    s.pagineAppunti,
+                                    0,
+                                    Modifier.weight(1f).fillMaxWidth(),
+                                )
+                            }
+                        }
+                    } else if (pannelloAppuntiAperto) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
                     }
                 }
             }
+
             if (libro) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     BarraTornaDaSalto(s)
-                    BarraLibro(s, doppia, sinistra, n, Modifier) { s.impostaPreferenzaDoppiaPagina(it) }
+                    BarraLibro(s, doppia, sinistra, n, Modifier) {
+                        s.impostaPreferenzaDoppiaPagina(it)
+                    }
                 }
             }
         }
     }
 }
-
 /**
  * Gira pagina con uno scorrimento orizzontale del dito, quando la pagina sta tutta nel pannello (zoom normale):
  * non toglie nulla alla penna ne' agli altri gesti, li guarda soltanto. Non vale se il dito serve per scrivere.
