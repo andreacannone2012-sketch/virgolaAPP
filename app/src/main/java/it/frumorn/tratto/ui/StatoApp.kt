@@ -217,14 +217,22 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
         }
     }
 
-    /** Le anteprime mancanti vengono recuperate tutte, senza limiti fissi di 5 o 10 elementi. */
+    /**
+     * Riempimento di fondo limitato: la UI richiede immediatamente le copertine visibili;
+     * qui si recupera solo un piccolo lotto di note recenti. Le altre vengono generate quando
+     * entrano nel viewport, evitando centinaia di coroutine concorrenti all'avvio.
+     */
     private fun rigeneraAnteprimeMancanti() {
         jobAnteprime?.cancel()
         jobAnteprime = scope.launch {
-            delay(400)
-            archivio.note.value.toList().forEach { nota ->
+            delay(900)
+            val lotto = archivio.note.value
+                .sortedByDescending { it.modificata }
+                .filter { !Anteprima.valida(archivio.fileAnteprima(it.id)) }
+                .take(12)
+            lotto.forEach { nota ->
                 richiediAnteprima(nota)
-                delay(35)
+                delay(100)
             }
         }
     }
