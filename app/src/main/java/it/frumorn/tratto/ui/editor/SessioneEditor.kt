@@ -32,6 +32,7 @@ import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.pdf.PdfSfondo
 import it.frumorn.tratto.pdf.CopertinaPdf
 import it.frumorn.tratto.pdf.RilevatoreCollegamentiPdf
+import it.frumorn.tratto.pdf.RicercaTestoPdf
 import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.RichiestaLezione
@@ -895,6 +896,12 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         d.cambiaColore(vista.foglio.paginaCorrente(), colore)
         vista.ridisegna()
         programmaSalvataggio()
+    }
+
+    /** Cerca nel testo estraibile del PDF; il lavoro viene eseguito su Dispatchers.IO. */
+    suspend fun cercaNelLibro(query: String): List<RicercaTestoPdf.Risultato> {
+        require(libro) { "La ricerca è disponibile nella modalità Libro." }
+        return RicercaTestoPdf.cerca(context, stato.archivio.filePdf(id), query)
     }
 
     val numeroPagine: Int get() = documento?.pagine?.size ?: 0
