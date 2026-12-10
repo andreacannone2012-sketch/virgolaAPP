@@ -77,6 +77,11 @@ class MotorePdfLibro(
 
     private val richieste = HashMap<Chiave, MutableList<(PaginaPdfRenderizzata) -> Unit>>()
 
+    // Il conteggio è disponibile appena PdfRenderer viene aperto; le dimensioni non vanno
+    // precalcolate per tutte le pagine (un PDF scolastico può contenerne centinaia).
+    @Volatile
+    private var pagineAperte: Int = 0
+
     @Volatile
     var dimensioni: List<DimensionePaginaPdf> = emptyList()
         private set
@@ -85,7 +90,7 @@ class MotorePdfLibro(
     var pronto: Boolean = false
         private set
 
-    val numeroPagine: Int get() = dimensioni.size
+    val numeroPagine: Int get() = pagineAperte
 
     init {
         coda.execute {
@@ -99,11 +104,10 @@ class MotorePdfLibro(
                 descrittore = fd
                 val pdf = PdfRenderer(fd)
                 renderer = pdf
-                (0 until pdf.pageCount).map { indice ->
-                    pdf.openPage(indice).use { pagina ->
-                        DimensionePaginaPdf(pagina.width, pagina.height)
-                    }
-                }
+                check(pdf.pageCount > 0) { "Il PDF non contiene pagine" }
+                pagineAperte = pdf.pageCount
+                // Nessuna scansione eager: la prima pagina può essere renderizzata subito.
+                emptyList<DimensionePaginaPdf>()
             }
             if (risultato.isSuccess) {
                 dimensioni = risultato.getOrThrow()
@@ -113,6 +117,7 @@ class MotorePdfLibro(
                 renderer = null
                 runCatching { descrittore?.close() }
                 descrittore = null
+                pagineAperte = 0
             }
             main.post {
                 if (!chiuso.get()) alPronto(risultato)
@@ -203,6 +208,7 @@ class MotorePdfLibro(
                 descrittore = null
                 pronto = false
                 dimensioni = emptyList()
+                pagineAperte = 0
             }
         } catch (_: RejectedExecutionException) {
             // La coda è già terminata: non rimangono risorse possedute da questa istanza.
