@@ -42,7 +42,7 @@ Il progetto genera due varianti Android, con lo stesso identificativo applicazio
 
 | Variante | Caratteristiche |
 | --- | --- |
-| **Completa** | Include il riconoscimento della scrittura tramite ML Kit, l'integrazione Google Drive e le funzioni Lezioni collegate al server configurato dall'utente. |
+| **Completa** | Include ML Kit Digital Ink, backup Google Drive, collegamento a Google Docs e funzioni Lezioni collegate al server configurato dall'utente. |
 | **Libera** | Esclude le librerie Google proprietarie. Offre il backup in una cartella scelta dall'utente e non include le funzioni che dipendono da ML Kit o Google Drive. |
 
 Le due varianti sono gestite dai product flavor Gradle `completa` e `libera`. Non sono due applicazioni con dati separati: condividono l'identificativo Android. Prima di passare da una variante firmata con una chiave diversa all'altra, esporta un backup e verifica la procedura di ripristino.
