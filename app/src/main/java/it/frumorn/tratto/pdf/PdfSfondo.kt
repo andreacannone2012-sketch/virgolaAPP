@@ -3,6 +3,8 @@ package it.frumorn.tratto.pdf
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.LruCache
@@ -25,6 +27,10 @@ import kotlin.math.sqrt
  * non piu' visibili non vengono rese: una richiesta che nessuno ridisegna da un momento e' scartata.
  */
 class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
+    sealed interface Collegamento {
+        data class Interno(val pagina: Int, val x: Float, val y: Float, val zoom: Float) : Collegamento
+        data class Esterno(val uri: Uri) : Collegamento
+    }
     private val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     private val renderer = PdfRenderer(fd)
     private val esecutore = Executors.newSingleThreadExecutor { r -> Thread(r, "tratto-pdf").apply { priority = Thread.NORM_PRIORITY - 1 } }
@@ -37,6 +43,35 @@ class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
     val pagine: Int get() = renderer.pageCount
 
     private fun chiave(pagina: Int, gradino: Int) = "$prefisso$pagina/$gradino"
+
+    /**
+     * Cerca un collegamento nella pagina PDF. PdfRenderer espone i link incorporati da Android 15 (API 35);
+     * tutte le operazioni sul renderer restano serializzate sul suo executor dedicato.
+     */
+    fun collegamento(pagina: Int, x: Float, y: Float, pronto: (Collegamento?) -> Unit) {
+        if (Build.VERSION.SDK_INT < 35 || chiuso || pagina !in 0 until pagine) {
+            pronto(null)
+            return
+        }
+        runCatching {
+            esecutore.execute {
+                val risultato = runCatching { cercaCollegamento(pagina, x, y) }.getOrNull()
+                if (!chiuso) pronto(risultato)
+            }
+        }
+    }
+
+    @android.annotation.TargetApi(35)
+    private fun cercaCollegamento(pagina: Int, x: Float, y: Float): Collegamento? =
+        renderer.openPage(pagina).use { p ->
+            val interno = p.gotoLinks.firstOrNull { link -> link.bounds.any { it.contains(x, y) } }
+            if (interno != null) {
+                val d = interno.destination
+                return@use Collegamento.Interno(d.pageNumber, d.xCoordinate, d.yCoordinate, d.zoom)
+            }
+            p.linkContents.firstOrNull { link -> link.bounds.any { it.contains(x, y) } }
+                ?.let { Collegamento.Esterno(it.uri) }
+        }
 
     /** Restituisce subito l'immagine migliore disponibile e, se serve, ne chiede una piu' nitida. */
     fun immagine(pagina: Int, larghezzaPx: Int): Bitmap? {

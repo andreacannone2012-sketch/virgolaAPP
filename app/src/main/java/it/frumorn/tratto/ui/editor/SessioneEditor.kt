@@ -3,6 +3,8 @@ package it.frumorn.tratto.ui.editor
 import it.frumorn.tratto.pdf.EsportaLibro
 import it.frumorn.tratto.pdf.IndicePdf
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,6 +85,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         private set
     var titolo by mutableStateOf("")
         private set
+    var linkInAttesa by mutableStateOf<android.net.Uri?>(null)
+        private set
 
     /** L'oggetto (immagine o casella di testo) selezionato con un tocco, per la sua barra. */
     var oggetto by mutableStateOf<it.frumorn.tratto.data.Oggetto?>(null)
@@ -141,6 +145,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             }
         }
         vista.alPressioneLunga = { x, y -> menuContestuale = androidx.compose.ui.geometry.Offset(x, y) }
+        vista.alToccaLink = { paginaPdf, x, y -> toccaCollegamentoPdf(paginaPdf, x, y) }
         applicaColori()
     }
 
@@ -166,7 +171,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     fun vaiALibro(p: Int, daSalto: Boolean = false) {
         val destinazione = p.coerceIn(0, maxOf(0, numeroPagine - 1))
-        if (daSalto && kotlin.math.abs(destinazione - paginaLibro) > 1) {
+        if (daSalto && destinazione != paginaLibro) {
             saltoPrecedenteLibro = paginaLibro
         } else if (!daSalto && saltoPrecedenteLibro == destinazione) {
             saltoPrecedenteLibro = null
@@ -185,6 +190,46 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     fun annullaSalto() {
         saltoPrecedenteLibro = null
+    }
+
+    /** Apre il link PDF identificato dal tocco nello strumento Mano/Link. */
+    private fun toccaCollegamentoPdf(paginaPdf: Int, x: Float, y: Float) {
+        val motore = pdf ?: return
+        if (Build.VERSION.SDK_INT < 35) {
+            android.widget.Toast.makeText(context, "I collegamenti PDF richiedono Android 15 o successivo.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        motore.collegamento(paginaPdf, x, y) { collegamento ->
+            vista.post {
+                when (collegamento) {
+                    is PdfSfondo.Collegamento.Interno -> {
+                        val destinazione = documento?.pagine?.indexOfFirst { it.pagina.pdfPagina == collegamento.pagina }
+                            ?.takeIf { it >= 0 } ?: collegamento.pagina
+                        if (destinazione in 0 until numeroPagine) vaiALibro(destinazione, daSalto = true)
+                    }
+                    is PdfSfondo.Collegamento.Esterno -> {
+                        if (collegamento.uri.scheme.equals("http", true) || collegamento.uri.scheme.equals("https", true)) {
+                            linkInAttesa = collegamento.uri
+                        } else {
+                            android.widget.Toast.makeText(context, "Questo tipo di collegamento non è supportato.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    null -> Unit
+                }
+            }
+        }
+    }
+
+    fun annullaLinkEsterno() { linkInAttesa = null }
+
+    fun apriLinkEsterno() {
+        val uri = linkInAttesa ?: return
+        linkInAttesa = null
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure {
+            android.widget.Toast.makeText(context, "Non riesco ad aprire questo collegamento.", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Si ricorda l'ultima pagina letta (chiamata con un po' di ritardo da LibroUi: non a ogni passo del cursore). */
@@ -309,18 +354,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     private fun entraInLibro() {
         val d = documento ?: return
         if (pdf == null) return
-        if (vistaLibro == null) {
-            val v = EditorView(context)
-            pdfLibro = runCatching { PdfSfondo(stato.archivio.filePdf(id)) { v.foglio.postInvalidate() } }.getOrNull()
-            v.foglio.pdf = pdfLibro
-            configuraVista(v, perAppunti = false)
-            v.documento = d
-            vistaLibro = v
-        }
-        copiaColoriLibro()
-        collega(vista, vistaLibro)
-        // Le due viste mostrano lo stesso documento: dopo ogni modifica (anche annulla) si ridisegnano entrambe.
-        d.alCambio = { ultimoSuAppunti = false; aggiornaStato(); vista.foglio.postInvalidate(); vistaLibro?.foglio?.postInvalidate() }
+        // Un libro occupa sempre l'intera area disponibile con una sola pagina alla volta.
+        // La seconda superficie non serve: evita renderer PDF duplicati e stati di zoom concorrenti.
+        collega(vista, null)
+        d.alCambio = { ultimoSuAppunti = false; aggiornaStato(); vista.foglio.postInvalidate() }
         paginaLibro = if (vista.foglio.soloPagina < 0 && vista.foglio.paginaCorrente() == 0) stato.preferenze.paginaLibro(id).coerceIn(0, maxOf(0, numeroPagine - 1)) else vista.foglio.paginaCorrente()
         libro = true
         preparaAppunti()
@@ -417,12 +454,13 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     val pagineAppunti: Int get() = docAppunti?.pagine?.size ?: 0
 
-    /** Apre (o crea) la nota «Appunti di ...» e prepara le sue due viste. */
+    /** Carica gli appunti solo se esistono già: aprire un PDF non deve creare una nota aggiuntiva. */
     private fun preparaAppunti() {
         if (docAppunti != null) return
         stato.scope.launch {
             val coppia = withContext(Dispatchers.IO) {
-                val info = runCatching { stato.archivio.appuntiDelLibro(id) }.getOrNull() ?: return@withContext null
+                val idAppunti = stato.archivio.note.value.firstOrNull { it.id == id }?.appuntiId ?: return@withContext null
+                val info = stato.archivio.note.value.firstOrNull { it.id == idAppunti } ?: return@withContext null
                 info to Documento(stato.archivio, info).also { it.apri() }
             } ?: return@launch
             if (chiusa || docAppunti != null) return@launch
@@ -430,10 +468,20 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             docAppunti = d
             d.alCambio = { alCambioAppunti() }
             vistaAppuntiSx = EditorView(context).also { configuraVista(it, perAppunti = true); it.documento = d }
-            vistaAppuntiDx = EditorView(context).also { configuraVista(it, perAppunti = true); it.documento = d }
-            collega(vistaAppuntiSx, vistaAppuntiDx)
             infoAppunti = info
             collegaVisteAttiveLibro()
+        }
+    }
+
+    /** Crea gli appunti solo su richiesta, oppure riapre quelli già collegati al PDF. */
+    fun apriOCreaAppunti(apri: (NotaInfo) -> Unit) {
+        stato.scope.launch {
+            val info = withContext(Dispatchers.IO) {
+                val idAppunti = stato.archivio.note.value.firstOrNull { it.id == id }?.appuntiId
+                val esistenti = idAppunti?.let { collegato -> stato.archivio.note.value.firstOrNull { it.id == collegato } }
+                esistenti ?: stato.archivio.appuntiDelLibro(id)
+            } ?: return@launch
+            apri(info)
         }
     }
 

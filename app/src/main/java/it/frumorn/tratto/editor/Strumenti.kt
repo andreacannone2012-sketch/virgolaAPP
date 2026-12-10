@@ -3,7 +3,7 @@ package it.frumorn.tratto.editor
 import it.frumorn.tratto.data.Penna
 
 /** TESTO: toccando la pagina si crea (o si modifica) una casella di testo. */
-enum class Strumento { PENNA, GOMMA, LAZO, TESTO }
+enum class Strumento { PENNA, GOMMA, LAZO, TESTO, MANO }
 
 enum class ModoGomma { TRATTO, PARZIALE }
 

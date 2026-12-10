@@ -258,6 +258,15 @@ fun SharedTransitionScope.SchermataEditor(
             )
         }
 
+        sessione.linkInAttesa?.let { uri ->
+            AlertDialog(
+                onDismissRequest = { sessione.annullaLinkEsterno() },
+                title = { Text("Aprire il collegamento?") },
+                text = { Text(uri.host ?: uri.toString()) },
+                confirmButton = { TextButton(onClick = { sessione.apriLinkEsterno() }) { Text("Apri") } },
+                dismissButton = { TextButton(onClick = { sessione.annullaLinkEsterno() }) { Text("Annulla") } },
+            )
+        }
         MenuContestuale(sessione, scegliImmagine)
     }
 }
@@ -426,13 +435,16 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                     DropdownMenuItem(text = { Text("Rivedi la lezione") }, leadingIcon = { Icona(R.drawable.ic_auto_stories, null) },
                                         onClick = { menu = false; stato.lezioneDaAprire = id; stato.schermata = Schermata.Lezione })
                                 }
-                                if (s.haPdf) DropdownMenuItem(text = { Text(if (s.libro) "Esci dalla doppia pagina" else "Leggi a doppia pagina") }, leadingIcon = { Icona(R.drawable.ic_pages, null) },
+                                if (s.haPdf) DropdownMenuItem(text = { Text(if (s.libro) "Esci dalla modalità libro" else "Leggi come libro") }, leadingIcon = { Icona(R.drawable.ic_pages, null) },
                                     onClick = { menu = false; s.alternaLibro() })
                                 if (s.haPdf) DropdownMenuItem(text = { Text("Esporta con appunti a lato (PDF)") }, leadingIcon = { Icona(R.drawable.ic_picture_as_pdf, null) },
                                     onClick = { menu = false; creaPdfLibro.launch(s.titolo.ifBlank { "Libro" } + " con appunti.pdf") })
-                                appuntiInfo?.let { a ->
-                                    DropdownMenuItem(text = { Text("Apri gli appunti") }, leadingIcon = { Icona(R.drawable.ic_edit_note, null) },
-                                        onClick = { menu = false; stato.apri(a) })
+                                if (s.haPdf) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (appuntiInfo == null) "Crea gli appunti" else "Apri gli appunti") },
+                                        leadingIcon = { Icona(R.drawable.ic_edit_note, null) },
+                                        onClick = { menu = false; s.apriOCreaAppunti { stato.apri(it) } },
+                                    )
                                 }
                                 libroInfo?.let { l ->
                                     DropdownMenuItem(text = { Text("Vai al libro (pag. ${s.pagina + 1})") }, leadingIcon = { Icona(R.drawable.ic_pages, null) },
@@ -515,6 +527,9 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
             BottoneIcona(R.drawable.ic_title, "Testo", selezionato = st.strumento == Strumento.TESTO, intenso = true) {
                 if (st.strumento == Strumento.TESTO) onPannello(!pannelloAperto) else s.cambiaStrumenti(st.copy(strumento = Strumento.TESTO))
             }
+            BottoneIcona(R.drawable.ic_open_with, "Mano / Link", selezionato = st.strumento == Strumento.MANO, intenso = true) {
+                if (st.strumento == Strumento.MANO) onPannello(!pannelloAperto) else s.cambiaStrumenti(st.copy(strumento = Strumento.MANO))
+            }
             // Si accende e si spegne come uno strumento; serve il riconoscimento della scrittura (non c'e' nella versione libera).
             if (it.frumorn.tratto.scrittura.Trascrittore.DISPONIBILE) {
                 BottoneIcona(R.drawable.ic_text_fields, if (st.autoTesto) "Scrivi in testo: attivo" else "Scrivi in testo", selezionato = st.autoTesto, intenso = true) {
@@ -580,6 +595,12 @@ private fun PannelloStrumento(s: SessioneEditor, onChiudi: () -> Unit, modifier:
                     Text("Testo", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
                     Text("Tocca la pagina, con la penna o con il dito, per scrivere in una casella di testo; tocca una casella per modificarla. Con la penna puoi anche tirare in orizzontale per scegliere quanto e' larga. I pulsanti sopra la tastiera cambiano stile, carattere, colori, allineamento ed elenchi, come in Documenti.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Strumento.MANO -> {
+                    Text("Mano / Link", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Trascina per spostare la pagina. Tocca un collegamento incorporato nel PDF per seguirlo: i link esterni chiedono conferma prima di aprire il browser.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

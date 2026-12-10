@@ -113,7 +113,7 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
     val libro = s.libro
     SchermoIntero(libro)
     BoxWithConstraints(modifier) {
-        val doppia = libro && maxWidth > maxHeight
+        val doppia = false // scelta prodotto: i PDF si aprono sempre a pagina singola, anche in orizzontale.
         val n = s.numeroPagine
         val p = s.paginaLibro.coerceIn(0, maxOf(0, n - 1))
         val sinistra = sinistraDi(p, doppia)
