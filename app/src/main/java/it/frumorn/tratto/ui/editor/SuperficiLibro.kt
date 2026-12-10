@@ -9,6 +9,7 @@ import it.frumorn.tratto.data.Archivio
 import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.editor.StatoStrumenti
+import it.frumorn.tratto.pdf.PdfSfondo
 import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 
 /**
@@ -23,6 +24,7 @@ internal class SuperficiLibro(
     private val documento: () -> Documento?,
     private val configura: (EditorView, Boolean) -> Unit,
     private val paginaPdfPronta: () -> Unit,
+    private val rendererDiRipiego: () -> PdfSfondo?,
 ) {
     private val context = context
 
@@ -39,20 +41,32 @@ internal class SuperficiLibro(
     /** Un unico renderer per tutte le pagine, senza PdfRenderer paralleli per pannello. */
     fun preparaLibro() {
         if (motorePdf == null) {
-            motorePdf = runCatching {
+            val nuovoMotore = runCatching {
                 MotorePdfLibro(archivio.filePdf(idLibro)) { risultato ->
-                    if (risultato.isSuccess) paginaPdfPronta()
-                    else android.util.Log.e("VirgolaLibro", "Apertura PDF non riuscita", risultato.exceptionOrNull())
+                    if (risultato.isSuccess) {
+                        paginaPdfPronta()
+                    } else {
+                        android.util.Log.e("VirgolaLibro", "Apertura PDF non riuscita: uso il renderer di compatibilità", risultato.exceptionOrNull())
+                        motorePdf?.close()
+                        motorePdf = null
+                        vistaDestra?.foglio?.pdf = rendererDiRipiego()
+                        paginaPdfPronta()
+                    }
                 }
             }.onFailure {
-                android.util.Log.e("VirgolaLibro", "Impossibile inizializzare il lettore PDF", it)
+                android.util.Log.e("VirgolaLibro", "Impossibile inizializzare il lettore PDF: uso il renderer di compatibilità", it)
             }.getOrNull()
+            motorePdf = nuovoMotore
         }
 
-        if (vistaDestra != null) return
+        if (vistaDestra != null) {
+            vistaDestra?.foglio?.pdf = rendererDiRipiego()
+            return
+        }
         val doc = documento() ?: return
         val vista = EditorView(context)
         configura(vista, false)
+        vista.foglio.pdf = rendererDiRipiego()
         vista.documento = doc
         vistaDestra = vista
     }
