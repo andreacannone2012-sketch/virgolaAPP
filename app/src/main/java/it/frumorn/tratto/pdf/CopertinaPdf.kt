@@ -57,7 +57,8 @@ object CopertinaPdf {
             if (!tmp.renameTo(dest)) tmp.copyTo(dest, overwrite = true)
             tmp.delete()
             esiste(archivio, id)
-        }.getOrElse {
+        }.getOrElse { errore ->
+            android.util.Log.e("CopertinaPdf", "Impossibile creare la copertina PDF per $id", errore)
             tmp.delete()
             dest.delete()
             false
