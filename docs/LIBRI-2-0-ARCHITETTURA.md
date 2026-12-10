@@ -65,8 +65,8 @@ La schermata mantiene un renderer PDF di compatibilità per i casi in cui il mot
 ## Test e criterio di rilascio
 
 - Test JVM del layout e degli spread, stato di lettura normalizzato e icone univoche.
-- CI: test JVM e build :app:assembleLiberaDebug sono passati al commit e98aa4f263d0995759e68aaf17fc710d81bb4c18.
-- Dopo le modifiche successive (rilevatore URL/QR e UI QR) è necessaria una nuova esecuzione CI prima di considerare verificata quella versione.
+- CI finale verde al commit 19689fa69659c16fe76d277d32acad5d96c57d1a: test JVM, :app:assembleLiberaDebug e upload dell'artifact virgola-libri-2-0-debug completati.
+- L'artifact APK è disponibile nel workflow GitHub Actions e scade il 17 dicembre 2026.
 - È necessaria una prova su tablet reale con PDF verticali/orizzontali, pagine ruotate, PDF scannerizzati, annotazioni già presenti, rotazione schermo, pannello Appunti e collegamenti testuali/QR.
 
 Non modificare main e non rimuovere il percorso di compatibilità finché la nuova versione non è stata verificata sul dispositivo di destinazione.
