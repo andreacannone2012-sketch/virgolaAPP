@@ -3,8 +3,8 @@
 Menu «Altro» di una nota da PDF › **Leggi come libro** (di nuovo: «Esci dalla modalita' libro»).
 
 ## Cosa fa
-- **Sempre pagina singola**: in verticale e in orizzontale viene mostrata una sola pagina PDF, adattata all'area disponibile.
-- **Sfogliare**: frecce e cursore in basso; i PDF restano sempre a pagina singola anche in orizzontale. Con due dita si ingrandisce, restando dentro la pagina.
+- **Pagina singola o doppia**: il pulsante nella barra in basso alterna i due layout. In automatico si usa la doppia pagina in orizzontale e la singola in verticale; una scelta manuale viene ricordata per ogni PDF, anche se cambia l'orientamento.
+- **Sfogliare**: frecce e cursore in basso; nella doppia pagina si avanza o arretra di due pagine. Con due dita si ingrandisce mantenendo sincronizzate le due pagine.
 - **Scrivere e sottolineare**: gli strumenti di scrittura si usano direttamente sulla pagina.
 - **Mano / Link**: trascina per spostare la pagina senza scrivere o cancellare; un tocco su un collegamento PDF incorporato lo segue. I link web chiedono conferma prima di aprire il browser. Sono riconosciuti i link inseriti come annotazioni nel PDF; URL stampati come semplice testo e codici QR non sono ancora attivi.
 - **Miniature**: le miniature di pagina sono memorizzate in WebP sul dispositivo e invalidate quando cambia la pagina; una pagina PDF non viene messa in cache finche' il suo sfondo non e' stato renderizzato.
@@ -13,8 +13,8 @@ Menu «Altro» di una nota da PDF › **Leggi come libro** (di nuovo: «Esci dal
 
 ## Come e' fatto
 - `FoglioView.soloPagina` (`mostraSoloPagina` / `mostraTuttePagine`): la vista mostra una sola pagina, scorre solo dentro di lei e ignora i tocchi sulle altre.
-- `SessioneEditor`: la vista principale mostra la pagina corrente del PDF e usa un solo `PdfSfondo`; non viene creata una seconda superficie per la pagina destra.
-- `LibroUi`: la vista principale sta sempre nello stesso punto dell'albero, anche fuori dalla modalita' libro.
+- `SessioneEditor`: la vista principale mostra la pagina sinistra; quando serve crea una seconda vista e un secondo renderer PDF per la pagina destra. Le due superfici sincronizzano zoom e scorrimento.
+- `LibroUi`: mantiene la vista principale nello stesso punto dell'albero Compose e aggiunge la seconda superficie solo in modalità doppia pagina.
 
 ## Appunti sopra la pagina (fase 3)
 - Su ogni pagina del libro c'e' una linguetta in basso, nell'angolo esterno: **«Appunti p. N»**, con un pallino se in quella pagina hai gia' scritto.
@@ -37,7 +37,7 @@ In modalita' libro le barre di sistema si nascondono (si riaffacciano scorrendo 
 ## Libri sempre libri (fase 5)
 - Ogni PDF importato si apre **direttamente in modalita' libro**, ripartendo dall'ultima pagina letta. In libreria porta l'etichetta «Libro».
 - Se un PDF lo vuoi come foglio normale: menu «Altro» › «Esci dalla modalita' libro». La scelta resta per quella nota («Leggi come libro» la riattiva).
-- La vecchia modalità a doppia pagina è stata rimossa: il lettore usa una sola pagina e un solo stato di zoom, indipendentemente dall'orientamento del tablet.
+- La modalità singola/doppia è selezionabile dalla barra del lettore e la preferenza viene salvata per ogni PDF. Se non è mai stata impostata, il layout segue l'orientamento.
 
 ## Muoversi nel libro (fase 6)
 Barra in basso: **elenco** (pagine, indice, segnalibri, segni), **segnalibro**, frecce, cursore, **numero di pagina** (toccandolo si apre «Vai a pagina»).
