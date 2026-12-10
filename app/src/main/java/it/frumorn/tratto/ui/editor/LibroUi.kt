@@ -435,42 +435,23 @@ private fun BarraTornaDaSalto(s: SessioneEditor) {
 
 @Composable
 private fun PannelloLibro(
-    s: SessioneEditor, vistaLibro: EditorView, vistaAppunti: EditorView?, pagina: Int, n: Int,
-    lato: Int, angoloDestro: Boolean, libro: Boolean, dorso: Int, modifier: Modifier,
+    s: SessioneEditor,
+    vistaLibro: EditorView,
+    pagina: Int,
+    n: Int,
+    dorso: Int,
+    libro: Boolean,
+    modifier: Modifier,
 ) {
-    val aperto = if (lato == 0) s.appuntiSx else s.appuntiDx
-    val valida = pagina in 0 until n
-    Box(modifier) {
-        Pannello(vistaLibro, pagina, n, dorso, Modifier.fillMaxSize())
-        // Il foglio di appunti con transizione fluida e ombra
-        androidx.compose.animation.AnimatedVisibility(
-            visible = libro && valida && aperto && vistaAppunti != null,
-            enter = fadeIn(animationSpec = tween(200)),
-            exit = fadeOut(animationSpec = tween(200)),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            if (vistaAppunti != null) {
-                Surface(
-                    shadowElevation = 8.dp,
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Pannello(vistaAppunti, pagina, s.pagineAppunti, dorso, Modifier.fillMaxSize())
-                }
-            }
-        }
-        if (libro && valida && s.infoAppunti != null) {
-            // Il numero sulla linguetta e' quello stampato, come nella barra: una sola fonte per il nome della pagina.
-            Linguetta(
-                testo = if (aperto) "Libro p. ${s.nomePagina(pagina)}" else "Appunti p. ${s.nomePagina(pagina)}",
-                pallino = !aperto && s.haAppunti(pagina),
-                aperta = aperto,
-                onClick = { s.alternaAppunti(lato == 1) },
-                // In alto e non in basso: li' si appoggiano le dita per lo zoom, e un tocco involontario apriva gli appunti.
-                modifier = Modifier.align(if (angoloDestro) Alignment.TopEnd else Alignment.TopStart),
-            )
-        }
-    }
+    Pannello(
+        vista = vistaLibro,
+        pagina = pagina,
+        n = n,
+        dorso = dorso,
+        modifier = modifier,
+        motorePdf = if (libro) s.motorePdfLibro else null,
+        mostraPdf = libro,
+    )
 }
 
 /** L'etichetta sul bordo della pagina: «Appunti p. N» sul libro (col pallino se ci sono appunti), «Libro p. N» sugli appunti. */
@@ -508,19 +489,26 @@ private fun Linguetta(testo: String, pallino: Boolean, aperta: Boolean, onClick:
 }
 
 @Composable
-private fun Pannello(vista: EditorView, pagina: Int, n: Int, dorso: Int, modifier: Modifier) {
+private fun Pannello(
+    vista: EditorView,
+    pagina: Int,
+    n: Int,
+    dorso: Int,
+    modifier: Modifier,
+    motorePdf: MotorePdfLibro? = null,
+    mostraPdf: Boolean = false,
+) {
     AndroidView(
-        factory = { vista },
+        factory = { context -> SuperficiePaginaLibro(context, vista) },
         modifier = modifier,
-        update = { v ->
-            val valida = pagina == TUTTE || pagina in 0 until n
-            v.visibility = if (valida) View.VISIBLE else View.INVISIBLE
-            // Prima il dorso, poi la pagina: cosi' la pagina si adatta una volta sola, gia' contro il dorso.
-            v.foglio.dorso = if (pagina == TUTTE) 0 else dorso
-            // Si confronta con quello che la vista mostra gia', non con un ricordo di composizione: quel ricordo si perdeva
-            // quando il foglio di appunti usciva e rientrava, e lo zoom ripartiva da capo. Cosi' si rifa' l'adattamento solo quando la pagina cambia davvero.
-            if (pagina == TUTTE) v.foglio.mostraTuttePagine()
-            else if (valida && v.foglio.documento != null && v.foglio.soloPagina != pagina) v.foglio.mostraSoloPagina(pagina)
+        update = { superficie ->
+            superficie.configura(
+                motorePdf = motorePdf,
+                mostraPdf = mostraPdf,
+                pagina = pagina,
+                numeroPagine = n,
+                dorso = dorso,
+            )
         },
     )
 }
@@ -561,6 +549,11 @@ private fun BarraLibro(
             BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
                 s.alternaSegnalibro(visibili)
             }
+            BottoneIcona(
+                R.drawable.ic_edit_note,
+                if (s.pannelloAppuntiAperto) "Chiudi Appunti" else "Apri Appunti",
+                selezionato = s.pannelloAppuntiAperto,
+            ) { s.apriChiudiPannelloAppunti() }
             BottoneIcona(
                 if (doppia) R.drawable.ic_view_agenda else R.drawable.ic_pages,
                 if (doppia) "Passa a pagina singola" else "Passa a doppia pagina",
