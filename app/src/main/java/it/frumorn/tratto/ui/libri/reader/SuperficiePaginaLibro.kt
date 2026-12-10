@@ -52,8 +52,8 @@ class SuperficiePaginaLibro(
     fun collegaSpread(compagna: SuperficiePaginaLibro?) {
         annotazioni.foglio.compagno = compagna?.annotazioni?.foglio
         compagna?.annotazioni?.foglio?.compagno = annotazioni.foglio
-        annotazioni.foglio.ridisegnaLivello()
-        compagna?.annotazioni?.foglio?.ridisegnaLivello()
+        annotazioni.ridisegna()
+        compagna?.annotazioni?.ridisegna()
         pdf.invalidate()
         compagna?.pdf?.invalidate()
     }
