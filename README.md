@@ -56,6 +56,7 @@ Sono disponibili:
 - **Backup locale `.tratto`**, esportabile e ripristinabile.
 - **Backup automatico in una cartella**, nella variante libera.
 - **Backup su Google Drive**, nella variante completa.
+- **Collegamento a Google Docs**, nella variante completa: crea un documento specchio della nota, aggiornato da Virgola in una sola direzione.
 - **Ripristino con unione**, pensato per conservare anche le note presenti soltanto sul dispositivo.
 
 Le funzioni che comunicano con servizi esterni sono opzionali e dipendono dalla variante e dalla configurazione: per esempio Google Drive e le Lezioni. Il riconoscimento Digital Ink di ML Kit viene eseguito sul dispositivo dopo il download del relativo modello.
