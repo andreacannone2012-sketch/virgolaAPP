@@ -902,9 +902,12 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     /** Cerca nel testo estraibile del PDF; il lavoro viene eseguito su Dispatchers.IO. */
-    suspend fun cercaNelLibro(query: String): List<RicercaTestoPdf.Risultato> {
+    suspend fun cercaNelLibro(query: String, paginaDocumento: Int = paginaLibro): List<RicercaTestoPdf.Risultato> {
         require(libro) { "La ricerca è disponibile nella modalità Libro." }
-        return RicercaTestoPdf.cerca(context, stato.archivio.filePdf(id), query)
+        val paginaPdf = documento?.pagine?.getOrNull(paginaDocumento)?.pagina?.pdfPagina
+            ?: throw IllegalArgumentException("La pagina corrente non è disponibile.")
+        require(paginaPdf >= 0) { "La pagina corrente non corrisponde a una pagina del PDF." }
+        return RicercaTestoPdf.cerca(context, stato.archivio.filePdf(id), query, paginaDocumento, paginaPdf)
     }
 
     val numeroPagine: Int get() = documento?.pagine?.size ?: 0
