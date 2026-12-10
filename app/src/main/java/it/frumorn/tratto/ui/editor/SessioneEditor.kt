@@ -120,7 +120,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         vista.cancellaScarabocchio = { stato.preferenze.cancellaScarabocchio }
         vista.raddrizzaForme = { stato.preferenze.raddrizzaForme }
         vista.doppioTocco = { stato.preferenze.doppioTocco }
-        if (Trascrittore.DISPONIBILE) vista.alDoppioTocco = { p, tratti, ids, box -> convertiInTesto(p, tratti, ids, box) }
+        if (Trascrittore.DISPONIBILE) vista.alDoppioTocco = { p, tratti, ids, box -> convertiInTesto(vista, p, tratti, ids, box) }
         vista.gommaFinita = {
             if (stato.preferenze.gommaUnaVolta) cambiaStrumenti(strumenti.copy(strumento = it.frumorn.tratto.editor.Strumento.PENNA))
         }
@@ -134,7 +134,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             if (!it && trascrizione !is Trascrizione.InCorso) trascrizione = null
         }
         vista.alCambioPagina = { pagina = it; ultimoScorrimento = System.currentTimeMillis() }
-        vista.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(p, nuovi) else calcola(p, nuovi) }
+        vista.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(vista, p, nuovi) else calcola(vista, p, nuovi) }
         vista.alTiraPagina = { aggiungiPagina() }
         vista.alPennaGiu = { suggerimento.nascondi(); autoLavoro?.cancel() }
         vista.alMovimento = { if (suggerimento.proposta != null) suggerimento.nascondi() }
@@ -335,7 +335,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         v.disegnaConDita = stato.preferenze.disegnaConDita
         // Senza questo, quello che si scrive in questa vista non verrebbe salvato fino alla chiusura.
         v.alTratto = if (perAppunti) ({ alCambioAppunti() }) else ({ aggiornaStato(); programmaSalvataggio() })
-        v.alPennaGiu = { suggerimento.nascondi() }
+        if (Trascrittore.DISPONIBILE) v.alDoppioTocco = { p, tratti, ids, box -> convertiInTesto(v, p, tratti, ids, box) }
+        v.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(v, p, nuovi) else calcola(v, p, nuovi) }
+        v.alPennaGiu = { suggerimento.nascondi(); autoLavoro?.cancel() }
         v.foglio.spazioSopra = vista.foglio.spazioSopra
         copiaColori(v)
         // Lo strato dell'inchiostro a bassa latenza si prepara subito: se aspetta il primo tratto, quel tratto
@@ -487,6 +489,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 esistenti ?: stato.archivio.appuntiDelLibro(id)
             } ?: return@launch
             apri(info)
+            stato.libroDaRiprendere = if (libro) id to paginaLibro else null
         }
     }
 
@@ -917,13 +920,13 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun chiudiTrascrizione() { trascrizione = null }
 
     /** Doppio tocco su una riga: la legge e la sostituisce con una casella di testo, senza finestre se va a buon fine. */
-    private fun convertiInTesto(p: it.frumorn.tratto.editor.PaginaViva, tratti: List<it.frumorn.tratto.data.Tratto>, ids: Set<Long>, box: android.graphics.RectF) {
+    private fun convertiInTesto(v: EditorView, p: it.frumorn.tratto.editor.PaginaViva, tratti: List<it.frumorn.tratto.data.Tratto>, ids: Set<Long>, box: android.graphics.RectF) {
         stato.scope.launch {
             try {
                 if (!Trascrittore.modelloPronto(contesto)) { trascrizione = Trascrizione.ServeModello; return@launch }
                 val testo = Trascrittore.trascrivi(contesto, tratti).trim()
                 val casella = creaCasella(testo, tratti, box.left, box.top, box.width(), box.height()) ?: return@launch
-                vista.sostituisciTrattiConTesto(p, ids, casella)
+                v.sostituisciTrattiConTesto(p, ids, casella)
             } catch (e: Exception) {
                 trascrizione = Trascrizione.Errore(e.message ?: "Non sono riuscito a leggere la scrittura")
             }
@@ -990,6 +993,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     // ---------------------------------------------------------------- scrivo e diventa testo
 
     private var autoPagina: it.frumorn.tratto.editor.PaginaViva? = null
+    private var autoVista: EditorView? = null
     private val autoIds = LinkedHashSet<Long>()
     private var autoLavoro: Job? = null
     /** Dimensione dell'ultima casella creata: le parole successive la tengono se sono simili, cosi' il testo resta regolare. */
@@ -1012,29 +1016,32 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             autoLavoro?.cancel()
             val p = autoPagina
             val ids = autoIds.toSet()
-            if (p != null && ids.isNotEmpty()) stato.scope.launch { convertiAuto(p, ids); autoIds.removeAll(ids) }
+            val v = autoVista ?: vista
+            if (p != null && ids.isNotEmpty()) stato.scope.launch { convertiAuto(v, p, ids); autoIds.removeAll(ids) }
         }
     }
 
     /** Un tratto e' finito: dopo una pausa la scrittura appena fatta diventa testo. */
-    private fun autoTratti(p: it.frumorn.tratto.editor.PaginaViva, nuovi: List<it.frumorn.tratto.data.Tratto>) {
+    private fun autoTratti(v: EditorView, p: it.frumorn.tratto.editor.PaginaViva, nuovi: List<it.frumorn.tratto.data.Tratto>) {
         if (autoRighePagina !== p) { autoRighe.clear(); autoRighePagina = p }
         val scritti = nuovi.filter { it.penna != Penna.EVIDENZIATORE && it.quanti > 1 }
         if (scritti.isEmpty()) return
         val vecchia = autoPagina
-        if (vecchia != null && vecchia !== p && autoIds.isNotEmpty()) {
-            // Si e' passati a un'altra pagina: quello che restava della prima si converte subito.
+        val vecchiaVista = autoVista
+        if ((vecchia !== p || vecchiaVista !== v) && vecchia != null && autoIds.isNotEmpty()) {
+            // Si e' passati a un'altra pagina o superficie: completa la conversione sulla vista che contiene i tratti.
             val ids = autoIds.toSet()
             autoIds.clear()
-            stato.scope.launch { convertiAuto(vecchia, ids) }
+            if (vecchiaVista != null) stato.scope.launch { convertiAuto(vecchiaVista, vecchia, ids) }
         }
         autoPagina = p
+        autoVista = v
         autoIds += scritti.map { it.id }
         autoLavoro?.cancel()
         autoLavoro = stato.scope.launch {
             delay(ATTESA_AUTO_MS)
             val ids = autoIds.toSet()
-            convertiAuto(p, ids)
+            convertiAuto(v, p, ids)
             // Se un tratto nuovo ha annullato questo lavoro, gli id restano in attesa e si convertono insieme.
             autoIds.removeAll(ids)
         }
@@ -1092,8 +1099,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         }.map { it.t }
     }
 
-    private suspend fun convertiAuto(p: it.frumorn.tratto.editor.PaginaViva, ids: Set<Long>): Boolean {
-        val d = documento ?: return false
+    private suspend fun convertiAuto(v: EditorView, p: it.frumorn.tratto.editor.PaginaViva, ids: Set<Long>): Boolean {
+        val d = v.documento ?: return false
         if (chiusa || d.pagine.none { it === p }) return false
         val tutti = synchronized(p) { p.tratti.filter { it.id in ids } }
         // Righe e frecce restano tratti: si converte solo quello che sembra scrittura.
@@ -1123,7 +1130,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             autoPunti = scelti
             scelti
         } ?: return false
-        vista.sostituisciTrattiConTesto(p, idLetti, casella)
+        v.sostituisciTrattiConTesto(p, idLetti, casella)
         return true
     }
 
@@ -1158,10 +1165,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
      */
     private var calcoli: kotlinx.coroutines.Job? = null
 
-    private fun calcola(p: it.frumorn.tratto.editor.PaginaViva, nuovi: List<it.frumorn.tratto.data.Tratto>) {
+    private fun calcola(v: EditorView, p: it.frumorn.tratto.editor.PaginaViva, nuovi: List<it.frumorn.tratto.data.Tratto>) {
         // Senza riconoscimento della scrittura (versione libera) non si legge l'espressione.
         if (!Trascrittore.DISPONIBILE || !stato.preferenze.calcoliAutomatici) return
-        val d = documento ?: return
+        val d = v.documento ?: return
         val tutti = synchronized(p) { ArrayList(p.tratti) }
         val stile = stato.preferenze.stileBellaScrittura
         val precedente = calcoli
@@ -1179,9 +1186,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             suggerimento.conferma(p, r.riquadro)
             r.tratti.forEach { t -> p.stroke(t) }
             d.esegui(it.frumorn.tratto.editor.Modifica(p, emptyList(), r.tratti))
-            vista.ridisegna()
-            aggiornaStato()
-            programmaSalvataggio()
+            v.ridisegna()
+            if (v === vista) { aggiornaStato(); programmaSalvataggio() } else alCambioAppunti()
         }
     }
 

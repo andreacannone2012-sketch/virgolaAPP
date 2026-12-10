@@ -61,6 +61,8 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     var lezioneDaAprire by mutableStateOf<String?>(null)
     /** Pagina del libro da mostrare in modalita' libro appena si apre la nota-libro (arriva da «Vai al libro» negli appunti). */
     var libroApriPagina by mutableStateOf<Int?>(null)
+    /** Libro/pagina da riprendere quando si torna dall'editor separato dei suoi appunti. */
+    var libroDaRiprendere by mutableStateOf<Pair<String, Int>?>(null)
     var filtro by mutableStateOf<Filtro>(Filtro.Tutte)
     var ricerca by mutableStateOf("")
     var indiceCaricato by mutableStateOf(false)
@@ -185,7 +187,21 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     }
 
     fun apri(info: NotaInfo, origine: String = "nota-${info.id}") {
+        libroDaRiprendere = null
         schermata = Schermata.Editor(info.id, origine)
+    }
+
+    /** Indietro dagli appunti riapre il libro alla pagina da cui erano stati aperti. */
+    fun indietroEditor() {
+        val ritorno = libroDaRiprendere
+        libroDaRiprendere = null
+        val info = ritorno?.let { (id, _) -> archivio.note.value.firstOrNull { it.id == id } }
+        if (ritorno != null && info != null) {
+            libroApriPagina = ritorno.second
+            schermata = Schermata.Editor(info.id, "libro-${info.id}")
+        } else {
+            schermata = Schermata.Libreria
+        }
     }
 
     /** Crea una nota vuota e la apre subito. */

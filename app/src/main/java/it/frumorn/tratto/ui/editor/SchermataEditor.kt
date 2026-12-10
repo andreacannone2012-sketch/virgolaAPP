@@ -134,7 +134,7 @@ fun SharedTransitionScope.SchermataEditor(
     PredictiveBackHandler { eventi ->
         try {
             eventi.collect { indietro.snapTo(it.progress) }
-            stato.schermata = Schermata.Libreria
+            stato.indietroEditor()
         } catch (e: CancellationException) {
             scope.launch { indietro.animateTo(0f, tween(TrattoMotion.EXIT_MS)) }
             throw e
