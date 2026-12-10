@@ -63,6 +63,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -75,6 +76,7 @@ import it.frumorn.tratto.editor.Strumento
 import it.frumorn.tratto.ink.Pennelli
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
+import it.frumorn.tratto.ui.PannelloAncorato
 import it.frumorn.tratto.ui.editor.GrigliaColori
 import it.frumorn.tratto.ui.premibile
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
@@ -105,10 +107,12 @@ fun Foglietto(
             onUscitaFinita()
         }
     }
-    BackHandler(enabled = !inUscita) { onChiudi() }
+    BackHandler(enabled = !inUscita && pannello) { pannello = false }
+    BackHandler(enabled = !inUscita && !pannello) { onChiudi() }
 
     var foglio by remember { mutableStateOf(Rect.Zero) }
     var pannello by remember { mutableStateOf(false) }
+    var ancoraColore by remember { mutableStateOf<Rect?>(null) }
     val velo = MaterialTheme.colorScheme.scrim
 
     BoxWithConstraints(
@@ -166,11 +170,11 @@ fun Foglietto(
             Box(Modifier.matchParentSize().shadow(18.dp, forma).background(colori.desk, forma))
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                 Column(Modifier.matchParentSize()) {
-                    BarraFoglietto(sessione, compatta = larghezza < 720f, pannello = pannello, onPannello = { pannello = it }, onChiudi = onChiudi, onApriInTratto = onApriInTratto)
+                    BarraFoglietto(sessione, compatta = larghezza < 720f, pannello = pannello, onPannello = { pannello = it }, onAnchor = { ancoraColore = it }, onChiudi = onChiudi, onApriInTratto = onApriInTratto)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     // Staccata dai bordi quanto basta perche' gli angoli arrotondati restino puliti.
                     AreaScrittura(
-                        sessione, pannello, onPannello = { pannello = it },
+                        sessione, pannello, ancoraColore, onPannello = { pannello = it },
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 12.dp),
                     )
                 }
@@ -181,38 +185,57 @@ fun Foglietto(
 
 /** La superficie di scrittura con, sopra, il pannello dei colori quando e' aperto. */
 @Composable
-private fun AreaScrittura(s: SessioneNotaRapida, pannello: Boolean, onPannello: (Boolean) -> Unit, modifier: Modifier) {
-    // Posizione dell'area, per dire all'inchiostro in corso dove non disegnare (sopra il pannello).
-    val area = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    Box(modifier.onGloballyPositioned { area[0] = it }) {
+private fun AreaScrittura(
+    s: SessioneNotaRapida,
+    pannello: Boolean,
+    ancoraColore: Rect?,
+    onPannello: (Boolean) -> Unit,
+    modifier: Modifier,
+) {
+    // Il pulsante sta nella barra sopra l'area: convertiamo la sua posizione nella radice
+    // alle coordinate locali dell'area di scrittura per ancorare la tavolozza senza centrarla.
+    var area by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val ancoraLocale = remember(ancoraColore, area) {
+        val origine = area?.positionInRoot()
+        if (ancoraColore == null || origine == null) null
+        else Rect(
+            left = ancoraColore.left - origine.x,
+            top = ancoraColore.top - origine.y,
+            right = ancoraColore.right - origine.x,
+            bottom = ancoraColore.bottom - origine.y,
+        )
+    }
+    Box(modifier.onGloballyPositioned { area = it }) {
         AndroidView(factory = { s.vista }, modifier = Modifier.fillMaxSize())
         EtichettaSuggerimento(s.suggerimento, s.vista) { s.scriviSuggerimento() }
         AnimatedVisibility(
-            visible = pannello,
-            modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 10.dp),
-            enter = scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.9f, transformOrigin = TransformOrigin(0f, 0f)) + fadeIn(tween(160)),
-            exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.94f, transformOrigin = TransformOrigin(0f, 0f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
+            visible = pannello && ancoraLocale != null,
+            modifier = Modifier.fillMaxSize(),
+            enter = scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeIn(tween(160)),
+            exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
         ) {
             DisposableEffect(Unit) { onDispose { s.vista.impostaMaschera(emptyList()) } }
             val st = s.strumenti
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 8.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.onGloballyPositioned { c ->
-                    val a = area[0] ?: return@onGloballyPositioned
-                    val r = a.localBoundingBoxOf(c)
-                    s.vista.impostaMaschera(listOf(RectF(r.left, r.top, r.right, r.bottom)))
-                },
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    GrigliaColori(StatoStrumenti.TAVOLOZZA, st.corrente.colore) { s.scegliColore(it); onPannello(false) }
-                    if (st.coloriRecenti.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text("RECENTI", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(8.dp))
-                        GrigliaColori(st.coloriRecenti, st.corrente.colore) { s.scegliColore(it); onPannello(false) }
+            PannelloAncorato(ancoraLocale ?: Rect.Zero, larghezzaMassima = 300.dp, margine = 8.dp) { pannelloModifier ->
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = pannelloModifier.onGloballyPositioned { c ->
+                        val a = area ?: return@onGloballyPositioned
+                        val r = a.localBoundingBoxOf(c)
+                        s.vista.impostaMaschera(listOf(RectF(r.left, r.top, r.right, r.bottom)))
+                    },
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        GrigliaColori(StatoStrumenti.TAVOLOZZA, st.corrente.colore) { s.scegliColore(it); onPannello(false) }
+                        if (st.coloriRecenti.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("RECENTI", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(8.dp))
+                            GrigliaColori(st.coloriRecenti, st.corrente.colore) { s.scegliColore(it); onPannello(false) }
+                        }
                     }
                 }
             }
@@ -230,6 +253,7 @@ private fun BarraFoglietto(
     compatta: Boolean,
     pannello: Boolean,
     onPannello: (Boolean) -> Unit,
+    onAnchor: (Rect) -> Unit,
     onChiudi: () -> Unit,
     onApriInTratto: () -> Unit,
 ) {
@@ -243,7 +267,7 @@ private fun BarraFoglietto(
             BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", dimensione = 44.dp, selezionato = st.strumento == Strumento.GOMMA) {
                 s.cambiaStrumenti(st.copy(strumento = if (st.strumento == Strumento.GOMMA) Strumento.PENNA else Strumento.GOMMA))
             }
-            PallinoColore(st, pannello) { onPannello(!pannello) }
+            PallinoColore(st, pannello, modifier = Modifier.onGloballyPositioned { onAnchor(it.boundsInRoot()) }) { onPannello(!pannello) }
             Spacer(Modifier.weight(1f))
             SceltaNotebook(s)
             BottoneIcona(R.drawable.ic_undo, "Annulla", dimensione = 44.dp, attivo = s.puoAnnullare) { s.annulla() }
@@ -293,12 +317,12 @@ private fun PennaFoglietto(p: Penna, selezionata: Boolean, colore: Int, onClick:
 
 /** Il colore della penna corrente: apre e chiude il pannello dei colori. */
 @Composable
-private fun PallinoColore(st: StatoStrumenti, aperto: Boolean, onClick: () -> Unit) {
+private fun PallinoColore(st: StatoStrumenti, aperto: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colore by animateColorAsState(Color(st.corrente.colore), tween(TrattoMotion.ENTER_MS), label = "colore")
     val interazione = remember { MutableInteractionSource() }
     val bordo by animateDpAsState(if (aperto) 2.dp else 1.dp, tween(160), label = "bordo")
     Box(
-        Modifier.size(44.dp).premibile(interazione).clip(CircleShape)
+        modifier.size(44.dp).premibile(interazione).clip(CircleShape)
             .clickable(interazione, null, onClickLabel = "Scegli il colore", onClick = onClick)
             .semantics { contentDescription = "Colore: " + StatoStrumenti.nomeColore(st.corrente.colore) },
         contentAlignment = Alignment.Center,
