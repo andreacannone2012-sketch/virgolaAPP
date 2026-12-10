@@ -1,4 +1,4 @@
-# Lezioni (versione completa)
+# Lezioni di Virgola (versione completa)
 
 Una sezione dove l'AI spiega un argomento: il testo si scrive sulla lavagna mentre una voce lo legge.
 Quello che chiedi puoi scriverlo a mano (trascritto sul tablet con ML Kit) o con la tastiera.
