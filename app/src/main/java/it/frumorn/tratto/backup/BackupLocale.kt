@@ -102,7 +102,7 @@ object BackupLocale {
         NOME_BACKUP_AUTOMATICO.matchEntire(nome)?.groupValues?.get(1)
 
     private val NOME_BACKUP_AUTOMATICO =
-        Regex("""(?:Virgola|Tratto) (\\d{4}-\\d{2}-\\d{2} \\d{2}\\.\\d{2})(?: \\(\\d+\\))?\\.$ESTENSIONE""")
+        Regex("""(?:Virgola|Tratto) (\d{4}-\d{2}-\d{2} \d{2}\.\d{2})(?: \(\d+\))?\.$ESTENSIONE""")
 
     /** Scrive in [out] il backup di tutte le note e cartelle. Lo stream non viene chiuso. */
     fun esporta(archivio: Archivio, out: OutputStream) {
