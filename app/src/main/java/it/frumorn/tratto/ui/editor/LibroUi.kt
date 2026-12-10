@@ -154,6 +154,9 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                 if (doppia) s.caricaPaginaAppunti(sinistra + 1)
             }
         }
+        LaunchedEffect(p, doppia, libro) {
+            if (libro) s.ripristinaVistaLibro(p)
+        }
         LaunchedEffect(p, libro, s.pannelloAppuntiAperto) {
             if (libro) {
                 delay(700)
@@ -207,7 +210,10 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                     Box(
                         Modifier.width(spazioManiglia).fillMaxHeight()
                             .pointerInput(s) {
-                                detectDragGestures { change, dragAmount ->
+                                detectDragGestures(
+                                    onDragEnd = { s.salvaLarghezzaAppuntiDp() },
+                                    onDragCancel = { s.salvaLarghezzaAppuntiDp() },
+                                ) { change, dragAmount ->
                                     change.consume()
                                     s.aggiornaLarghezzaAppuntiDp(
                                         s.larghezzaAppuntiDp - dragAmount.x / density,
