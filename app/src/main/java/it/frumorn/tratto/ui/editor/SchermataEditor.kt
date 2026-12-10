@@ -267,6 +267,19 @@ fun SharedTransitionScope.SchermataEditor(
                 dismissButton = { TextButton(onClick = { sessione.annullaLinkEsterno() }) { Text("Annulla") } },
             )
         }
+        sessione.contenutoQrInAttesa?.let { contenuto ->
+            AlertDialog(
+                onDismissRequest = { sessione.chiudiContenutoQr() },
+                title = { Text("Contenuto del codice QR") },
+                text = { Text(contenuto) },
+                confirmButton = {
+                    TextButton(onClick = { sessione.copiaContenutoQr() }) { Text("Copia") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { sessione.chiudiContenutoQr() }) { Text("Chiudi") }
+                },
+            )
+        }
         MenuContestuale(sessione, scegliImmagine)
     }
 }
