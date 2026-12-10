@@ -113,9 +113,11 @@ class LivelloPdfLibro(
             } else {
                 canvas.drawCircle(rett.centerX(), rett.centerY(), 12f * densita, caricamento)
             }
-            // Se c'è una bitmap di un'altra scala la mostriamo intanto, ma chiediamo comunque
-            // quella corretta. Le richieste sono quantizzate per non crearne una a ogni frame.
-            if (bitmapEsatta == null) richiedi(chiave)
+            // Durante il pinch non avviamo rasterizzazioni: PdfRenderer lavora su una
+            // coda seriale e richieste a ogni variazione di scala si accumulerebbero,
+            // facendo laggare proprio il gesto. La bitmap corrente viene scalata dalla GPU;
+            // quando il gesto termina FoglioView invalida la vista e richiediamo la qualità finale.
+            if (bitmapEsatta == null && !superficie.pizzicando) richiedi(chiave)
         }
     }
 
