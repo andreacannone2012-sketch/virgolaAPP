@@ -205,7 +205,7 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                 if (pannelloAppuntiAperto || larghezzaPannello > 0.dp) {
                     Box(
                         Modifier.width(spazioManiglia).fillMaxHeight()
-                            .pointerInput(s.larghezzaAppuntiDp) {
+                            .pointerInput(s) {
                                 detectDragGestures { change, dragAmount ->
                                     change.consume()
                                     s.aggiornaLarghezzaAppuntiDp(
