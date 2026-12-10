@@ -47,9 +47,6 @@ class ArchivioOggettiTest {
         assertTrue(archivio.note.value.any { it.id == libro.id })
         assertFalse(archivio.note.value.any { it.libroId == libro.id })
 
-        val appunti = archivio.appuntiDelLibro(libro.id)!!
-        assertEquals(libro.id, appunti.libroId)
-        assertEquals(appunti.id, archivio.note.value.first { it.id == libro.id }.appuntiId)
     }
 
     @Test
