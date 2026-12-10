@@ -124,7 +124,7 @@ class DriveBackup(context: Context) {
     private suspend fun collegato(r: AuthorizationResult): Risultato.Autorizzato {
         val token = r.accessToken ?: throw ErroreAccesso("Google non ha concesso l'accesso a Drive.", null, false)
         if (SCOPE_DRIVE_FILE !in r.grantedScopes) {
-            throw ErroreAccesso("Per il backup serve il permesso di vedere e gestire i file creati da Tratto su Google Drive.", null, false)
+            throw ErroreAccesso("Per il backup serve il permesso di vedere e gestire i file creati da Virgola su Google Drive.", null, false)
         }
         // L'email serve solo da mostrare: se non arriva la si prende al primo backup.
         val email = try {
