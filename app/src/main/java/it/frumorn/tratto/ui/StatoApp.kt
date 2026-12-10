@@ -226,10 +226,12 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
         jobAnteprime?.cancel()
         jobAnteprime = scope.launch {
             delay(900)
-            val lotto = archivio.note.value
-                .sortedByDescending { it.modificata }
-                .filter { !Anteprima.valida(archivio.fileAnteprima(it.id)) }
-                .take(12)
+            val lotto = withContext(Dispatchers.IO) {
+                archivio.note.value
+                    .sortedByDescending { it.modificata }
+                    .filter { !Anteprima.valida(archivio.fileAnteprima(it.id)) }
+                    .take(12)
+            }
             lotto.forEach { nota ->
                 richiediAnteprima(nota)
                 delay(100)
