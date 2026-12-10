@@ -789,11 +789,12 @@ private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
     val chiave = "${n.id}/${n.modificata}/${stato.versioneAnteprime}/${stato.revisioneAnteprima(n.id)}"
     val img by produceState(cacheAnteprime.get(chiave), chiave) {
         if (value == null) {
+            var copertinaCompletaMancante = false
             value = withContext(Dispatchers.IO) {
                 val fileNota = stato.archivio.fileAnteprima(n.id)
-                val principale = if (Anteprima.valida(fileNota)) {
-                    BitmapFactory.decodeFile(fileNota.path)
-                } else null
+                val principaleValida = Anteprima.valida(fileNota)
+                copertinaCompletaMancante = !principaleValida
+                val principale = if (principaleValida) BitmapFactory.decodeFile(fileNota.path) else null
 
                 val bitmap = principale ?: if (n.conPdf || n.inLibri) {
                     val filePdf = CopertinaPdf.file(stato.archivio, n.id)
@@ -802,9 +803,9 @@ private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
 
                 bitmap?.asImageBitmap()?.also { cacheAnteprime.put(chiave, it) }
             }
-            // La UI non genera file direttamente: chiede al coordinatore, che impedisce scritture
-            // concorrenti e notifica la scheda soltanto dopo aver verificato il risultato.
-            if (value == null) stato.richiediAnteprima(n)
+            // Il fallback PDF evita la scheda vuota, ma chiediamo comunque la copertina completa
+            // con gli appunti. La generazione è deduplicata nel coordinatore.
+            if (copertinaCompletaMancante) stato.richiediAnteprima(n)
         }
     }
     return img
