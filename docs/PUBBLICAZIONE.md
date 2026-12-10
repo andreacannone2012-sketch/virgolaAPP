@@ -28,7 +28,7 @@ Questo documento descrive lo stato della repository rispetto alla distribuzione.
 
 ## Metadati e materiale ereditato
 
-Le descrizioni Fastlane sono state aggiornate per presentare Virgola. I changelog storici e le immagini in `fastlane/metadata/android/en-US/images` provengono invece dal progetto Tratto: non vanno pubblicati come se fossero screenshot attuali di Virgola.
+Le descrizioni Fastlane e i titoli sono stati aggiornati per presentare Virgola. I changelog numerati già presenti e le immagini in `fastlane/metadata/android/en-US/images` provengono invece dal progetto Tratto: non vanno pubblicati come cronologia o screenshot di release di Virgola. Prima della prima pubblicazione bisogna creare changelog nuovi, coerenti con il versionCode/versionName effettivo, e sostituire tutte le immagini.
 
 La cartella `docs/fdroid` contiene una ricetta F-Droid storica di Tratto. Non è una ricetta valida per questa repository e non deve essere inviata a fdroiddata.
 
