@@ -27,8 +27,15 @@ object Anteprima {
     fun crea(archivio: Archivio, doc: Documento, pdf: PdfSfondo?): Boolean {
         val p = doc.pagine.firstOrNull() ?: return false
         if (p.pagina.pdfPagina >= 0) {
-            val motore = pdf ?: return false
-            if (motore.immagineAttesa(p.pagina.pdfPagina, LARGHEZZA_PX, timeoutMs = 8_000L) == null) return false
+            val motore = pdf
+            if (motore == null) {
+                android.util.Log.w("Anteprima", "Renderer PDF mancante per ${doc.info.id}")
+                return false
+            }
+            if (motore.immagineAttesa(p.pagina.pdfPagina, LARGHEZZA_PX, timeoutMs = 8_000L) == null) {
+                android.util.Log.w("Anteprima", "Timeout nel rendering della pagina PDF per ${doc.info.id}")
+                return false
+            }
         }
         val bmp = runCatching { disegna(doc, p, pdf, LARGHEZZA_PX) }.getOrNull() ?: return false
         val file = archivio.fileAnteprima(doc.info.id)
