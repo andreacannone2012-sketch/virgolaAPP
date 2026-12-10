@@ -9,8 +9,8 @@ import it.frumorn.tratto.data.Preferenze
 /**
  * Stato persistente e navigazione del lettore PDF.
  *
- * Non contiene View, renderer o stato dell'editor: gestisce soltanto pagina, layout scelto,
- * segnalibri e numerazione stampata. La UI e SessioneEditor si occupano della resa grafica.
+ * Non contiene View o renderer: gestisce soltanto pagina, preferenza di layout, segnalibri,
+ * salti e numerazione stampata. LettoreLibro coordina questo stato con le superfici grafiche.
  */
 internal class StatoLettoreLibro(
     private val idLibro: String,
