@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import it.frumorn.tratto.data.NotaInfo
+import it.frumorn.tratto.data.VistaLibroSalvata
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.editor.Anteprima
 import it.frumorn.tratto.editor.Documento
@@ -76,11 +77,12 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         private set
 
     /** Il pannello Appunti laterale viene creato solo quando l'utente lo apre. */
-    var pannelloAppuntiAperto by mutableStateOf(false)
+    var pannelloAppuntiAperto by mutableStateOf(stato.preferenze.pannelloAppuntiLibro(id))
         private set
-    var larghezzaAppuntiDp by mutableFloatStateOf(360f)
+    var larghezzaAppuntiDp by mutableFloatStateOf(stato.preferenze.larghezzaAppuntiLibro(id))
         private set
     private var aperturaPannelloAppunti: Job? = null
+    private var salvataggioVistaLibro: Job? = null
     /** Cresce a ogni modifica degli appunti: i pallini «ha appunti» si aggiornano. */
     var versioneAppunti by mutableIntStateOf(0)
         private set
@@ -157,7 +159,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         vista.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(vista, p, nuovi) else calcola(vista, p, nuovi) }
         vista.alTiraPagina = { aggiungiPagina() }
         vista.alPennaGiu = { suggerimento.nascondi(); autoLavoro?.cancel() }
-        vista.alMovimento = { if (suggerimento.proposta != null) suggerimento.nascondi() }
+        vista.alMovimento = {
+            if (suggerimento.proposta != null) suggerimento.nascondi()
+            programmaSalvataggioVistaLibro()
+        }
         vista.alCambioOggetto = { oggetto = it; versioneOggetto++ }
         vista.alCampoTesto = { c ->
             campoTesto = c
@@ -191,6 +196,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     val saltoPrecedenteLibro: Int? get() = lettoreLibro.saltoPrecedente
 
     fun vaiALibro(p: Int, daSalto: Boolean = false) {
+        if (libro) ricordaPaginaOra()
         lettoreLibro.vai(p, numeroPagine, daSalto)
         // Girando pagina i fogli di appunti si richiudono: ogni pagina ha il suo.
         appuntiSx = false
@@ -198,6 +204,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun tornaDaSalto() {
+        ricordaPaginaOra()
         lettoreLibro.tornaDaSalto(numeroPagine)
         appuntiSx = false
         appuntiDx = false
@@ -271,7 +278,64 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun ricordaPaginaOra() {
         if (documento == null) return
         val p = if (libro) paginaLibro else vista.foglio.paginaCorrente()
+        if (libro) salvaVistaLibroOra()
         lettoreLibro.ricordaPagina(p)
+    }
+
+    /** Salva lo zoom della pagina in primo piano dopo una breve pausa nel gesto. */
+    private fun programmaSalvataggioVistaLibro() {
+        if (!libro || chiusa) return
+        salvataggioVistaLibro?.cancel()
+        salvataggioVistaLibro = stato.scope.launch {
+            delay(450)
+            salvaVistaLibroOra()
+        }
+    }
+
+    private fun vistaCheMostraLaPagina(p: Int): EditorView? = when {
+        vista.foglio.soloPagina == p -> vista
+        vistaLibro?.foglio?.soloPagina == p -> vistaLibro
+        else -> null
+    }
+
+    private fun salvaVistaLibroOra() {
+        if (!libro) return
+        salvataggioVistaLibro?.cancel()
+        val p = paginaLibro
+        val vistaAttiva = vistaCheMostraLaPagina(p) ?: return
+        val salvata = vistaAttiva.foglio.salvaVistaPagina() ?: return
+        stato.preferenze.salvaVistaLibro(
+            id,
+            p,
+            VistaLibroSalvata(salvata.zoomRelativo, salvata.centroX / FoglioView.LARGHEZZA, salvata.centroY / (documento?.pagine?.getOrNull(p)?.pagina?.altezza ?: 1f)),
+        )
+    }
+
+    /** Ripristina la porzione della pagina dopo che il pannello Android è stato misurato. */
+    fun ripristinaVistaLibro(p: Int) {
+        if (!libro || p !in 0 until numeroPagine) return
+        val salvata = stato.preferenze.vistaLibro(id, p) ?: return
+        val viste = listOfNotNull(vista, vistaLibro)
+        for (candidata in viste) {
+            var tentativi = 0
+            fun prova() {
+                if (chiusa || !libro || paginaLibro != p) return
+                if (candidata.width > 0 && candidata.height > 0 && candidata.foglio.soloPagina == p) {
+                    val pagina = documento?.pagine?.getOrNull(p)?.pagina ?: return
+                    candidata.foglio.ripristinaVistaPagina(
+                        p,
+                        VistaPaginaSalvata(
+                            salvata.zoomRelativo,
+                            salvata.centroX * FoglioView.LARGHEZZA,
+                            salvata.centroY * pagina.altezza,
+                        ),
+                    )
+                } else if (tentativi++ < 12) {
+                    candidata.postOnAnimation { prova() }
+                }
+            }
+            candidata.post { prova() }
+        }
     }
 
     /** Con il dito si scrive: allora girare pagina con uno scorrimento non e' possibile. */
@@ -346,6 +410,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         if (!perAppunti) v.alToccaLink = { paginaPdf, x, y -> toccaCollegamentoPdf(paginaPdf, x, y) }
         v.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(v, p, nuovi) else calcola(v, p, nuovi) }
         v.alPennaGiu = { suggerimento.nascondi(); autoLavoro?.cancel() }
+        if (!perAppunti) v.alMovimento = { programmaSalvataggioVistaLibro() }
         v.foglio.spazioSopra = vista.foglio.spazioSopra
         copiaColori(v)
         // Lo strato dell'inchiostro a bassa latenza si prepara subito: se aspetta il primo tratto, quel tratto
@@ -536,10 +601,12 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun apriChiudiPannelloAppunti() {
         if (pannelloAppuntiAperto) {
             pannelloAppuntiAperto = false
+            stato.preferenze.salvaPannelloAppuntiLibro(id, false)
             return
         }
         docAppunti?.let { documento ->
             pannelloAppuntiAperto = true
+            stato.preferenze.salvaPannelloAppuntiLibro(id, true)
             caricaPaginaAppunti(paginaLibro)
             return
         }
@@ -562,15 +629,21 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             infoAppunti = info
             versioneAppunti++
             pannelloAppuntiAperto = true
+            stato.preferenze.salvaPannelloAppuntiLibro(id, true)
         }
     }
 
     fun chiudiPannelloAppunti() {
         pannelloAppuntiAperto = false
+        stato.preferenze.salvaPannelloAppuntiLibro(id, false)
     }
 
     fun aggiornaLarghezzaAppuntiDp(valore: Float) {
         larghezzaAppuntiDp = valore.coerceIn(280f, 560f)
+    }
+
+    fun salvaLarghezzaAppuntiDp() {
+        stato.preferenze.salvaLarghezzaAppuntiLibro(id, larghezzaAppuntiDp)
     }
 
     /** I tratti di una pagina di appunti si caricano quando serve: poi il pallino «ha appunti» e' esatto. */
