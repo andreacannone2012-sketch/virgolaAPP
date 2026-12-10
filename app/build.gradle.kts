@@ -100,6 +100,7 @@ dependencies {
     // Solo per l'esportazione in PDF. BouncyCastle serve solo ai PDF cifrati con certificato
     // (PublicKeySecurityHandler): quelli con password usano javax.crypto e funzionano lo stesso.
     implementation(libs.pdfbox.android) { exclude(group = "org.bouncycastle") }
+    implementation(libs.zxing.core)
     implementation(libs.androidx.work.runtime.ktx)
 
     // Solo nella versione completa: librerie Google non libere.
