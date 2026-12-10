@@ -748,15 +748,16 @@ private val cacheAnteprime = object : LruCache<String, ImageBitmap>(24 * 1024 * 
 private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
     // Un libro (PDF) ha una copertina fissa: si crea e si legge una volta sola, poi resta in cache.
     // Una nota normale cambia con le modifiche, quindi la chiave segue l'ultima modifica.
-    val chiave = if (n.inLibri) "pdf/${n.id}" else "${n.id}/${n.modificata}/${stato.versioneAnteprime}"
+    val chiave = "${if (n.inLibri) "pdf" else "nota"}/${n.id}/${n.modificata}/${stato.versioneAnteprime}"
     val img by produceState(cacheAnteprime.get(chiave), chiave) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
-                val f: File = if (n.inLibri) {
+                val anteprimaNota = stato.archivio.fileAnteprima(n.id)
+                val f: File = if (n.inLibri && !anteprimaNota.exists()) {
                     CopertinaPdf.crea(stato.archivio, n.id)
                     CopertinaPdf.file(stato.archivio, n.id)
-                } else stato.archivio.fileAnteprima(n.id)
-                if (!f.exists()) null else BitmapFactory.decodeFile(f.path)?.asImageBitmap()?.also { cacheAnteprime.put(chiave, it) }
+                } else anteprimaNota
+                if (!f.exists() || f.length() == 0L) null else BitmapFactory.decodeFile(f.path)?.asImageBitmap()?.also { cacheAnteprime.put(chiave, it) }
             }
         }
     }

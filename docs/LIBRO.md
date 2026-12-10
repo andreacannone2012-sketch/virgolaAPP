@@ -7,6 +7,7 @@ Menu «Altro» di una nota da PDF › **Leggi come libro** (di nuovo: «Esci dal
 - **Sfogliare**: frecce e cursore in basso; i PDF restano sempre a pagina singola anche in orizzontale. Con due dita si ingrandisce, restando dentro la pagina.
 - **Scrivere e sottolineare**: gli strumenti di scrittura si usano direttamente sulla pagina.
 - **Mano / Link**: trascina per spostare la pagina senza scrivere o cancellare; un tocco su un collegamento PDF incorporato lo segue. I link web chiedono conferma prima di aprire il browser. Sono riconosciuti i link inseriti come annotazioni nel PDF; URL stampati come semplice testo e codici QR non sono ancora attivi.
+- **Miniature**: le miniature di pagina sono memorizzate in WebP sul dispositivo e invalidate quando cambia la pagina; una pagina PDF non viene messa in cache finche' il suo sfondo non e' stato renderizzato.
 - **Appunti**: la nota «Appunti di <libro>» viene creata solo quando si sceglie esplicitamente «Crea gli appunti»; le aperture successive riutilizzano quella collegata.
   Il collegamento sta nell'indice: `NotaInfo.appuntiId` sul libro e `NotaInfo.libroId` sugli appunti (campi opzionali, i vecchi indici si leggono).
 

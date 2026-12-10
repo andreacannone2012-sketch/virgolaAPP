@@ -147,9 +147,16 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                 
                 // Priorità: prima le note inLibri con CopertinaPdf, poi anteprime mancanti per data di modifica
                 
-                // Prima: copertine PDF (massimo 5)
-                for (n in archivio.note.value.filter { it.inLibri && !CopertinaPdf.esiste(archivio, it.id) }.take(5)) {
-                    runCatching { if (CopertinaPdf.crea(archivio, n.id)) fatte++ }
+                // Prima: anteprime delle prime pagine dei libri (massimo 5), con PDF e annotazioni.
+                for (n in archivio.note.value.filter { it.inLibri && !archivio.fileAnteprima(it.id).exists() }.take(5)) {
+                    val riuscita = runCatching {
+                        val d = Documento(archivio, n).also { it.apri() }
+                        val filePdf = archivio.filePdf(n.id)
+                        val pdf = if (filePdf.exists()) PdfSfondo(filePdf) {} else null
+                        try { Anteprima.crea(archivio, d, pdf) } finally { pdf?.close() }
+                        archivio.fileAnteprima(n.id).let { it.exists() && it.length() > 0L }
+                    }.getOrDefault(false)
+                    if (riuscita || CopertinaPdf.crea(archivio, n.id)) fatte++
                 }
                 
                 // Poi: altre anteprime mancanti (massimo 10), ordinate per data di modifica più recente
