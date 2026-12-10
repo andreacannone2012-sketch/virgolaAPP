@@ -442,6 +442,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         v.doppioTocco = { stato.preferenze.doppioTocco }
         v.caratterePredefinito = { stato.preferenze.carattereTesto }
         v.disegnaConDita = stato.preferenze.disegnaConDita
+        v.foglio.mostraOmbraCarta = !perAppunti
         // Senza questo, quello che si scrive in questa vista non verrebbe salvato fino alla chiusura.
         v.alTratto = if (perAppunti) ({ alCambioAppunti() }) else ({ aggiornaStato(); programmaSalvataggio() })
         if (Trascrittore.DISPONIBILE) v.alDoppioTocco = { p, tratti, ids, box -> convertiInTesto(v, p, tratti, ids, box) }
@@ -677,7 +678,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun aggiornaLarghezzaAppuntiDp(valore: Float) {
-        larghezzaAppuntiDp = valore.coerceIn(280f, 560f)
+        larghezzaAppuntiDp = valore.coerceIn(320f, 680f)
     }
 
     fun salvaLarghezzaAppuntiDp() {
