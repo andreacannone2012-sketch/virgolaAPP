@@ -49,14 +49,6 @@ class Preferenze(context: Context) {
     }
     /** L'ultima pagina letta di un libro (da 0): riaprendolo si riparte da li'. */
     fun paginaLibro(id: String): Int = sp.getInt("libro_pagina_$id", 0)
-    /** Layout dei libri scelto dall'utente; null = automatico in base all'orientamento. */
-    fun doppiaPaginaLibro(id: String): Boolean? {
-        val chiave = "libro_doppia_$id"
-        return if (sp.contains(chiave)) sp.getBoolean(chiave, false) else null
-    }
-    fun impostaDoppiaPaginaLibro(id: String, doppia: Boolean) {
-        sp.edit { putBoolean("libro_doppia_$id", doppia) }
-    }
     fun salvaPaginaLibro(id: String, p: Int) { sp.edit { putInt("libro_pagina_$id", p); putLong("libro_letto_$id", System.currentTimeMillis()) } }
     /** Quando si e' letto un libro l'ultima volta (ms, 0 = mai): la libreria mette in cima quelli in corso. */
     fun ultimaLetturaLibro(id: String): Long = sp.getLong("libro_letto_$id", 0L)
@@ -70,7 +62,7 @@ class Preferenze(context: Context) {
         pdfNormali.remove(id)
         sp.edit {
             putStringSet("pdf_normali", pdfNormali.toSet())
-            remove("libro_pagina_$id"); remove("libro_letto_$id"); remove("libro_segnalibri_$id"); remove("libro_scarto_$id"); remove("libro_doppia_$id")
+            remove("libro_pagina_$id"); remove("libro_letto_$id"); remove("libro_segnalibri_$id"); remove("libro_scarto_$id")
         }
     }
     fun impostaGommaUnaVolta(v: Boolean) { gommaUnaVolta = v; sp.edit { putBoolean("gommaUnaVolta", v) } }
