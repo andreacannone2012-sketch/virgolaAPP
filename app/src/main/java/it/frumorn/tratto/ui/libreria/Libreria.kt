@@ -842,30 +842,57 @@ fun quando(ms: Long): String {
 private fun DialogoCartella(cartella: Cartella?, onChiudi: () -> Unit, onElimina: (() -> Unit)? = null, onCopertina: (() -> Unit)? = null, copertinaDisegnata: Boolean = false, onCopertinaGenerata: (() -> Unit)? = null, onInAlto: (() -> Unit)? = null, onPdf: (() -> Unit)? = null, onConferma: (String, Int) -> Unit) {
     var nome by remember { mutableStateOf(cartella?.nome ?: "") }
     var colore by remember { mutableStateOf(ColoriCartelle.first()) }
+    var confermaEliminazione by remember { mutableStateOf(false) }
     AlertDialog(
-        onDismissRequest = onChiudi,
-        title = { Text(if (cartella == null) "Nuovo notebook" else "Modifica notebook") },
+        onDismissRequest = {
+            if (confermaEliminazione) confermaEliminazione = false else onChiudi()
+        },
+        title = {
+            Text(
+                when {
+                    confermaEliminazione -> "Eliminare il notebook?"
+                    cartella == null -> "Nuovo notebook"
+                    else -> "Modifica notebook"
+                },
+            )
+        },
         text = {
-            Column {
-                OutlinedTextField(nome, { nome = it }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (onCopertina != null) TextButton({ onCopertina(); onChiudi() }, Modifier.padding(top = 8.dp)) { Text(if (copertinaDisegnata) "Modifica la copertina disegnata" else "Disegna la tua copertina") }
-                if (copertinaDisegnata && onCopertinaGenerata != null) TextButton({ onCopertinaGenerata(); onChiudi() }) { Text("Usa la copertina generata") }
-                if (onInAlto != null) TextButton({ onInAlto(); onChiudi() }) { Text("Porta in alto") }
-                if (onPdf != null) TextButton({ onPdf(); onChiudi() }) { Text("Esporta tutto in un PDF") }
+            if (confermaEliminazione) {
+                Text("Il notebook verrà rimosso. Le note contenute resteranno nella libreria principale; la copertina del notebook verrà spostata nel cestino.")
+            } else {
+                Column {
+                    OutlinedTextField(nome, { nome = it }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (onCopertina != null) TextButton({ onCopertina(); onChiudi() }, Modifier.padding(top = 8.dp)) { Text(if (copertinaDisegnata) "Modifica la copertina disegnata" else "Disegna la tua copertina") }
+                    if (copertinaDisegnata && onCopertinaGenerata != null) TextButton({ onCopertinaGenerata(); onChiudi() }) { Text("Usa la copertina generata") }
+                    if (onInAlto != null) TextButton({ onInAlto(); onChiudi() }) { Text("Porta in alto") }
+                    if (onPdf != null) TextButton({ onPdf(); onChiudi() }) { Text("Esporta tutto in un PDF") }
+                }
             }
         },
         confirmButton = {
-            TextButton({ if (nome.isNotBlank()) { onConferma(nome.trim(), colore); onChiudi() } }, enabled = nome.isNotBlank()) { Text(if (cartella == null) "Crea" else "Salva") }
+            if (confermaEliminazione) {
+                TextButton(
+                    onClick = { onElimina?.invoke(); onChiudi() },
+                ) { Text("Elimina notebook", color = MaterialTheme.colorScheme.error) }
+            } else {
+                TextButton(
+                    onClick = { if (nome.isNotBlank()) { onConferma(nome.trim(), colore); onChiudi() } },
+                    enabled = nome.isNotBlank(),
+                ) { Text(if (cartella == null) "Crea" else "Salva") }
+            }
         },
         dismissButton = {
-            Row {
-                if (onElimina != null) TextButton({ onElimina(); onChiudi() }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
-                TextButton(onChiudi) { Text("Annulla") }
+            if (confermaEliminazione) {
+                TextButton(onClick = { confermaEliminazione = false }) { Text("Indietro") }
+            } else {
+                Row {
+                    if (onElimina != null) TextButton({ confermaEliminazione = true }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onChiudi) { Text("Annulla") }
+                }
             }
         },
     )
 }
-
 
 private fun nomeSfondo(s: it.frumorn.tratto.data.Sfondo) = when (s) {
     it.frumorn.tratto.data.Sfondo.BIANCO -> "Bianco"
