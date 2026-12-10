@@ -86,9 +86,9 @@ fun MenuContestuale(s: SessioneEditor, scegliImmagine: (Offset?) -> Unit) {
     val punto = s.menuContestuale ?: return
     val incollabile = remember(punto) { s.oggetti.appuntiDisponibili() }
     var origineMenu by remember { mutableStateOf(Offset.Zero) }
-    Box(
-        Modifier.onGloballyPositioned { origineMenu = it.positionInWindow() }
-            .offset {
+    Box(Modifier.onGloballyPositioned { origineMenu = it.positionInWindow() }) {
+        Box(
+            Modifier.offset {
                 // Il punto del tocco è locale all'EditorView, mentre questo menu vive
                 // nel livello radice Compose: convertiamo le coordinate per ancorarlo
                 // esattamente al punto premuto anche sotto le barre dell'editor.
@@ -98,9 +98,8 @@ fun MenuContestuale(s: SessioneEditor, scegliImmagine: (Offset?) -> Unit) {
                     (posizioneVista[0] + punto.x - origineMenu.x).roundToInt(),
                     (posizioneVista[1] + punto.y - origineMenu.y).roundToInt(),
                 )
-            }
-            .size(1.dp)
-    ) {
+            }.size(1.dp)
+        ) {
         DropdownMenu(expanded = true, onDismissRequest = { s.menuContestuale = null }, shape = MaterialTheme.shapes.medium) {
             DropdownMenuItem(
                 text = { Text("Incolla") }, enabled = incollabile,
@@ -117,6 +116,7 @@ fun MenuContestuale(s: SessioneEditor, scegliImmagine: (Offset?) -> Unit) {
                 leadingIcon = { Icona(R.drawable.ic_title, null) },
                 onClick = { s.menuContestuale = null; s.oggetti.testoQui(punto) },
             )
+        }
         }
     }
 }
