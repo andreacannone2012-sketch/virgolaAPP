@@ -179,8 +179,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Oggetti della pagina: immagini, caselle di testo, appunti (vedi OggettiSessione.kt). */
     val oggetti = OggettiSessione(this, stato, context.applicationContext)
 
-    // ---- Modalita' libro: i PDF si leggono sempre a pagina singola, in qualunque orientamento.
-    // Servono due viste dell'editor sullo stesso documento: ciascuna mostra una sola pagina, intera nel suo pannello.
+    // ---- Modalita' libro: il lettore sceglie una o due pagine in base all'orientamento o alla preferenza salvata.
+    // Ogni superficie mostra una sola pagina PDF; in doppia pagina le due viste restano sincronizzate.
     /** Vero se la nota e' un PDF: solo allora si puo' leggere come libro. */
     val haPdf: Boolean get() = pdf != null
 
@@ -394,12 +394,15 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         docAppunti?.let { superficiLibro.preparaAppuntiDestra(it) }
     }
 
-    /** Imposta il layout effettivo (automatico o scelto) e prepara le superfici necessarie. */
-    /** Aggiorna il layout grafico, mentre la scelta salvata vive nel controller del lettore. */
+    /** Aggiorna il layout grafico e prepara le superfici necessarie. */
     fun preparaLayoutLibro(doppia: Boolean) {
         if (!libro) return
-        layoutDoppioAttivo = doppia
-        if (doppia && docAppunti != null) preparaVistaAppuntiDestra()
+        if (doppia) {
+            // Se il secondo renderer non era disponibile al primo tentativo, riprova al cambio layout.
+            preparaVistaLibro()
+            if (docAppunti != null) preparaVistaAppuntiDestra()
+        }
+        layoutDoppioAttivo = doppia && vistaLibro != null
         collegaVisteAttiveLibro()
     }
 
@@ -422,14 +425,13 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         salvaAppuntiOra()
     }
 
-    /** Due viste della doppia pagina si muovono insieme: zoom e scorrimento uniti. */
     /** Restituisce le superfici effettivamente visibili sui due lati. */
     private fun visteAttiveLibro(): Pair<EditorView?, EditorView?> =
         superficiLibro.visteAttive(appuntiSx, appuntiDx)
 
     /** Aggiorna il collegamento tra le superfici attive. */
     private fun collegaVisteAttiveLibro() =
-        superficiLibro.collegaVisteAttive(appuntiSx, appuntiDx)
+        superficiLibro.collegaVisteAttive(appuntiSx, appuntiDx, layoutDoppioAttivo)
 
     /** Segnala alle due pagine che il pinch e' gestito una sola volta dal contenitore della doppia pagina. */
     fun iniziaZoomLibroDoppia() {
