@@ -1,0 +1,124 @@
+package it.frumorn.tratto.ui.editor
+
+import android.content.Context
+import android.graphics.RectF
+import it.frumorn.tratto.data.Archivio
+import it.frumorn.tratto.data.NotaInfo
+import it.frumorn.tratto.data.Preferenze
+import it.frumorn.tratto.editor.Documento
+import it.frumorn.tratto.editor.EditorView
+import it.frumorn.tratto.editor.StatoStrumenti
+
+/**
+ * Confine unico della funzionalità Libri.
+ *
+ * Possiede lo stato di navigazione e le superfici del lettore. SessioneEditor conserva il documento
+ * annotabile e delega qui pagina, layout, segnalibri e ciclo di vita delle superfici PDF.
+ */
+internal class LettoreLibro(
+    context: Context,
+    private val idLibro: String,
+    archivio: Archivio,
+    preferenze: Preferenze,
+    vistaPrincipale: EditorView,
+    documento: () -> Documento?,
+    configuraVista: (EditorView, Boolean) -> Unit,
+    paginaPdfPronta: () -> Unit,
+) {
+    private val stato = StatoLettoreLibro(idLibro, preferenze)
+    private val superfici = SuperficiLibro(
+        context = context,
+        idLibro = idLibro,
+        archivio = archivio,
+        principale = vistaPrincipale,
+        documento = documento,
+        configura = configuraVista,
+        paginaPdfPronta = paginaPdfPronta,
+    )
+
+    private var documentoAppunti: Documento? = null
+    var aperto: Boolean = false
+        private set
+    var doppiaPaginaAttiva: Boolean = false
+        private set
+
+    val pagina: Int get() = stato.pagina
+    val doppiaPaginaPreferita: Boolean? get() = stato.doppiaPagina
+    val segnalibri: Set<Int> get() = stato.segnalibri
+    val scartoNumeri: Int get() = stato.scartoNumeri
+    val saltoPrecedente: Int? get() = stato.saltoPrecedente
+
+    val vistaDestra: EditorView? get() = superfici.vistaDestra
+    val appuntiSinistra: EditorView? get() = superfici.appuntiSinistra
+    val appuntiDestra: EditorView? get() = superfici.appuntiDestra
+
+    fun apri(paginaIniziale: Int, numeroPagine: Int) {
+        stato.impostaPagina(paginaIniziale, numeroPagine)
+        superfici.preparaLibro()
+        superfici.copiaColori()
+        aperto = true
+        // Il primo layout viene deciso da LibroUi, che conosce l'orientamento reale del contenitore.
+        superfici.collegaLibro()
+    }
+
+    /** Layout manuale per questo PDF, oppure automatico quando la preferenza e' null. */
+    fun preparaLayout(doppia: Boolean, appuntiSx: Boolean = false, appuntiDx: Boolean = false) {
+        if (!aperto) return
+        if (doppia) {
+            superfici.preparaLibro()
+            documentoAppunti?.let { superfici.preparaAppuntiDestra(it) }
+        }
+        doppiaPaginaAttiva = doppia && vistaDestra != null
+        superfici.collegaVisteAttive(appuntiSx, appuntiDx, doppiaPaginaAttiva)
+    }
+
+    fun impostaDoppiaPagina(doppia: Boolean, appuntiSx: Boolean = false, appuntiDx: Boolean = false) {
+        stato.impostaDoppiaPagina(doppia)
+        preparaLayout(doppia, appuntiSx, appuntiDx)
+    }
+
+    fun preparaAppunti(documento: Documento, appuntiSx: Boolean, appuntiDx: Boolean) {
+        documentoAppunti = documento
+        superfici.preparaAppunti(documento, doppiaPaginaAttiva)
+        superfici.collegaVisteAttive(appuntiSx, appuntiDx, doppiaPaginaAttiva)
+    }
+
+    fun visteAttive(appuntiSx: Boolean, appuntiDx: Boolean): Pair<EditorView?, EditorView?> =
+        superfici.visteAttive(appuntiSx, appuntiDx)
+
+    fun collegaVisteAttive(appuntiSx: Boolean, appuntiDx: Boolean) =
+        superfici.collegaVisteAttive(appuntiSx, appuntiDx, doppiaPaginaAttiva)
+
+    fun impostaPagina(p: Int, numeroPagine: Int) = stato.impostaPagina(p, numeroPagine)
+    fun vai(p: Int, numeroPagine: Int, daSalto: Boolean = false) = stato.vai(p, numeroPagine, daSalto)
+    fun tornaDaSalto(numeroPagine: Int) = stato.tornaDaSalto(numeroPagine)
+    fun annullaSalto() = stato.annullaSalto()
+    fun ricordaPagina() = stato.ricorda()
+    fun ricordaPagina(p: Int) = stato.ricorda(p)
+    fun nomePagina(p: Int): String = stato.nomePagina(p)
+    fun impostaScarto(v: Int) = stato.impostaScarto(v)
+    fun vaiAStampata(n: Int, numeroPagine: Int, daSalto: Boolean = false) =
+        stato.vaiAStampata(n, numeroPagine, daSalto)
+    fun alternaSegnalibro(pagine: List<Int>, numeroPagine: Int) =
+        stato.alternaSegnalibro(pagine, numeroPagine)
+    fun togliSegnalibro(p: Int) = stato.togliSegnalibro(p)
+
+    fun impostaDita(attivo: Boolean) = superfici.impostaDita(attivo)
+    fun impostaStrumenti(strumenti: StatoStrumenti) = superfici.impostaStrumenti(strumenti)
+    fun impostaSpazioSopra(px: Float) = superfici.impostaSpazioSopra(px)
+    fun impostaMaschera(rettangoli: List<RectF>) = superfici.impostaMaschera(rettangoli)
+    fun copiaColori() = superfici.copiaColori()
+    fun ridisegna() = superfici.ridisegnaTutte()
+
+    fun esci() {
+        aperto = false
+        doppiaPaginaAttiva = false
+        superfici.scollegaTutte()
+    }
+
+    fun chiudi() {
+        esci()
+        superfici.chiudi()
+        documentoAppunti = null
+    }
+}
