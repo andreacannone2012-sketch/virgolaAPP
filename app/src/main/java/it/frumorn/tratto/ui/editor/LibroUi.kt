@@ -173,49 +173,39 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                 Modifier.weight(1f).fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val spreadAttivo = doppia && sinistra >= 0
                 Row(
                     Modifier.weight(1f).fillMaxHeight()
-                        .zoomUnicoDoppia(s, doppia && sinistra >= 0)
+                        .zoomUnicoDoppia(s, spreadAttivo)
                         .girandoColDito(libro, s, { avanti() }, { indietro() }),
                 ) {
-                    if (doppia && sinistra >= 0) {
-                        PannelloLibro(
-                            s, s.vista, sinistra, n,
-                            dorso = 1,
-                            libro = true,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                        )
-                        s.vistaLibro?.let { vista ->
-                            PannelloLibro(
-                                s, vista, sinistra + 1, n,
-                                dorso = -1,
-                                libro = true,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
-                        }
-                    } else {
-                        // La copertina è sempre una singola pagina centrata nell'area del lettore,
-                        // anche quando la modalità doppia è selezionata.
-                        PannelloLibro(
-                            s, s.vista, if (libro) p else TUTTE, n,
-                            dorso = 0,
-                            libro = libro,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                        )
-                    }
+                    // La prima superficie resta sempre il primo figlio AndroidView.
+                    PannelloLibro(
+                        s,
+                        s.vista,
+                        if (!libro) TUTTE else if (spreadAttivo) sinistra else p,
+                        n,
+                        dorso = if (spreadAttivo) 1 else 0,
+                        libro = libro,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
 
-                    // La superficie destra rimane montata per tutta la sessione, anche quando
-                    // è invisibile: nessun EditorView viene ricreato al cambio di layout.
+                    // Anche la seconda superficie mantiene sempre la stessa posizione nell'albero.
+                    // In pagina singola/coperina occupa zero dp ma non viene smontata.
                     s.vistaLibro?.let { vista ->
-                        val visibileNelloSpread = doppia && sinistra >= 0
-                        if (!visibileNelloSpread) {
-                            PannelloLibro(
-                                s, vista, -1, n,
-                                dorso = 0,
-                                libro = false,
-                                modifier = Modifier.width(0.dp).fillMaxHeight(),
-                            )
-                        }
+                        PannelloLibro(
+                            s,
+                            vista,
+                            if (spreadAttivo) sinistra + 1 else -1,
+                            n,
+                            dorso = if (spreadAttivo) -1 else 0,
+                            libro = spreadAttivo,
+                            modifier = if (spreadAttivo) {
+                                Modifier.weight(1f).fillMaxHeight()
+                            } else {
+                                Modifier.width(0.dp).fillMaxHeight()
+                            },
+                        )
                     }
                 }
 
