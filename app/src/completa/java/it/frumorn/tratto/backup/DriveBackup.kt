@@ -290,7 +290,7 @@ class DriveBackup(context: Context) {
         val stato = withContext(Dispatchers.IO) { StatoDrive.leggi(fileStato) }
         controllaAccount(rest, stato)
         val cartella = cartella(rest, stato, crea = false)
-            ?: throw IOException("Su Google Drive non c'è nessun backup di Tratto per questo account.")
+            ?: throw IOException("Su Google Drive non c'è nessun backup di Virgola per questo account.")
         val remoti = rest.cerca("'$cartella' in parents and trashed = false")
         val lavoro = File(archivio.temporanei, "drive-ripristino-${System.nanoTime()}")
         try {
