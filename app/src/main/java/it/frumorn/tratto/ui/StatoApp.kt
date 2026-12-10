@@ -195,8 +195,11 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                             } finally {
                                 renderer?.close()
                             }
+                            // La copertina PDF semplice è solo un fallback visivo: non equivale
+                            // all'anteprima completa con tratti/oggetti. Manteniamo il tentativo come fallito
+                            // finché anteprima.webp non è stata prodotta correttamente.
                             if (!pronta && (nota.conPdf || nota.inLibri)) {
-                                pronta = CopertinaPdf.crea(archivio, nota.id)
+                                CopertinaPdf.crea(archivio, nota.id)
                             }
                         }
                     }
