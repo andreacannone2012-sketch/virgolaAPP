@@ -101,7 +101,10 @@ class LivelloPdfLibro(
             canvas.drawRect(rett, carta)
 
             if (pdf < 0) continue
-            val larghezza = larghezzaCache(rett.width().roundToInt())
+            // La risoluzione è basata sulla pagina adattata, non sullo zoom corrente.
+            // Così pinch e trascinamenti riusano la stessa bitmap senza rifare il PDF.
+            val larghezzaBase = FoglioView.LARGHEZZA * superficie.scalaMin()
+            val larghezza = larghezzaCache((larghezzaBase * FATTORE_OVERSAMPLING).roundToInt())
             val chiave = ChiaveBitmap(pdf, larghezza)
             val bitmap = bitmaps[chiave]
             if (bitmap != null && !bitmap.isRecycled) {
@@ -139,18 +142,20 @@ class LivelloPdfLibro(
     }
 
     override fun onDetachedFromWindow() {
-        richieste.clear()
-        bitmaps.clear()
-        fallite.clear()
+        // Il distacco temporaneo di AndroidView non deve svuotare la cache: il callback di
+        // rendering può completarsi mentre la vista è staccata. Le risorse si liberano in
+        // liberaRiferimenti() quando la sessione del libro termina davvero.
         super.onDetachedFromWindow()
     }
 
     private fun larghezzaCache(richiesta: Int): Int {
-        val sicura = richiesta.coerceIn(64, 4096)
+        val sicura = richiesta.coerceIn(64, MAX_LARGHEZZA_RENDER)
         return (((sicura + 63) / 64) * 64).coerceAtMost(4096)
     }
 
     companion object {
         private const val MAX_BITMAP_LOCALI = 6
+        private const val FATTORE_OVERSAMPLING = 1.25f
+        private const val MAX_LARGHEZZA_RENDER = 2560
     }
 }
