@@ -146,11 +146,11 @@ class Archivio(
         return File(cartellaNota(notaId), "miniature/$paginaId@$px.webp")
     }
 
-    /** Invalida solo la pagina cambiata e la copertina della nota quando cambia la prima pagina. */
+    /** Invalida la miniatura della pagina cambiata e la copertina della nota (rigenerata alla chiusura). */
     private fun invalidaMiniaturaPagina(notaId: String, paginaId: String) {
         val cartella = File(cartellaNota(notaId), "miniature")
         cartella.listFiles()?.filter { it.name.startsWith("$paginaId@") }?.forEach { it.delete() }
-        if (pagine(notaId).firstOrNull()?.id == paginaId) fileAnteprima(notaId).delete()
+        fileAnteprima(notaId).delete()
     }
 
     /** Gli id di pagina finiscono nel nome del file: quelli non sicuri (con / o ..) vengono rifiutati. */

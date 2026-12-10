@@ -29,12 +29,6 @@ import kotlin.math.sqrt
  * non piu' visibili non vengono rese: una richiesta che nessuno ridisegna da un momento e' scartata.
  */
 class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
-    companion object {
-        /** Le API dei link PDF sono disponibili da Android 15 e su dispositivi con S Extension 13+. */
-        val collegamentiDisponibili: Boolean
-            get() = Build.VERSION.SDK_INT >= 35 ||
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13)
-    }
     sealed interface Collegamento {
         data class Interno(val pagina: Int, val x: Float, val y: Float, val zoom: Float) : Collegamento
         data class Esterno(val uri: Uri) : Collegamento
@@ -164,6 +158,11 @@ class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
     }
 
     companion object {
+        /** Le API dei link PDF sono disponibili da Android 15 e su dispositivi con S Extension 13+. */
+        val collegamentiDisponibili: Boolean
+            get() = Build.VERSION.SDK_INT >= 35 ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13)
+
         private const val SCADENZA_RICHIESTA_MS = 800L
 
         /** Un sesto della memoria dell'app (tra 32 e 192 MB): condiviso da tutti i PDF aperti. */
