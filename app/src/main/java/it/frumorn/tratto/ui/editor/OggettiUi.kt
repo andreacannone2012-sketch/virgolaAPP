@@ -37,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -83,7 +85,22 @@ fun rememberSceltaImmagine(s: SessioneEditor): (Offset?) -> Unit {
 fun MenuContestuale(s: SessioneEditor, scegliImmagine: (Offset?) -> Unit) {
     val punto = s.menuContestuale ?: return
     val incollabile = remember(punto) { s.oggetti.appuntiDisponibili() }
-    Box(Modifier.offset { IntOffset(punto.x.roundToInt(), punto.y.roundToInt()) }.size(1.dp)) {
+    var origineMenu by remember { mutableStateOf(Offset.Zero) }
+    Box(
+        Modifier.onGloballyPositioned { origineMenu = it.positionInWindow() }
+            .offset {
+                // Il punto del tocco è locale all'EditorView, mentre questo menu vive
+                // nel livello radice Compose: convertiamo le coordinate per ancorarlo
+                // esattamente al punto premuto anche sotto le barre dell'editor.
+                val posizioneVista = IntArray(2)
+                s.vista.getLocationInWindow(posizioneVista)
+                IntOffset(
+                    (posizioneVista[0] + punto.x - origineMenu.x).roundToInt(),
+                    (posizioneVista[1] + punto.y - origineMenu.y).roundToInt(),
+                )
+            }
+            .size(1.dp)
+    ) {
         DropdownMenu(expanded = true, onDismissRequest = { s.menuContestuale = null }, shape = MaterialTheme.shapes.medium) {
             DropdownMenuItem(
                 text = { Text("Incolla") }, enabled = incollabile,
