@@ -26,6 +26,7 @@ import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.pdf.PdfSfondo
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.RichiestaLezione
+import it.frumorn.tratto.ui.RipresaLibro
 import it.frumorn.tratto.ui.StatoApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

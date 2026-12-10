@@ -338,7 +338,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                 Modifier.windowInsetsPadding(WindowInsets.statusBars).height(72.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GruppoBarra { BottoneIcona(R.drawable.ic_arrow_back, "Torna alle note") { stato.indietroEditor() } }
+                GruppoBarra { BottoneIcona(R.drawable.ic_arrow_back, if (stato.libroDaRiprendere != null) "Torna al libro" else "Torna alle note") { stato.indietroEditor() } }
                 Spacer(Modifier.width(12.dp))
                 Box(
                     Modifier.weight(1f).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 22.dp),
