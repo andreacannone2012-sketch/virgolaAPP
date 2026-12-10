@@ -1644,7 +1644,10 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
             foglio.zoom(d.scaleFactor, d.focusX, d.focusY)
             return true
         }
-        override fun onScaleEnd(d: ScaleGestureDetector) { foglio.pizzicando = false }
+        override fun onScaleEnd(d: ScaleGestureDetector) {
+            foglio.pizzicando = false
+            foglio.alMovimento?.invoke()
+        }
     }).apply { isQuickScaleEnabled = false }
 
     /** True quando il pinch viene gestito dalla riga che contiene entrambe le pagine. */
@@ -1662,6 +1665,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
             foglio.pizzicando = true
         } else {
             foglio.pizzicando = false
+            foglio.alMovimento?.invoke()
         }
     }
 
