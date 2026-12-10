@@ -9,11 +9,11 @@ import it.frumorn.tratto.data.Archivio
 import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.editor.StatoStrumenti
-import it.frumorn.tratto.pdf.PdfSfondo
+import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 
 /**
- * Gestisce soltanto le superfici grafiche del lettore: le due pagine PDF e le due superfici
- * degli appunti. Non possiede il documento né decide quale pagina leggere.
+ * Gestisce le superfici interattive e un singolo motore PDF condiviso da tutte le pagine del libro.
+ * Le viste Appunti sono editor normali: non possiedono un renderer PDF.
  */
 internal class SuperficiLibro(
     context: Context,
@@ -33,24 +33,25 @@ internal class SuperficiLibro(
     var appuntiDestra by mutableStateOf<EditorView?>(null)
         private set
 
-    private var rendererDestra: PdfSfondo? = null
+    var motorePdf by mutableStateOf<MotorePdfLibro?>(null)
+        private set
 
-    /** All'ingresso nel lettore prepara la seconda superficie, pronta per il layout a doppia pagina. */
+    /** Un unico renderer per tutte le pagine, senza PdfRenderer paralleli per pannello. */
     fun preparaLibro() {
+        if (motorePdf == null) {
+            motorePdf = runCatching {
+                MotorePdfLibro(archivio.filePdf(idLibro)) { risultato ->
+                    if (risultato.isSuccess) paginaPdfPronta()
+                    else android.util.Log.e("VirgolaLibro", "Apertura PDF non riuscita", risultato.exceptionOrNull())
+                }
+            }.onFailure {
+                android.util.Log.e("VirgolaLibro", "Impossibile inizializzare il lettore PDF", it)
+            }.getOrNull()
+        }
+
         if (vistaDestra != null) return
         val doc = documento() ?: return
         val vista = EditorView(context)
-        val renderer = runCatching {
-            PdfSfondo(archivio.filePdf(idLibro)) {
-                vista.post {
-                    paginaPdfPronta()
-                    vista.foglio.postInvalidate()
-                }
-            }
-        }.getOrNull() ?: return
-
-        rendererDestra = renderer
-        vista.foglio.pdf = renderer
         configura(vista, false)
         vista.documento = doc
         vistaDestra = vista
@@ -58,9 +59,7 @@ internal class SuperficiLibro(
 
     /** Crea le superfici degli appunti collegate allo stesso documento, una per lato quando serve. */
     fun preparaAppunti(documentoAppunti: Documento, doppia: Boolean) {
-        if (appuntiSinistra == null) {
-            appuntiSinistra = nuovaVistaAppunti(documentoAppunti)
-        }
+        if (appuntiSinistra == null) appuntiSinistra = nuovaVistaAppunti(documentoAppunti)
         if (doppia) preparaAppuntiDestra(documentoAppunti)
     }
 
@@ -82,8 +81,6 @@ internal class SuperficiLibro(
         val destra = if (appuntiDx) appuntiDestra ?: vistaDestra else vistaDestra
         collega(sinistra, destra)
     }
-
-    fun collegaLibro() = collega(principale, vistaDestra)
 
     fun scollegaTutte() {
         listOf(principale, vistaDestra, appuntiSinistra, appuntiDestra).forEach {
@@ -148,7 +145,11 @@ internal class SuperficiLibro(
     }
 
     fun chiudi() {
-        rendererDestra?.close()
-        rendererDestra = null
+        scollegaTutte()
+        motorePdf?.close()
+        motorePdf = null
+        vistaDestra = null
+        appuntiSinistra = null
+        appuntiDestra = null
     }
 }
