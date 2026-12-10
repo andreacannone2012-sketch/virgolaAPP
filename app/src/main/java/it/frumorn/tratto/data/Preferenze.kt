@@ -71,7 +71,7 @@ class Preferenze(context: Context) {
         pdfNormali.remove(id)
         sp.edit {
             putStringSet("pdf_normali", pdfNormali.toSet())
-            remove("libro_pagina_$id"); remove("libro_letto_$id"); remove("libro_segnalibri_$id"); remove("libro_scarto_$id")
+            remove("libro_pagina_$id"); remove("libro_letto_$id"); remove("libro_segnalibri_$id"); remove("libro_scarto_$id"); remove("libro_doppia_$id")
         }
     }
     fun impostaGommaUnaVolta(v: Boolean) { gommaUnaVolta = v; sp.edit { putBoolean("gommaUnaVolta", v) } }
