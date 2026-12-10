@@ -67,6 +67,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         rendererDiRipiego = { pdf },
     )
     val paginaLibro: Int get() = lettoreLibro.pagina
+    val etichetteSegnalibri: Map<Int, String> get() = lettoreLibro.etichetteSegnalibri
     val preferenzaDoppiaPagina: Boolean? get() = lettoreLibro.doppiaPaginaPreferita
     private val layoutDoppioAttivo: Boolean get() = lettoreLibro.doppiaPaginaAttiva
     val vistaLibro: EditorView? get() = lettoreLibro.vistaDestra
@@ -390,6 +391,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun vaiAStampata(n: Int, daSalto: Boolean = false) = lettoreLibro.vaiAStampata(n, numeroPagine, daSalto)
     fun alternaSegnalibro(pagine: List<Int>) = lettoreLibro.alternaSegnalibro(pagine, numeroPagine)
     fun togliSegnalibro(p: Int) = lettoreLibro.togliSegnalibro(p)
+    fun etichettaSegnalibro(p: Int): String? = lettoreLibro.etichettaSegnalibro(p)
+    fun impostaEtichettaSegnalibro(p: Int, valore: String) = lettoreLibro.impostaEtichettaSegnalibro(p, valore)
 
     // ---- Indice del PDF e pagine con segni
     class Capitolo(val titolo: String, val pagina: Int, val livello: Int)
