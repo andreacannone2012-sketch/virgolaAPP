@@ -110,7 +110,7 @@ class Preferenze(context: Context) {
             putStringSet("pdf_normali", pdfNormali.toSet())
             remove("libro_pagina_$id"); remove("libro_letto_$id"); remove("libro_segnalibri_$id"); remove("libro_scarto_$id"); remove("libro_doppia_$id")
             remove("libro_appunti_aperto_$id"); remove("libro_appunti_larghezza_$id")
-            sp.all.keys.filter { it.startsWith("libro_vista_${id}_") }.forEach(::remove)
+            sp.all.keys.filter { it.startsWith("libro_vista_${id}_") }.forEach { chiave -> remove(chiave) }
         }
     }
     fun impostaGommaUnaVolta(v: Boolean) { gommaUnaVolta = v; sp.edit { putBoolean("gommaUnaVolta", v) } }
