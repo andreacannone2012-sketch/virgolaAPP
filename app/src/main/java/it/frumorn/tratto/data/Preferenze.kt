@@ -49,6 +49,15 @@ class Preferenze(context: Context) {
     }
     /** L'ultima pagina letta di un libro (da 0): riaprendolo si riparte da li'. */
     fun paginaLibro(id: String): Int = sp.getInt("libro_pagina_$id", 0)
+    /** null = automatico in base all'orientamento; true = doppia; false = singola. */
+    fun doppiaPaginaLibro(id: String): Boolean? {
+        val chiave = "libro_doppia_$id"
+        return if (sp.contains(chiave)) sp.getBoolean(chiave, false) else null
+    }
+    fun impostaDoppiaPaginaLibro(id: String, doppia: Boolean?) {
+        val chiave = "libro_doppia_$id"
+        sp.edit { if (doppia == null) remove(chiave) else putBoolean(chiave, doppia) }
+    }
     fun salvaPaginaLibro(id: String, p: Int) { sp.edit { putInt("libro_pagina_$id", p); putLong("libro_letto_$id", System.currentTimeMillis()) } }
     /** Quando si e' letto un libro l'ultima volta (ms, 0 = mai): la libreria mette in cima quelli in corso. */
     fun ultimaLetturaLibro(id: String): Long = sp.getLong("libro_letto_$id", 0L)
