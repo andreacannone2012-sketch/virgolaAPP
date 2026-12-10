@@ -772,7 +772,7 @@ private val cacheAnteprime = object : LruCache<String, ImageBitmap>(24 * 1024 * 
 private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
     // La versione e' per singola nota: una copertina appena scritta forza la rilettura di quella
     // scheda senza invalidare inutilmente tutte le altre immagini della libreria.
-    val chiave = "${n.id}/${n.modificata}/${stato.revisioneAnteprima(n.id)}"
+    val chiave = "${n.id}/${n.modificata}/${stato.versioneAnteprime}/${stato.revisioneAnteprima(n.id)}"
     val img by produceState(cacheAnteprime.get(chiave), chiave) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
