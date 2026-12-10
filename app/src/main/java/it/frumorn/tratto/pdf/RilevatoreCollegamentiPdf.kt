@@ -227,7 +227,7 @@ class RilevatoreCollegamentiPdf(
     }
 
     private fun normalizzaUrl(valore: String): Uri? {
-        val pulito = valore.trim().trimEnd(PUNTEGGIATURA_FINALE)
+        val pulito = valore.trim().trimEnd(*PUNTEGGIATURA_FINALE.toCharArray())
         if (pulito.isEmpty() || pulito.any(Char::isWhitespace)) return null
         val pronto = when {
             pulito.startsWith("https://", true) || pulito.startsWith("http://", true) -> pulito
