@@ -101,19 +101,39 @@ class LivelloPdfLibro(
             canvas.drawRect(rett, carta)
 
             if (pdf < 0) continue
-            // La risoluzione è basata sulla pagina adattata, non sullo zoom corrente.
-            // Così pinch e trascinamenti riusano la stessa bitmap senza rifare il PDF.
-            val larghezzaBase = FoglioView.LARGHEZZA * superficie.scalaMin()
-            val larghezza = larghezzaCache((larghezzaBase * FATTORE_OVERSAMPLING).roundToInt())
+            // La bitmap segue la dimensione effettiva sullo schermo: durante lo zoom si
+            // richiede una rasterizzazione più grande, invece di ingrandire all'infinito
+            // quella creata al fit iniziale.
+            val larghezza = larghezzaCache((rett.width() * FATTORE_OVERSAMPLING).roundToInt())
             val chiave = ChiaveBitmap(pdf, larghezza)
-            val bitmap = bitmaps[chiave]
+            val bitmapEsatta = bitmaps[chiave]?.takeUnless { it.isRecycled }
+            val bitmap = bitmapEsatta ?: bitmapDisponibile(pdf, larghezza)
             if (bitmap != null && !bitmap.isRecycled) {
                 canvas.drawBitmap(bitmap, null, rett, bitmapPaint)
             } else {
                 canvas.drawCircle(rett.centerX(), rett.centerY(), 12f * densita, caricamento)
-                richiedi(chiave)
             }
+            // Se c'è una bitmap di un'altra scala la mostriamo intanto, ma chiediamo comunque
+            // quella corretta. Le richieste sono quantizzate per non crearne una a ogni frame.
+            if (bitmapEsatta == null) richiedi(chiave)
         }
+    }
+
+    /**
+     * Riusa la bitmap più nitida già disponibile per la stessa pagina mentre prepara la
+     * risoluzione richiesta. Una bitmap più grande viene preferita perché può essere ridotta
+     * senza perdita visibile; se non esiste, si usa la più grande tra quelle inferiori.
+     */
+    private fun bitmapDisponibile(pagina: Int, larghezzaRichiesta: Int): Bitmap? {
+        val candidate = bitmaps.entries
+            .asSequence()
+            .filter { it.key.paginaPdf == pagina && !it.value.isRecycled }
+            .toList()
+        return candidate
+            .filter { it.key.larghezza >= larghezzaRichiesta }
+            .minByOrNull { it.key.larghezza }
+            ?.value
+            ?: candidate.maxByOrNull { it.key.larghezza }?.value
     }
 
     private fun richiedi(chiave: ChiaveBitmap) {
@@ -149,13 +169,20 @@ class LivelloPdfLibro(
     }
 
     private fun larghezzaCache(richiesta: Int): Int {
-        val sicura = richiesta.coerceIn(64, MAX_LARGHEZZA_RENDER)
-        return (((sicura + 63) / 64) * 64).coerceAtMost(4096)
+        // Gradini progressivi (x1,5): durante un pinch si evita di accodare decine di
+        // rendering quasi identici. La quantizzazione finale coincide con quella del motore.
+        var larghezza = 384
+        val obiettivo = richiesta.coerceIn(384, MAX_LARGHEZZA_RENDER)
+        while (larghezza < obiettivo && larghezza < MAX_LARGHEZZA_RENDER) {
+            larghezza = (larghezza * 1.5f).roundToInt().coerceAtMost(MAX_LARGHEZZA_RENDER)
+        }
+        return (((larghezza + 63) / 64) * 64).coerceAtMost(MAX_LARGHEZZA_RENDER)
     }
 
     companion object {
         private const val MAX_BITMAP_LOCALI = 6
         private const val FATTORE_OVERSAMPLING = 1.25f
-        private const val MAX_LARGHEZZA_RENDER = 2560
+        // MotorePdfLibro accetta larghezze fino a 4096 px.
+        private const val MAX_LARGHEZZA_RENDER = 4096
     }
 }
