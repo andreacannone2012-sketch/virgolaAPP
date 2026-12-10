@@ -1274,6 +1274,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         // La casella di testo aperta si salva con il resto.
         vista.chiudiTesto()
         chiusa = true
+        lettoreLibro.esci()
         salvaAppuntiOra()
         autoLavoro?.cancel()
         suggerimento.nascondi()
