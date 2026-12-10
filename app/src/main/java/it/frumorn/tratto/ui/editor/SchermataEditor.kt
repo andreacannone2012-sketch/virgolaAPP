@@ -148,7 +148,6 @@ fun SharedTransitionScope.SchermataEditor(
     // Parti dello schermo dove l'inchiostro non deve disegnare.
     val maschere = remember { mutableStateMapOf<String, RectF>() }
     LaunchedEffect(maschere.toMap(), sessione.libro) { sessione.impostaMascheraTutte(maschere.values.toList()) }
-    LaunchedEffect(sessione.selezione) { if (!sessione.selezione) coloriSelezione = false }
     fun Modifier.maschera(nome: String) = onGloballyPositioned { c ->
         val b = c.boundsInRoot()
         maschere[nome] = RectF(b.left, b.top, b.right, b.bottom)
@@ -159,6 +158,7 @@ fun SharedTransitionScope.SchermataEditor(
     var coloriSelezione by remember { mutableStateOf(false) }
     var ancoraColoriSelezione by remember { mutableStateOf<Rect?>(null) }
     var ancoraTrascrizione by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(sessione.selezione) { if (!sessione.selezione) coloriSelezione = false }
     val forma = MaterialTheme.shapes.extraLarge
     val scegliImmagine = rememberSceltaImmagine(sessione)
 
