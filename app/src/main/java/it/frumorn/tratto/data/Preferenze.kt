@@ -94,9 +94,9 @@ class Preferenze(context: Context) {
         sp.edit { putBoolean("libro_appunti_aperto_$id", aperto) }
     }
     fun larghezzaAppuntiLibro(id: String): Float =
-        sp.getFloat("libro_appunti_larghezza_$id", 440f).coerceIn(320f, 680f)
+        sp.getFloat("libro_appunti_larghezza_$id", 440f).coerceIn(220f, 680f)
     fun salvaLarghezzaAppuntiLibro(id: String, dp: Float) {
-        sp.edit { putFloat("libro_appunti_larghezza_$id", dp.coerceIn(320f, 680f)) }
+        sp.edit { putFloat("libro_appunti_larghezza_$id", dp.coerceIn(220f, 680f)) }
     }
     /** Segnalibri di un libro (indici di pagina da 0) e scarto tra numeri del PDF e numeri stampati sulle pagine. */
     fun segnalibri(id: String): Set<Int> = sp.getStringSet("libro_segnalibri_$id", emptySet())!!.mapNotNull { it.toIntOrNull() }.toSet()
