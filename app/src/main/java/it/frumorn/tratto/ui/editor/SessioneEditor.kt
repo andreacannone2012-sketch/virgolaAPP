@@ -43,35 +43,29 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     val vista = EditorView(context)
     var documento by mutableStateOf<Documento?>(null)
 
-    // Modalita' libro (vedi sotto): lo stato sta qui in alto perche' il blocco init, piu' sotto, chiama applicaColori()
-    // e le proprieta' delegate devono essere gia' inizializzate.
+    // Il lettore PDF possiede stato di navigazione, superfici e renderer; l'editor non ne gestisce più il ciclo di vita.
     var libro by mutableStateOf(false)
         private set
-    /** Controller isolato per pagina, segnalibri, numerazione e layout del lettore. */
-    private val statoLibro = StatoLettoreLibro(id, stato.preferenze)
-    var paginaLibro: Int
-        get() = statoLibro.pagina
-        private set(value) { statoLibro.impostaPagina(value, numeroPagine) }
-    val preferenzaDoppiaPagina: Boolean? get() = statoLibro.doppiaPagina
-    /** Layout effettivo della superficie, derivato dall'orientamento o dalla scelta salvata. */
-    private var layoutDoppioAttivo by mutableStateOf(false)
-    // Renderer e superfici secondarie appartengono al gestore del lettore.
-    private val superficiLibro = SuperficiLibro(
+    private val lettoreLibro = LettoreLibro(
         context = context,
         idLibro = id,
         archivio = stato.archivio,
-        principale = vista,
+        preferenze = stato.preferenze,
+        vistaPrincipale = vista,
         documento = { documento },
-        configura = { v, perAppunti -> configuraVista(v, perAppunti) },
+        configuraVista = { v, perAppunti -> configuraVista(v, perAppunti) },
         paginaPdfPronta = { versioneMiniature++ },
     )
-    val vistaLibro: EditorView? get() = superficiLibro.vistaDestra
+    val paginaLibro: Int get() = lettoreLibro.pagina
+    val preferenzaDoppiaPagina: Boolean? get() = lettoreLibro.doppiaPaginaPreferita
+    private val layoutDoppioAttivo: Boolean get() = lettoreLibro.doppiaPaginaAttiva
+    val vistaLibro: EditorView? get() = lettoreLibro.vistaDestra
     // Appunti del libro: la nota collegata e il documento che si sta modificando.
     var infoAppunti by mutableStateOf<NotaInfo?>(null)
         private set
     private var docAppunti: Documento? = null
-    val vistaAppuntiSx: EditorView? get() = superficiLibro.appuntiSinistra
-    val vistaAppuntiDx: EditorView? get() = superficiLibro.appuntiDestra
+    val vistaAppuntiSx: EditorView? get() = lettoreLibro.appuntiSinistra
+    val vistaAppuntiDx: EditorView? get() = lettoreLibro.appuntiDestra
     /** Il foglio di appunti sta sopra la pagina di sinistra / di destra e la copre. */
     var appuntiSx by mutableStateOf(false)
         private set
