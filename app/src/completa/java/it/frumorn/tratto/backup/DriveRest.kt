@@ -382,7 +382,7 @@ internal class DriveRest(private var token: String, private val rinnova: suspend
         val messaggio = when {
             motivo == "storageQuotaExceeded" -> "Lo spazio su Google Drive è esaurito."
             motivo == "accessNotConfigured" || "SERVICE_DISABLED" in corpo ->
-                "L'API di $servizio non è abilitata nel progetto Google Cloud di Tratto."
+                "L'API di $servizio non è abilitata nel progetto Google Cloud configurato per Virgola."
             codice == 401 -> "L'accesso a $servizio è scaduto."
             codice == 403 -> "$servizio ha rifiutato l'operazione" + (dettaglio?.let { ": $it" } ?: ".")
             codice == 404 -> if (docs) "Documento non trovato su Google Docs." else "File non trovato su Google Drive."
