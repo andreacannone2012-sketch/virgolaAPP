@@ -113,13 +113,9 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
     val libro = s.libro
     SchermoIntero(libro)
     BoxWithConstraints(modifier) {
-        // In assenza di una scelta esplicita, il layout segue l'orientamento come in precedenza.
-        // La scelta manuale viene ricordata per ogni libro.
-        val doppiaRichiesta = libro && (s.preferenzaDoppiaPagina ?: (maxWidth > maxHeight))
-        LaunchedEffect(libro, doppiaRichiesta) { if (libro) s.preparaLayoutLibro(doppiaRichiesta) }
-        // Se per un PDF non si riesce ad aprire il secondo renderer, resta leggibile a pagina singola:
-        // non si deve mostrare il lato sinistro vuoto della doppia pagina.
-        val doppia = doppiaRichiesta && s.vistaLibro != null
+        // Comportamento precedente: doppia pagina in orizzontale, singola in verticale.
+        val doppia = libro && maxWidth > maxHeight
+        LaunchedEffect(libro, doppia) { if (libro) s.preparaLayoutLibro(doppia) }
         val n = s.numeroPagine
         val p = s.paginaLibro.coerceIn(0, maxOf(0, n - 1))
         val sinistra = sinistraDi(p, doppia)
@@ -146,7 +142,7 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
             if (libro) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     BarraTornaDaSalto(s)
-                    BarraLibro(s, doppia, sinistra, n, Modifier) { s.impostaPreferenzaDoppiaPagina(it) }
+                    BarraLibro(s, doppia, sinistra, n, Modifier)
                 }
             }
         }
@@ -397,10 +393,7 @@ private fun Pannello(vista: EditorView, pagina: Int, n: Int, dorso: Int, modifie
 
 /** La barra per sfogliare: una pillola in basso al centro, sopra la barra di navigazione del telefono. */
 @Composable
-private fun BarraLibro(
-    s: SessioneEditor, doppia: Boolean, sinistra: Int, n: Int, modifier: Modifier,
-    onCambiaLayout: (Boolean) -> Unit,
-) {
+private fun BarraLibro(s: SessioneEditor, doppia: Boolean, sinistra: Int, n: Int, modifier: Modifier) {
     var sfoglia by remember { mutableStateOf(false) }
     var vai by remember { mutableStateOf(false) }
     val scarto = s.scartoNumeri
@@ -431,11 +424,6 @@ private fun BarraLibro(
             BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
                 s.alternaSegnalibro(visibili)
             }
-            BottoneIcona(
-                if (doppia) R.drawable.ic_view_agenda else R.drawable.ic_pages,
-                if (doppia) "Passa a pagina singola" else "Passa a doppia pagina",
-                selezionato = doppia,
-            ) { onCambiaLayout(!doppia) }
             BottoneIcona(R.drawable.ic_chevron_left, "Pagina precedente", attivo = sinistra > (if (doppia) -1 else 0)) {
                 s.vaiALibro(if (doppia) sinistra - passo else s.paginaLibro - 1)
             }
