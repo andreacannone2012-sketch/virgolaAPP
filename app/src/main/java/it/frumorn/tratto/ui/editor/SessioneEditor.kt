@@ -441,10 +441,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         layoutDoppioAttivo = false
         appuntiSx = false
         appuntiDx = false
-        vista.foglio.compagno = null
-        vistaLibro?.foglio?.compagno = null
-        vista.vistaCompagna = null
-        vistaLibro?.vistaCompagna = null
+        // Scollega anche le superfici degli appunti: non devono restare accoppiate
+        // quando si torna alla visualizzazione normale del PDF.
+        collegaVisteAttiveLibro()
         documento?.alCambio = { aggiornaStato() }
         vista.foglio.mostraTuttePagine()
         vista.foglio.vaiAPagina(paginaLibro)
