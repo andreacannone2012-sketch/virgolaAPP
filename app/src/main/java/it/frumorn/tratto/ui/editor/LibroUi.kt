@@ -15,6 +15,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import it.frumorn.tratto.pdf.RicercaTestoPdf
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -497,6 +505,7 @@ private fun BarraLibro(
 ) {
     var sfoglia by remember { mutableStateOf(false) }
     var vai by remember { mutableStateOf(false) }
+    var cerca by remember { mutableStateOf(false) }
     val scarto = s.scartoNumeri
     // Con i numeri stampati diversi da quelli del PDF si scrivono tutti e due: «Pag. 25-26 (PDF 26-27 di 323)».
     fun due(a: Int, b: Int) = if (b < 0) s.nomePagina(a) else "${s.nomePagina(a)}-${s.nomePagina(b)}"
@@ -522,6 +531,7 @@ private fun BarraLibro(
     ) {
         Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             BottoneIcona(IconaAzioneLibro.INDICE.risorsa, "Pagine, indice e segnalibri") { sfoglia = true }
+            BottoneIcona(IconaAzioneLibro.CERCA.risorsa, "Cerca nel PDF") { cerca = true }
             BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else IconaAzioneLibro.SEGNALIBRO.risorsa, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
                 s.alternaSegnalibro(visibili)
             }
@@ -555,6 +565,7 @@ private fun BarraLibro(
     }
     if (sfoglia) SfogliaLibro(s) { sfoglia = false }
     if (vai) DialogVai(s, if (doppia) maxOf(sinistra, 0) else s.paginaLibro) { vai = false }
+    if (cerca) DialogCercaLibro(s) { cerca = false }
 }
 
 /** «Vai a pagina»: il numero si intende quello stampato sulla carta; si puo' anche dire che numero ha la pagina che si sta guardando. */
@@ -594,5 +605,91 @@ private fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
             }) { Text("Vai") }
         },
         dismissButton = { TextButton(onChiudi) { Text("Annulla") } },
+    )
+}
+
+
+/** Ricerca nel testo incorporato del PDF. I risultati restano locali e portano direttamente alla pagina. */
+@Composable
+private fun DialogCercaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var risultati by remember { mutableStateOf<List<RicercaTestoPdf.Risultato>>(emptyList()) }
+    var messaggio by remember { mutableStateOf<String?>(null) }
+    var caricamento by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var lavoro by remember { mutableStateOf<Job?>(null) }
+
+    AlertDialog(
+        onDismissRequest = {
+            lavoro?.cancel()
+            onChiudi()
+        },
+        title = { Text("Cerca nel libro") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it; messaggio = null },
+                    singleLine = true,
+                    label = { Text("Parola o frase") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                messaggio?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                }
+                if (caricamento) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text("  Cerco nel documento…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else if (risultati.isNotEmpty()) {
+                    Text("${risultati.size} pagine trovate", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(risultati, key = { it.pagina }) { risultato ->
+                            Column(
+                                Modifier.fillMaxWidth().clickable {
+                                    s.vaiALibro(risultato.pagina)
+                                    onChiudi()
+                                }.padding(vertical = 9.dp),
+                            ) {
+                                Text(
+                                    "Pagina ${s.nomePagina(risultato.pagina)} · ${risultato.occorrenze} ${if (risultato.occorrenze == 1) "occorrenza" else "occorrenze"}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(risultato.estratto, style = MaterialTheme.typography.bodySmall, maxLines = 3)
+                            }
+                            androidx.compose.material3.HorizontalDivider()
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !caricamento && query.trim().length >= 2,
+                onClick = {
+                    lavoro?.cancel()
+                    caricamento = true
+                    risultati = emptyList()
+                    messaggio = null
+                    val richiesta = query.trim()
+                    lavoro = scope.launch {
+                        try {
+                            risultati = s.cercaNelLibro(richiesta)
+                            if (risultati.isEmpty()) messaggio = "Nessun risultato. Se il PDF è una scansione, il testo potrebbe non essere selezionabile."
+                        } catch (annullata: CancellationException) {
+                            throw annullata
+                        } catch (errore: Exception) {
+                            messaggio = errore.message ?: "Non riesco a leggere il testo di questo PDF."
+                        } finally {
+                            caricamento = false
+                        }
+                    }
+                },
+            ) { Text("Cerca") }
+        },
+        dismissButton = { TextButton(onChiudi) { Text("Chiudi") } },
     )
 }
