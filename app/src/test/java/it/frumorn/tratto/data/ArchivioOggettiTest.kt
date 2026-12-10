@@ -34,6 +34,25 @@ class ArchivioOggettiTest {
     }
 
     @Test
+    fun importarePdfCreaIlLibroEAppuntiSoloQuandoRichiesti() {
+        val libro = archivio.notaDaPdf(
+            "Libro di prova",
+            { it.writeBytes(byteArrayOf(1, 2, 3)) },
+            listOf(100f to 200f),
+        )
+
+        assertTrue(libro.conPdf)
+        assertTrue(libro.inLibri)
+        assertEquals(null, libro.appuntiId)
+        assertTrue(archivio.note.value.any { it.id == libro.id })
+        assertFalse(archivio.note.value.any { it.libroId == libro.id })
+
+        val appunti = archivio.appuntiDelLibro(libro.id)!!
+        assertEquals(libro.id, appunti.libroId)
+        assertEquals(appunti.id, archivio.note.value.first { it.id == libro.id }.appuntiId)
+    }
+
+    @Test
     fun fileRovinatoValeComeVuoto() {
         File(nota, "pagine/p1.oggetti.json").writeText("{rotto")
         assertTrue(archivio.oggetti("aaaa", "p1").isEmpty())
