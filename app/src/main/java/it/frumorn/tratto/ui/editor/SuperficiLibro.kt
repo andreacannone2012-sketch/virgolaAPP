@@ -24,7 +24,7 @@ internal class SuperficiLibro(
     private val configura: (EditorView, Boolean) -> Unit,
     private val paginaPdfPronta: () -> Unit,
 ) {
-    private val context = context.applicationContext
+    private val context = context
 
     var vistaDestra by mutableStateOf<EditorView?>(null)
         private set
