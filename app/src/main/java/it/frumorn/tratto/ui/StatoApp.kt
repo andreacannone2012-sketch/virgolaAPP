@@ -151,10 +151,13 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                 // Delay ridotto per una risposta più veloce, ma sufficiente per il primo fotogramma
                 delay(500)
                 
-                // Priorità: prima le note inLibri con CopertinaPdf, poi anteprime mancanti per data di modifica
-                
-                // Prima: anteprime delle prime pagine dei libri (massimo 5), con PDF e annotazioni.
-                for (n in archivio.note.value.filter { it.inLibri && !archivio.fileAnteprima(it.id).exists() }.take(5)) {
+                // Priorità 1: tutte le copertine dei PDF nei Libri. Non c'e' un limite a cinque:
+                // quelle oltre il limite restavano senza immagine fino a un'altra modifica della nota.
+                for (n in archivio.note.value.filter {
+                    it.inLibri &&
+                        (!archivio.fileAnteprima(it.id).let { f -> f.exists() && f.length() > 0L }) &&
+                        !CopertinaPdf.esiste(archivio, it.id)
+                }) {
                     val riuscita = runCatching {
                         val d = Documento(archivio, n).also { it.apri() }
                         val filePdf = archivio.filePdf(n.id)
@@ -164,10 +167,28 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                     }.getOrDefault(false)
                     if (riuscita || CopertinaPdf.crea(archivio, n.id)) fatte++
                 }
-                
-                // Poi: altre anteprime mancanti (massimo 10), ordinate per data di modifica più recente
+
+                // Priorità 2: le copertine disegnate dei notebook. Sono escluse dal normale limite
+                // delle anteprime recenti, altrimenti alcuni notebook restavano senza copertina.
+                for (n in archivio.note.value.filter {
+                    it.copertina && !it.inLibri &&
+                        !archivio.fileAnteprima(it.id).let { f -> f.exists() && f.length() > 0L }
+                }) {
+                    val riuscita = runCatching {
+                        val d = Documento(archivio, n).also { it.apri() }
+                        Anteprima.crea(archivio, d, null)
+                        archivio.fileAnteprima(n.id).let { it.exists() && it.length() > 0L }
+                    }.getOrDefault(false)
+                    if (riuscita) fatte++
+                }
+
+                // Poi: altre anteprime mancanti (massimo 10), ordinate per data di modifica più recente.
+                // Le copertine dei notebook sono già state gestite separatamente.
                 for (n in archivio.note.value
-                    .filter { !it.inLibri && !archivio.fileAnteprima(it.id).exists() }
+                    .filter {
+                        !it.inLibri && !it.copertina &&
+                            !archivio.fileAnteprima(it.id).let { f -> f.exists() && f.length() > 0L }
+                    }
                     .sortedByDescending { it.modificata }
                     .take(10)) {
                     // Con timeout per non bloccare troppo: 5 secondi massimo per nota.
