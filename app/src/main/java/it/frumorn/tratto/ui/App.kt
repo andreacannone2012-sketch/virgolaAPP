@@ -11,6 +11,17 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,7 +61,9 @@ fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
         ) { s ->
             when (s) {
                 // Libreria, Lezioni e Impostazioni sono sezioni della stessa schermata: cambiano sotto l'intestazione.
-                Schermata.Libreria, Schermata.Impostazioni, Schermata.Lezione -> Libreria(stato, this)
+                Schermata.Libreria, Schermata.Impostazioni, Schermata.Lezione -> {
+                    if (stato.indiceCaricato) Libreria(stato, this) else CaricamentoLibreria()
+                }
                 is Schermata.Editor -> {
                     val context = LocalContext.current
                     val sessione = remember(s.id) { SessioneEditor(stato, s.id, context).also { it.apri() } }
@@ -64,4 +77,20 @@ fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
         }
     }
     LaunchedEffect(Unit) { if (!stato.indiceCaricato) stato.caricaIndice() }
+}
+
+/** Evita il falso stato vuoto durante la prima lettura dell'archivio locale. */
+@Composable
+private fun CaricamentoLibreria() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Apro la libreria…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
