@@ -64,7 +64,7 @@ fun PannelloPagine(s: SessioneEditor, onChiudi: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items((0 until numero).toList(), key = { it }) { i ->
-                        val immagine by produceState<ImageBitmap?>(null, i, versione) {
+                        val immagine by produceState<ImageBitmap?>(null, s.id, i, versione) {
                             value = withContext(Dispatchers.Default) { s.miniatura(i, 240)?.asImageBitmap() }
                         }
                         val attiva = i == scelta

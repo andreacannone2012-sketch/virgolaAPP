@@ -267,6 +267,9 @@ class Archivio(
             if (f.name.endsWith(".tp") && f.nameWithoutExtension !in vive) f.delete()
             if (f.name.endsWith(OGGETTI) && f.name.removeSuffix(OGGETTI) !in vive) f.delete()
         }
+        val miniature = File(cartellaNota(notaId), "miniature")
+        miniature.listFiles()?.forEach { f -> if (f.name.substringBefore('@') !in vive) f.delete() }
+        if (miniature.listFiles()?.isEmpty() == true) miniature.delete()
     }
 
     /**

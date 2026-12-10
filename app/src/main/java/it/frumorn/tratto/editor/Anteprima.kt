@@ -18,7 +18,7 @@ object Anteprima {
 
     fun crea(archivio: Archivio, doc: Documento, pdf: PdfSfondo?) {
         val p = doc.pagine.firstOrNull() ?: return
-        if (p.pagina.pdfPagina >= 0 && pdf?.immagineAttesa(p.pagina.pdfPagina, LARGHEZZA_PX) == null) return
+        if (p.pagina.pdfPagina >= 0 && pdf?.immagineAttesa(p.pagina.pdfPagina, LARGHEZZA_PX, timeoutMs = 4000L) == null) return
         val bmp = disegna(doc, p, pdf, LARGHEZZA_PX)
         val file = archivio.fileAnteprima(doc.info.id)
         val tmp = File(file.parentFile, "anteprima.tmp")

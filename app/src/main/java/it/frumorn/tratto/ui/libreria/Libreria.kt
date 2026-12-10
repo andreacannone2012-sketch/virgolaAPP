@@ -753,7 +753,7 @@ private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
                 val anteprimaNota = stato.archivio.fileAnteprima(n.id)
-                val f: File = if (n.inLibri && !anteprimaNota.exists()) {
+                val f: File = if (n.inLibri && (!anteprimaNota.exists() || anteprimaNota.length() == 0L)) {
                     CopertinaPdf.crea(stato.archivio, n.id)
                     CopertinaPdf.file(stato.archivio, n.id)
                 } else anteprimaNota

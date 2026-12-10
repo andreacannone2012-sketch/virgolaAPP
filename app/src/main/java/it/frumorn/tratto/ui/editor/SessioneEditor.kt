@@ -741,7 +741,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 file.delete()
             }
             val sfondoPronto = p.pagina.pdfPagina < 0 ||
-                (pdf?.immagineAttesa(p.pagina.pdfPagina, larghezza) != null)
+                (pdf?.immagineAttesa(p.pagina.pdfPagina, larghezza, timeoutMs = 4000L) != null)
             if (p.pagina.pdfPagina >= 0 && !sfondoPronto) return null
             val bmp = runCatching { Anteprima.disegna(d, p, pdf, larghezza) }.getOrNull() ?: return null
             runCatching {
