@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.view.View
@@ -39,6 +40,19 @@ class FoglioView(context: Context) : View(context) {
     
     /** Flag per disattivare temporaneamente il rendering del PDF durante la scrittura. */
     var disegnaPdf = true
+
+    /**
+     * Modalità livello annotazioni: la vista resta responsabile di input, tratti e oggetti, ma non
+     * disegna scrivania, carta, righe o PDF. Il livello PDF sottostante usa la stessa trasformazione.
+     * È disattivata per tutti gli editor normali.
+     */
+    var soloAnnotazioni = false
+        set(valore) {
+            if (field == valore) return
+            field = valore
+            cache.clear()
+            invalidate()
+        }
 
     /** Riquadro evidenziato (indice della pagina, rettangolo in unita' di pagina): «Riascolta la lezione». */
     var evidenziato: Pair<Int, RectF>? = null
@@ -579,7 +593,8 @@ class FoglioView(context: Context) : View(context) {
     }
 
     private fun disegnaTutto(canvas: Canvas) {
-        canvas.drawColor(coloreScrivania)
+        if (soloAnnotazioni) canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        else canvas.drawColor(coloreScrivania)
         val d = documento ?: return
         val salvato = canvas.save()
         if (tirata > 0f) canvas.translate(0f, -tirata)
@@ -618,22 +633,26 @@ class FoglioView(context: Context) : View(context) {
             val colorCarta = if (p.pagina.colore != 0) p.pagina.colore else colorePagina
             pCarta.color = colorCarta
             pCartaPiatta.color = colorCarta
-            // L'ombra e' una sfocatura grande quanto la pagina, ridisegnata a ogni fotogramma: la si fa solo se un bordo si vede.
-            val margine = 16f * densita
-            val copre = rett.left < -margine && rett.top < -margine && rett.right > width + margine && rett.bottom > height + margine
-            canvas.drawRect(rett, if (copre) pCartaPiatta else pCarta)
+            if (!soloAnnotazioni) {
+                // L'ombra e' una sfocatura grande quanto la pagina, ridisegnata a ogni fotogramma: la si fa solo se un bordo si vede.
+                val margine = 16f * densita
+                val copre = rett.left < -margine && rett.top < -margine && rett.right > width + margine && rett.bottom > height + margine
+                canvas.drawRect(rett, if (copre) pCartaPiatta else pCarta)
+            }
 
             val s = canvas.save()
             canvas.clipRect(rett)
             val pdfPagina = p.pagina.pdfPagina
-            // Skip PDF rendering durante la scrittura per ridurre il lag
-            val bmp: Bitmap? = if (pdfPagina >= 0 && disegnaPdf) pdf?.immagine(pdfPagina, w.toInt()) else null
+            // Nel lettore nuovo il PDF è disegnato da un livello sottostante, non da questa vista.
+            val bmp: Bitmap? = if (!soloAnnotazioni && pdfPagina >= 0 && disegnaPdf) pdf?.immagine(pdfPagina, w.toInt()) else null
             // Righe e quadretti si registrano una volta sola nella cache della pagina (insieme ai tratti), invece di
             // ridisegnare centinaia di linee a ogni fotogramma di scorrimento e zoom.
-            val sfondoNellaCache = bmp == null && pdfPagina < 0 && p.caricata && canvas.isHardwareAccelerated
-            if (bmp != null) canvas.drawBitmap(bmp, null, rett, pBitmap)
-            else if (!sfondoNellaCache) disegnaSfondo(canvas, p.pagina.sfondo, sx, sy, p.pagina.altezza)
-            if (pdfPagina >= 0 && disegnaPdf && bmp == null) disegnaCaricamentoPdf(canvas, rett)
+            val sfondoNellaCache = !soloAnnotazioni && bmp == null && pdfPagina < 0 && p.caricata && canvas.isHardwareAccelerated
+            if (!soloAnnotazioni) {
+                if (bmp != null) canvas.drawBitmap(bmp, null, rett, pBitmap)
+                else if (!sfondoNellaCache) disegnaSfondo(canvas, p.pagina.sfondo, sx, sy, p.pagina.altezza)
+                if (pdfPagina >= 0 && disegnaPdf && bmp == null) disegnaCaricamentoPdf(canvas, rett)
+            }
 
             if (p.caricata) disegnaTratti(canvas, p, sx, sy, sfondoNellaCache)
             evidenziato?.let { (pi, r) ->
