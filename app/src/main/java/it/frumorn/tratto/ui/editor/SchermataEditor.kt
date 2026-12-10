@@ -541,7 +541,10 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                 VociGoogleDocs(docs) { menu = false }
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Elimina questa pagina") }, enabled = s.pagine > 1,
-                                    leadingIcon = { Icona(R.drawable.ic_delete, null) }, onClick = { s.eliminaPagina(); menu = false })
+                                    leadingIcon = { Icona(R.drawable.ic_delete, null) }, onClick = {
+                                        menu = false
+                                        if (s.paginaVuota()) s.eliminaPagina() else confermaEliminaPagina = true
+                                    })
                             }
                         }
                     }
