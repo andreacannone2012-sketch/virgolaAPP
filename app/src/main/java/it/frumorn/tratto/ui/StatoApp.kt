@@ -173,6 +173,7 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
      */
     fun richiediAnteprima(nota: NotaInfo) {
         if (!anteprimeInCorso.add(nota.id)) return
+        erroriAnteprima.remove(nota.id)
         scope.launch(Dispatchers.IO) {
             var pronta = false
             try {
