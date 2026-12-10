@@ -393,15 +393,6 @@ private fun Modifier.zoomUnicoDoppia(s: SessioneEditor, attivo: Boolean): Modifi
         }
     }
 
-/** Ombra delicata al centro tra le due pagine in modalità doppia pagina. */
-@Composable
-private fun OmbraDorso(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxHeight().width(18.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxHeight().width(18.dp).background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.08f), Color.Black.copy(alpha = 0.02f), Color.Transparent))))
-    }
-}
-
-/** Barra fluttuante per tornare alla pagina precedente dopo un salto tramite indice o vai a pagina. */
 @Composable
 private fun BarraTornaDaSalto(s: SessioneEditor) {
     val precedente = s.saltoPrecedenteLibro
@@ -466,39 +457,6 @@ private fun PannelloLibro(
 
 /** L'etichetta sul bordo della pagina: «Appunti p. N» sul libro (col pallino se ci sono appunti), «Libro p. N» sugli appunti. */
 @Composable
-private fun Linguetta(testo: String, pallino: Boolean, aperta: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val containerColor by animateColorAsState(
-        targetValue = if (aperta) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        animationSpec = tween(200),
-        label = "linguaColore"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (aperta) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        animationSpec = tween(200),
-        label = "linguaTesto"
-    )
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = containerColor,
-        contentColor = contentColor,
-        shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
-        modifier = modifier.padding(10.dp),
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icona(if (aperta) R.drawable.ic_arrow_back else R.drawable.ic_edit_note, null, dimensione = 18.dp)
-            Spacer(Modifier.width(6.dp))
-            Text(testo, style = MaterialTheme.typography.labelLarge)
-            if (pallino) {
-                Spacer(Modifier.width(6.dp))
-                Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
-            }
-        }
-    }
-}
-
-@Composable
 private fun Pannello(
     vista: EditorView,
     pagina: Int,
@@ -560,7 +518,7 @@ private fun BarraLibro(
                 s.alternaSegnalibro(visibili)
             }
             BottoneIcona(
-                IconaAzioneLibro.APPUNTI.risorsa,
+                if (s.pannelloAppuntiAperto) IconaAzioneLibro.CHIUDI_APPUNTI.risorsa else IconaAzioneLibro.APPUNTI.risorsa,
                 if (s.pannelloAppuntiAperto) "Chiudi Appunti" else "Apri Appunti",
                 selezionato = s.pannelloAppuntiAperto,
             ) { s.apriChiudiPannelloAppunti() }
