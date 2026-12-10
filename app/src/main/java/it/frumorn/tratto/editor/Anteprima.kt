@@ -75,7 +75,7 @@ object Anteprima {
     }
 
     /** Rasterizza una pagina PDF direttamente, senza passare dalla coda asincrona del lettore. */
-    private fun renderPdfDiretto(file: File, numeroPagina: Int, larghezza: Int): Bitmap? {
+    internal fun renderPdfDiretto(file: File, numeroPagina: Int, larghezza: Int): Bitmap? {
         return runCatching {
             if (!file.isFile || !file.canRead()) {
                 null
