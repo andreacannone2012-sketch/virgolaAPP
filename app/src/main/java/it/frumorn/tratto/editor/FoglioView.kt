@@ -129,6 +129,16 @@ class FoglioView(context: Context) : View(context) {
     private val pRighe = Paint().apply { strokeWidth = 0f }
     private val pPunti = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val pBitmap = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val pCaricamentoPdf = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3f * densita
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val pTestoCaricamentoPdf = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = 12f * densita
+        typeface = runCatching { ResourcesCompat.getFont(context, R.font.manrope_medium) }.getOrNull()
+    }
     private val rett = RectF()
     private val m = Matrix()
     private val pFantasma = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -623,6 +633,7 @@ class FoglioView(context: Context) : View(context) {
             val sfondoNellaCache = bmp == null && pdfPagina < 0 && p.caricata && canvas.isHardwareAccelerated
             if (bmp != null) canvas.drawBitmap(bmp, null, rett, pBitmap)
             else if (!sfondoNellaCache) disegnaSfondo(canvas, p.pagina.sfondo, sx, sy, p.pagina.altezza)
+            if (pdfPagina >= 0 && disegnaPdf && bmp == null) disegnaCaricamentoPdf(canvas, rett)
 
             if (p.caricata) disegnaTratti(canvas, p, sx, sy, sfondoNellaCache)
             evidenziato?.let { (pi, r) ->
@@ -637,6 +648,24 @@ class FoglioView(context: Context) : View(context) {
             }
             canvas.restoreToCount(s)
         }
+    }
+
+    /** Indicatore temporaneo sul PDF finche' PdfRenderer non consegna la prima bitmap. */
+    private fun disegnaCaricamentoPdf(canvas: Canvas, pagina: RectF) {
+        val area = RectF(
+            max(pagina.left, 0f),
+            max(pagina.top, spazioSopra),
+            min(pagina.right, width.toFloat()),
+            min(pagina.bottom, (height - spazioSotto).toFloat()),
+        )
+        if (area.width() < 48f * densita || area.height() < 48f * densita) return
+        val cx = area.centerX()
+        val cy = area.centerY() - 8f * densita
+        val r = 14f * densita
+        pCaricamentoPdf.color = coloreAccento
+        pTestoCaricamentoPdf.color = Color.DKGRAY
+        canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -90f, 275f, false, pCaricamentoPdf)
+        canvas.drawText("Caricamento PDF…", cx, cy + r + 26f * densita, pTestoCaricamentoPdf)
     }
 
     /** La pagina tratteggiata che compare tirando oltre la fine della nota. */
