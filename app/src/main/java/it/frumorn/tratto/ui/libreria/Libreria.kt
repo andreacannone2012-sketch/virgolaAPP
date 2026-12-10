@@ -86,6 +86,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -728,6 +729,14 @@ private fun SharedTransitionScope.SchedaNota(
                     .background(MaterialTheme.colorScheme.primary)
                     .padding(horizontal = 10.dp, vertical = 3.dp),
             )
+            if (n.inLibri && n.pagine > 1) {
+                LinearProgressIndicator(
+                    progress = { ((letta + 1f) / n.pagine).coerceIn(0f, 1f) },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Color.White.copy(alpha = 0.55f),
+                )
+            }
             if (n.preferita) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)), contentAlignment = Alignment.Center) {
                 Icona(R.drawable.ic_star_filled, "Preferita", tinta = VirgolaGiallo, dimensione = 18.dp)
             }
