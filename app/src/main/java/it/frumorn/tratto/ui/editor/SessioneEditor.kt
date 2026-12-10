@@ -49,6 +49,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** La pagina PDF attualmente mostrata in modalita' libro (indice da 0). */
     var paginaLibro by mutableIntStateOf(0)
         private set
+    /** null = scelta automatica in base all'orientamento; true/false = scelta salvata dall'utente. */
+    var preferenzaDoppiaPagina by mutableStateOf(stato.preferenze.doppiaPaginaLibro(id))
+        private set
+    private var layoutDoppioAttivo by mutableStateOf(false)
     var vistaLibro by mutableStateOf<EditorView?>(null)
         private set
     private var pdfLibro: PdfSfondo? = null
@@ -346,6 +350,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         // Senza questo, quello che si scrive in questa vista non verrebbe salvato fino alla chiusura.
         v.alTratto = if (perAppunti) ({ alCambioAppunti() }) else ({ aggiornaStato(); programmaSalvataggio() })
         if (Trascrittore.DISPONIBILE) v.alDoppioTocco = { p, tratti, ids, box -> convertiInTesto(v, p, tratti, ids, box) }
+        if (!perAppunti) v.alToccaLink = { paginaPdf, x, y -> toccaCollegamentoPdf(paginaPdf, x, y) }
         v.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(v, p, nuovi) else calcola(v, p, nuovi) }
         v.alPennaGiu = { suggerimento.nascondi(); autoLavoro?.cancel() }
         v.foglio.spazioSopra = vista.foglio.spazioSopra
@@ -371,19 +376,69 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     private fun entraInLibro() {
         val d = documento ?: return
         if (pdf == null) return
-        // Un libro occupa sempre l'intera area disponibile con una sola pagina alla volta.
-        // La seconda superficie non serve: evita renderer PDF duplicati e stati di zoom concorrenti.
-        collega(vista, null)
-        d.alCambio = { ultimoSuAppunti = false; aggiornaStato(); vista.foglio.postInvalidate() }
         paginaLibro = if (vista.foglio.soloPagina < 0 && vista.foglio.paginaCorrente() == 0) stato.preferenze.paginaLibro(id).coerceIn(0, maxOf(0, numeroPagine - 1)) else vista.foglio.paginaCorrente()
         libro = true
+        if (preferenzaDoppiaPagina == true) preparaLayoutLibro(true) else collegaVisteAttiveLibro()
+        d.alCambio = {
+            ultimoSuAppunti = false
+            aggiornaStato()
+            vista.foglio.postInvalidate()
+            vistaLibro?.foglio?.postInvalidate()
+        }
         preparaAppunti()
+    }
+
+    /** Crea la seconda superficie solo quando serve la doppia pagina. */
+    private fun preparaVistaLibro() {
+        val d = documento ?: return
+        if (vistaLibro != null || pdf == null) return
+        val v = EditorView(context)
+        val secondoPdf = runCatching {
+            PdfSfondo(stato.archivio.filePdf(id)) {
+                v.post { versioneMiniature++; v.foglio.postInvalidate() }
+            }
+        }.getOrNull() ?: return
+        pdfLibro = secondoPdf
+        v.foglio.pdf = secondoPdf
+        configuraVista(v, perAppunti = false)
+        v.documento = d
+        vistaLibro = v
+    }
+
+    /** La seconda superficie degli appunti e' distinta per mantenere separati zoom e pagina visibile. */
+    private fun preparaVistaAppuntiDestra() {
+        val d = docAppunti ?: return
+        if (vistaAppuntiDx != null) return
+        vistaAppuntiDx = EditorView(context).also {
+            configuraVista(it, perAppunti = true)
+            it.documento = d
+        }
+    }
+
+    /** Imposta il layout effettivo (automatico o scelto) e prepara le superfici necessarie. */
+    fun preparaLayoutLibro(doppia: Boolean) {
+        if (!libro) return
+        layoutDoppioAttivo = doppia
+        if (doppia) {
+            preparaVistaLibro()
+            preparaVistaAppuntiDestra()
+            copiaColoriLibro()
+        }
+        collegaVisteAttiveLibro()
+    }
+
+    /** La scelta esplicita viene ricordata per questo PDF anche dopo aver chiuso Virgola. */
+    fun impostaPreferenzaDoppiaPagina(doppia: Boolean) {
+        preferenzaDoppiaPagina = doppia
+        stato.preferenze.impostaDoppiaPaginaLibro(id, doppia)
+        preparaLayoutLibro(doppia)
     }
 
     private fun esciDaLibro() {
         // Si salva subito la pagina letta: il salvataggio ritardato di LibroUi puo' non arrivare fare in tempo.
         ricordaPaginaOra()
         libro = false
+        layoutDoppioAttivo = false
         appuntiSx = false
         appuntiDx = false
         vista.foglio.compagno = null
@@ -413,7 +468,11 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     /** La coppia attiva cambia quando si apre o si chiude il foglio degli appunti su un lato. */
     private fun collegaVisteAttiveLibro() {
-        listOf(vista, vistaLibro, vistaAppuntiSx, vistaAppuntiDx).forEach { it?.foglio?.compagno = null; it?.vistaCompagna = null }
+        listOf(vista, vistaLibro, vistaAppuntiSx, vistaAppuntiDx).forEach {
+            it?.foglio?.compagno = null
+            it?.vistaCompagna = null
+        }
+        if (!layoutDoppioAttivo) return
         val (sx, dx) = visteAttiveLibro()
         collega(sx, dx)
     }
@@ -486,6 +545,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             d.alCambio = { alCambioAppunti() }
             vistaAppuntiSx = EditorView(context).also { configuraVista(it, perAppunti = true); it.documento = d }
             infoAppunti = info
+            if (layoutDoppioAttivo) preparaVistaAppuntiDestra()
             collegaVisteAttiveLibro()
         }
     }
