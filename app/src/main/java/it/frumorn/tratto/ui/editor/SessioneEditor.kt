@@ -67,6 +67,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Cresce a ogni modifica degli appunti: i pallini «ha appunti» si aggiornano. */
     var versioneAppunti by mutableIntStateOf(0)
         private set
+    /** Aggiorna i pannelli miniatura quando il renderer PDF completa una pagina richiesta. */
+    var versioneMiniature by mutableIntStateOf(0)
+        private set
     private var salvataggioAppunti: Job? = null
     /** Vero se l'ultima modifica e' negli appunti: e' il documento a cui si riferiscono annulla e ripeti. */
     private var ultimoSuAppunti = false
@@ -589,7 +592,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 Documento(stato.archivio, info).also { d ->
                     d.apri()
                     val f = stato.archivio.filePdf(id)
-                    if (f.exists()) pdf = runCatching { PdfSfondo(f) { vista.foglio.postInvalidate() } }.getOrNull()
+                    if (f.exists()) pdf = runCatching {
+                        PdfSfondo(f) { vista.post { versioneMiniature++; vista.foglio.postInvalidate() } }
+                    }.getOrNull()
                     // La prima pagina subito, cosi' il primo fotogramma e' gia' completo.
                     d.pagine.firstOrNull()?.let { d.caricaTratti(it) }
                 }
@@ -736,15 +741,16 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         val archivio = stato.archivio
         val file = runCatching { archivio.fileMiniaturaPagina(id, p.pagina.id, larghezza) }.getOrNull() ?: return null
         synchronized(p) {
-            if (file.exists() && file.length() > 0) {
+            val contenutoPulito = !p.sporca && !p.oggettiSporchi
+            if (contenutoPulito && file.exists() && file.length() > 0) {
                 BitmapFactory.decodeFile(file.path)?.let { return it }
                 file.delete()
             }
-            val sfondoPronto = p.pagina.pdfPagina < 0 ||
-                (pdf?.immagineAttesa(p.pagina.pdfPagina, larghezza, timeoutMs = 4000L) != null)
-            if (p.pagina.pdfPagina >= 0 && !sfondoPronto) return null
+            // La miniatura chiede il rendering PDF in modo asincrono: il completamento incrementa
+            // versioneMiniature e fa riprovare i pannelli senza bloccare un thread per secondi.
+            if (p.pagina.pdfPagina >= 0 && pdf?.immagine(p.pagina.pdfPagina, larghezza) == null) return null
             val bmp = runCatching { Anteprima.disegna(d, p, pdf, larghezza) }.getOrNull() ?: return null
-            runCatching {
+            if (contenutoPulito) runCatching {
                 file.parentFile?.mkdirs()
                 val tmp = File(file.parentFile, file.name + ".tmp")
                 tmp.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 78, out); out.flush() }

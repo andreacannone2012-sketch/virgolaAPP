@@ -85,7 +85,7 @@ fun SfogliaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
 
 @Composable
 private fun miniatura(s: SessioneEditor, i: Int, larghezza: Int): ImageBitmap? {
-    val immagine by produceState<ImageBitmap?>(null, s.id, i, larghezza) {
+    val immagine by produceState<ImageBitmap?>(null, s.id, i, larghezza, s.versioneMiniature) {
         value = withContext(Dispatchers.Default) { s.miniatura(i, larghezza)?.asImageBitmap() }
     }
     return immagine
