@@ -27,7 +27,7 @@
 
 <p><b>Due varianti</b></p>
 <ul>
-<li><b>Completa:</b> include ML Kit Digital Ink, backup Google Drive e integrazione con il server Lezioni.</li>
+<li><b>Completa:</b> include ML Kit Digital Ink, backup Google Drive, collegamento a Google Docs e integrazione con il server Lezioni.</li>
 <li><b>Libera:</b> esclude le librerie Google proprietarie e offre il backup automatico in una cartella scelta dall'utente.</li>
 </ul>
 
