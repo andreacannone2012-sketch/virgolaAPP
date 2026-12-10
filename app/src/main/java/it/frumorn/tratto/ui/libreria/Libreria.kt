@@ -699,12 +699,20 @@ private fun SharedTransitionScope.SchedaNota(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            TextButton(
-                                onClick = { stato.riprovaAnteprima(n) },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            ) { Text("Riprova") }
                         }
                     }
+                }
+            }
+            if (erroreAnteprima != null) {
+                Surface(
+                    onClick = { stato.riprovaAnteprima(n) },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                    shadowElevation = 2.dp,
+                ) {
+                    Text("Riprova", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                 }
             }
             val letta = if (n.inLibri && n.pagine > 1) stato.preferenze.paginaLibro(n.id).coerceIn(0, n.pagine - 1) else 0
