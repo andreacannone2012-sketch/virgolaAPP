@@ -1,6 +1,8 @@
-# Tratto — ricerca tecnica
+# Virgola — ricerca tecnica (base derivata da Tratto)
 
-Data: 27/09/2026. Dispositivo di riferimento: Galaxy Tab S6 Lite 2020 (SM-P610, Exynos 9611, 4 GB, 1200×2000 a 240 dpi, 60 Hz) con LineageOS 23.2, cioè Android 16 QPR2: API 36.1, `SDK_INT_FULL` = 3600001. Ci sono MindTheGapps, mentre il software Samsung è assente.
+Nota di provenienza: documento tecnico nato durante lo sviluppo di Tratto e conservato come riferimento storico per Virgola. Le scelte riportate descrivono la ricerca svolta il 27/09/2026 e vanno ricontrollate prima di essere usate per nuove decisioni.
+
+Data della ricerca: 27/09/2026. Dispositivo di riferimento: Galaxy Tab S6 Lite 2020 (SM-P610, Exynos 9611, 4 GB, 1200×2000 a 240 dpi, 60 Hz) con LineageOS 23.2, cioè Android 16 QPR2: API 36.1, `SDK_INT_FULL` = 3600001. Ci sono MindTheGapps, mentre il software Samsung è assente.
 
 Le versioni sono state lette il 27/09/2026 dagli indici Maven (`dl.google.com/android/maven2/.../group-index.xml`, `repo1.maven.org`) e dalle release notes ufficiali. Il comportamento di sistema citato è stato controllato sui sorgenti AOSP del tag `android-16.0.0_r4` e sui device tree LineageOS del ramo `lineage-23.2`. Quando un'informazione non è verificata lo dico esplicitamente, e i dubbi da risolvere sul device sono raccolti nel §9.
 
