@@ -1363,6 +1363,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         salvataggio?.cancel()
         val d = documento
         val p = pdf
+        // Il rilascio delle View Android deve avvenire sul thread UI e solo quando la sessione
+        // termina davvero, non durante un detach temporaneo dei pannelli Compose.
+        vista.release()
+        lettoreLibro.chiudi()
         stato.scope.launch {
             withContext(Dispatchers.IO) {
                 if (d != null) {
@@ -1380,7 +1384,6 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                     }
                 }
                 p?.close()
-                lettoreLibro.chiudi()
             }
             val fileAnteprima = stato.archivio.fileAnteprima(id)
             val pronta = Anteprima.valida(fileAnteprima) ||
