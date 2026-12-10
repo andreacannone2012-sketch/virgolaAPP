@@ -78,6 +78,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -105,6 +106,7 @@ import it.frumorn.tratto.ink.Pennelli
 import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
+import it.frumorn.tratto.ui.PannelloAncorato
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
 import it.frumorn.tratto.ui.premibile
@@ -150,12 +152,17 @@ fun SharedTransitionScope.SchermataEditor(
     }
 
     var pannello by remember { mutableStateOf(false) }
+    var ancoraPannello by remember { mutableStateOf<Rect?>(null) }
+    var coloriSelezione by remember { mutableStateOf(false) }
+    var ancoraColoriSelezione by remember { mutableStateOf<Rect?>(null) }
     val forma = MaterialTheme.shapes.extraLarge
     val scegliImmagine = rememberSceltaImmagine(sessione)
 
     // Indietro chiude prima la casella di testo in modifica, poi la selezione dell'oggetto, e solo dopo la nota.
     androidx.activity.compose.BackHandler(enabled = sessione.oggetto != null && sessione.campoTesto == null) { sessione.oggetti.chiudi() }
     androidx.activity.compose.BackHandler(enabled = sessione.campoTesto != null) { sessione.vista.chiudiTesto() }
+    androidx.activity.compose.BackHandler(enabled = pannello) { pannello = false }
+    androidx.activity.compose.BackHandler(enabled = coloriSelezione) { coloriSelezione = false }
 
     Box(
         Modifier
@@ -181,18 +188,34 @@ fun SharedTransitionScope.SchermataEditor(
             Column(Modifier.onGloballyPositioned { sessione.impostaSpazioSopra(it.size.height.toFloat()) }) {
                 BarraSuperiore(stato, sessione, Modifier.maschera("barra"))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    Tavolozza(sessione, pannello, onPannello = { pannello = it }, scegliImmagine, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp).maschera("tavolozza"))
+                    Tavolozza(
+                        sessione,
+                        pannello,
+                        onPannello = { aperto, ancora ->
+                            pannello = aperto
+                            if (ancora != null) ancoraPannello = ancora
+                        },
+                        scegliImmagine,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 12.dp).maschera("tavolozza"),
+                    )
                 }
             }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = pannello,
-                    enter = scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeIn(tween(160)),
-                    exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
-                ) {
-                    DisposableEffect(Unit) { onDispose { maschere.remove("pannello") } }
-                    PannelloStrumento(sessione, onChiudi = { pannello = false }, modifier = Modifier.padding(top = 10.dp).maschera("pannello"))
-                }
+        }
+
+        // Il pannello segue lo strumento che lo ha aperto, anche se la barra si sposta o cambia larghezza.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = pannello && ancoraPannello != null,
+            modifier = Modifier.fillMaxSize(),
+            enter = scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeIn(tween(160)),
+            exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
+        ) {
+            DisposableEffect(Unit) { onDispose { maschere.remove("pannello") } }
+            PannelloAncorato(ancoraPannello ?: Rect.Zero, larghezzaMassima = 420.dp) { pannelloModifier ->
+                PannelloStrumento(
+                    sessione,
+                    onChiudi = { pannello = false },
+                    modifier = pannelloModifier.maschera("pannello"),
+                )
             }
         }
 
@@ -204,7 +227,45 @@ fun SharedTransitionScope.SchermataEditor(
             exit = slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it } + fadeOut(),
         ) {
             DisposableEffect(Unit) { onDispose { maschere.remove("selezione") } }
-            BarraSelezione(sessione, Modifier.maschera("selezione"))
+            BarraSelezione(
+                sessione,
+                Modifier.maschera("selezione"),
+                coloriAperti = coloriSelezione,
+                onColori = { aperto, ancora ->
+                    coloriSelezione = aperto
+                    if (ancora != null) ancoraColoriSelezione = ancora
+                },
+            )
+        }
+
+        // La tavolozza del lazo si apre vicino al comando Colore, non al centro della barra.
+        if (coloriSelezione && sessione.selezione) {
+            ancoraColoriSelezione?.let { ancora ->
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = true,
+                    modifier = Modifier.fillMaxSize(),
+                    enter = scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeIn(tween(140)),
+                    exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
+                ) {
+                    DisposableEffect(Unit) { onDispose { maschere.remove("coloriSelezione") } }
+                    PannelloAncorato(ancora, larghezzaMassima = 290.dp, margine = 10.dp) { pannelloModifier ->
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.inverseSurface,
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            shadowElevation = 8.dp,
+                            modifier = pannelloModifier.maschera("coloriSelezione"),
+                        ) {
+                            Box(Modifier.padding(10.dp)) {
+                                GrigliaColori(StatoStrumenti.TAVOLOZZA, 0) {
+                                    sessione.vista.coloraSelezione(it)
+                                    coloriSelezione = false
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Pannello della trascrizione, sopra la barra della selezione.
@@ -514,8 +575,16 @@ private fun nomePenna(p: Penna) = when (p) {
 
 /** La barra degli strumenti: penne, gomma, lazo, testo, immagini, dito e il colore corrente. */
 @Composable
-private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (Boolean) -> Unit, scegliImmagine: (Offset?) -> Unit, modifier: Modifier) {
+private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (Boolean, Rect?) -> Unit, scegliImmagine: (Offset?) -> Unit, modifier: Modifier) {
     val st = s.strumenti
+    val ancore = remember { mutableStateMapOf<String, Rect>() }
+    fun Modifier.ancora(id: String) = onGloballyPositioned { coordinate ->
+        val rettangolo = coordinate.boundsInRoot()
+        if (ancore[id] != rettangolo) ancore[id] = rettangolo
+    }
+    fun mostraPannello(id: String, aperto: Boolean) {
+        onPannello(aperto, if (aperto) ancore[id] else null)
+    }
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -525,23 +594,43 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
         Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GruppoStrumenti { Penna.entries.forEach { p ->
                 val sel = st.strumento == Strumento.PENNA && st.penna == p
-                StrumentoPenna(p, sel, st.penne.getValue(p).colore) {
-                    if (sel) onPannello(!pannelloAperto)
-                    else { s.cambiaStrumenti(st.copy(strumento = Strumento.PENNA, penna = p)); if (pannelloAperto) onPannello(true) }
+                val idAncora = "penna-${p.name}"
+                StrumentoPenna(p, sel, st.penne.getValue(p).colore, modifier = Modifier.ancora(idAncora)) {
+                    if (sel) mostraPannello(idAncora, !pannelloAperto)
+                    else {
+                        s.cambiaStrumenti(st.copy(strumento = Strumento.PENNA, penna = p))
+                        if (pannelloAperto) mostraPannello(idAncora, true)
+                    }
                 }
             } }
             GruppoStrumenti {
-            BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", selezionato = st.strumento == Strumento.GOMMA, intenso = true) {
-                if (st.strumento == Strumento.GOMMA) onPannello(!pannelloAperto) else s.cambiaStrumenti(st.copy(strumento = Strumento.GOMMA))
+            BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", modifier = Modifier.ancora("gomma"), selezionato = st.strumento == Strumento.GOMMA, intenso = true) {
+                if (st.strumento == Strumento.GOMMA) mostraPannello("gomma", !pannelloAperto)
+                else {
+                    s.cambiaStrumenti(st.copy(strumento = Strumento.GOMMA))
+                    if (pannelloAperto) mostraPannello("gomma", true)
+                }
             }
-            BottoneIcona(R.drawable.ic_lasso_select, "Lazo", selezionato = st.strumento == Strumento.LAZO, intenso = true) {
-                if (st.strumento == Strumento.LAZO) onPannello(!pannelloAperto) else s.cambiaStrumenti(st.copy(strumento = Strumento.LAZO))
+            BottoneIcona(R.drawable.ic_lasso_select, "Lazo", modifier = Modifier.ancora("lazo"), selezionato = st.strumento == Strumento.LAZO, intenso = true) {
+                if (st.strumento == Strumento.LAZO) mostraPannello("lazo", !pannelloAperto)
+                else {
+                    s.cambiaStrumenti(st.copy(strumento = Strumento.LAZO))
+                    if (pannelloAperto) mostraPannello("lazo", true)
+                }
             }
-            BottoneIcona(R.drawable.ic_title, "Testo", selezionato = st.strumento == Strumento.TESTO, intenso = true) {
-                if (st.strumento == Strumento.TESTO) onPannello(!pannelloAperto) else s.cambiaStrumenti(st.copy(strumento = Strumento.TESTO))
+            BottoneIcona(R.drawable.ic_title, "Testo", modifier = Modifier.ancora("testo"), selezionato = st.strumento == Strumento.TESTO, intenso = true) {
+                if (st.strumento == Strumento.TESTO) mostraPannello("testo", !pannelloAperto)
+                else {
+                    s.cambiaStrumenti(st.copy(strumento = Strumento.TESTO))
+                    if (pannelloAperto) mostraPannello("testo", true)
+                }
             }
-            if (s.haPdf) BottoneIcona(R.drawable.ic_pan_tool, "Mano / Link", selezionato = st.strumento == Strumento.MANO, intenso = true) {
-                if (st.strumento == Strumento.MANO) onPannello(!pannelloAperto) else s.cambiaStrumenti(st.copy(strumento = Strumento.MANO))
+            if (s.haPdf) BottoneIcona(R.drawable.ic_pan_tool, "Mano / Link", modifier = Modifier.ancora("mano"), selezionato = st.strumento == Strumento.MANO, intenso = true) {
+                if (st.strumento == Strumento.MANO) mostraPannello("mano", !pannelloAperto)
+                else {
+                    s.cambiaStrumenti(st.copy(strumento = Strumento.MANO))
+                    if (pannelloAperto) mostraPannello("mano", true)
+                }
             }
             // Si accende e si spegne come uno strumento; serve il riconoscimento della scrittura (non c'e' nella versione libera).
             if (it.frumorn.tratto.scrittura.Trascrittore.DISPONIBILE) {
@@ -564,7 +653,8 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
             val interazione = remember { MutableInteractionSource() }
             Box(
                 Modifier.size(52.dp).premibile(interazione).clip(CircleShape).background(MaterialTheme.colorScheme.surface)
-                    .clickable(interazione, null) { onPannello(!pannelloAperto) },
+                    .clickable(interazione, null) { mostraPannello("colore", !pannelloAperto) }
+                    .ancora("colore"),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(34.dp).clip(CircleShape).background(coloreAnim).border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (pannelloAperto) 1f else 0.25f), CircleShape))
@@ -574,10 +664,10 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
 }
 
 @Composable
-private fun StrumentoPenna(p: Penna, selezionato: Boolean, colore: Int, onClick: () -> Unit) {
+private fun StrumentoPenna(p: Penna, selezionato: Boolean, colore: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     // La penna scelta "si alza" come se la si prendesse dall'astuccio.
     val alzata by animateDpAsState(if (selezionato) (-3).dp else 0.dp, spring(dampingRatio = 0.55f, stiffness = 500f), label = "alzata")
-    Box(contentAlignment = Alignment.BottomCenter) {
+    Box(modifier = modifier, contentAlignment = Alignment.BottomCenter) {
         BottoneIcona(iconaPenna(p), nomePenna(p), Modifier.offset(y = alzata), selezionato = selezionato, onClick = onClick)
         val larghezza by animateDpAsState(if (selezionato) 16.dp else 0.dp, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "tacca")
         Box(Modifier.padding(bottom = 3.dp).width(larghezza).height(3.dp).clip(CircleShape).background(Color(Pennelli.coloreEffettivo(p, colore) or (0xFF shl 24))))
@@ -594,7 +684,7 @@ private fun PannelloStrumento(s: SessioneEditor, onChiudi: () -> Unit, modifier:
         shadowElevation = 16.dp,
         modifier = modifier.width(420.dp),
     ) {
-        Column(Modifier.padding(20.dp)) {
+        Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
             when (st.strumento) {
                 Strumento.PENNA -> OpzioniPenna(s, st)
                 Strumento.GOMMA -> OpzioniGomma(s, st)
@@ -725,18 +815,26 @@ private fun OpzioniGomma(s: SessioneEditor, st: StatoStrumenti) {
 }
 
 @Composable
-private fun BarraSelezione(s: SessioneEditor, modifier: Modifier) {
-    var colori by remember { mutableStateOf(false) }
+private fun BarraSelezione(
+    s: SessioneEditor,
+    modifier: Modifier,
+    coloriAperti: Boolean,
+    onColori: (Boolean, Rect?) -> Unit,
+) {
+    var ancoraColore by remember { mutableStateOf<Rect?>(null) }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp, modifier = modifier) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            androidx.compose.animation.AnimatedVisibility(colori) {
-                Box(Modifier.padding(8.dp)) { GrigliaColori(StatoStrumenti.TAVOLOZZA, 0) { s.vista.coloraSelezione(it); colori = false } }
-            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Nella versione libera non c'e' il riconoscimento della scrittura.
                 if (Trascrittore.DISPONIBILE) AzioneSelezione(R.drawable.ic_text_fields, "Trascrivi") { s.trascrivi() }
                 if (Lezioni.DISPONIBILE) AzioneSelezione(R.drawable.ic_auto_stories, "Spiega") { s.spiegaSelezione() }
-                AzioneSelezione(R.drawable.ic_palette, "Colore") { colori = !colori }
+                AzioneSelezione(
+                    R.drawable.ic_palette,
+                    "Colore",
+                    modifier = Modifier.onGloballyPositioned { ancoraColore = it.boundsInRoot() },
+                ) {
+                    onColori(!coloriAperti, if (!coloriAperti) ancoraColore else null)
+                }
                 AzioneSelezione(R.drawable.ic_content_copy, "Copia") { s.copia() }
                 AzioneSelezione(R.drawable.ic_content_cut, "Taglia") { s.taglia() }
                 AzioneSelezione(R.drawable.ic_delete, "Elimina") { s.vista.eliminaSelezione() }
@@ -814,10 +912,10 @@ private fun PannelloTrascrizione(stato: StatoApp, s: SessioneEditor, modifier: M
 }
 
 @Composable
-internal fun AzioneSelezione(icona: Int, nome: String, attivo: Boolean = true, onClick: () -> Unit) {
+internal fun AzioneSelezione(icona: Int, nome: String, attivo: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interazione = remember { MutableInteractionSource() }
     Column(
-        Modifier.premibile(interazione).clip(MaterialTheme.shapes.medium)
+        modifier.premibile(interazione).clip(MaterialTheme.shapes.medium)
             .clickable(interazione, androidx.compose.material3.ripple(), enabled = attivo, onClick = onClick)
             .graphicsLayer { alpha = if (attivo) 1f else 0.38f }
             .padding(horizontal = 14.dp, vertical = 8.dp),
