@@ -242,10 +242,10 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                     if (vistaAppunti != null) {
                         Surface(
                             Modifier.fillMaxSize(),
-                            shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                            shape = RoundedCornerShape(0.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 2.dp,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
                         ) {
                             Column(Modifier.fillMaxSize()) {
                                 Row(
