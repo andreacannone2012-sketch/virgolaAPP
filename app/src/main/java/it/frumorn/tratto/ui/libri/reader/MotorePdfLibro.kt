@@ -108,6 +108,11 @@ class MotorePdfLibro(
             if (risultato.isSuccess) {
                 dimensioni = risultato.getOrThrow()
                 pronto = true
+            } else {
+                runCatching { renderer?.close() }
+                renderer = null
+                runCatching { descrittore?.close() }
+                descrittore = null
             }
             main.post {
                 if (!chiuso.get()) alPronto(risultato)
