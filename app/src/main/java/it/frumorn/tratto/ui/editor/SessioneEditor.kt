@@ -10,6 +10,7 @@ import android.content.Intent
 import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import it.frumorn.tratto.data.NotaInfo
@@ -73,6 +74,13 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         private set
     var appuntiDx by mutableStateOf(false)
         private set
+
+    /** Il pannello Appunti laterale viene creato solo quando l'utente lo apre. */
+    var pannelloAppuntiAperto by mutableStateOf(false)
+        private set
+    var larghezzaAppuntiDp by mutableFloatStateOf(360f)
+        private set
+    private var aperturaPannelloAppunti: Job? = null
     /** Cresce a ogni modifica degli appunti: i pallini «ha appunti» si aggiornano. */
     var versioneAppunti by mutableIntStateOf(0)
         private set
@@ -519,6 +527,50 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         if (docAppunti == null) return
         if (destra) appuntiDx = !appuntiDx else appuntiSx = !appuntiSx
         collegaVisteAttiveLibro()
+    }
+
+    /**
+     * Apre o chiude il pannello laterale. La prima apertura crea gli Appunti soltanto su richiesta,
+     * riutilizzando quelli già collegati al libro. Non crea una nota autonoma nella libreria.
+     */
+    fun apriChiudiPannelloAppunti() {
+        if (pannelloAppuntiAperto) {
+            pannelloAppuntiAperto = false
+            return
+        }
+        docAppunti?.let { documento ->
+            pannelloAppuntiAperto = true
+            caricaPaginaAppunti(paginaLibro)
+            return
+        }
+        if (aperturaPannelloAppunti?.isActive == true) return
+        aperturaPannelloAppunti = stato.scope.launch {
+            val coppia = withContext(Dispatchers.IO) {
+                val info = stato.archivio.appuntiDelLibro(id) ?: return@withContext null
+                val documento = Documento(stato.archivio, info).also { it.apri() }
+                info to documento
+            } ?: return@launch
+            if (chiusa) return@launch
+            val (info, documento) = coppia
+            withContext(Dispatchers.IO) {
+                documento.pagine.getOrNull(paginaLibro)?.let(documento::caricaTratti)
+            }
+            if (chiusa) return@launch
+            docAppunti = documento
+            documento.alCambio = { alCambioAppunti() }
+            lettoreLibro.preparaAppunti(documento, appuntiSx, appuntiDx)
+            infoAppunti = info
+            versioneAppunti++
+            pannelloAppuntiAperto = true
+        }
+    }
+
+    fun chiudiPannelloAppunti() {
+        pannelloAppuntiAperto = false
+    }
+
+    fun aggiornaLarghezzaAppuntiDp(valore: Float) {
+        larghezzaAppuntiDp = valore.coerceIn(280f, 560f)
     }
 
     /** I tratti di una pagina di appunti si caricano quando serve: poi il pallino «ha appunti» e' esatto. */
