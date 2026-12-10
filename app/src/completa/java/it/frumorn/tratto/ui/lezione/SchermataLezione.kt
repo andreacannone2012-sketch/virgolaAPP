@@ -653,7 +653,7 @@ private fun DialogNotebook(s: SessioneLezione) {
     var nuovo by remember { mutableStateOf(false) }
     var nome by remember { mutableStateOf("") }
     AlertDialog(
-        onDismissRequest = s::annullaDove,
+        onDismissRequest = { if (nuovo) nuovo = false else s.annullaDove() },
         title = { Text("In quale notebook la metto?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
