@@ -75,8 +75,9 @@ internal class SuperficiLibro(
         }
 
     /** Ricollega le superfici effettivamente visibili, eliminando prima ogni vecchio collegamento. */
-    fun collegaVisteAttive(appuntiSx: Boolean, appuntiDx: Boolean) {
+    fun collegaVisteAttive(appuntiSx: Boolean, appuntiDx: Boolean, doppiaPagina: Boolean) {
         scollegaTutte()
+        if (!doppiaPagina) return
         val sinistra = if (appuntiSx) appuntiSinistra ?: principale else principale
         val destra = if (appuntiDx) appuntiDestra ?: vistaDestra else vistaDestra
         collega(sinistra, destra)
