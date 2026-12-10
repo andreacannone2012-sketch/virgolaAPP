@@ -270,7 +270,7 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    BottoneIcona(IconaAzioneLibro.CHIUDI.risorsa, "Chiudi Appunti") {
+                                    BottoneIcona(IconaAzioneLibro.CHIUDI_APPUNTI.risorsa, "Chiudi Appunti") {
                                         s.chiudiPannelloAppunti()
                                     }
                                 }
@@ -445,7 +445,7 @@ private fun BarraTornaDaSalto(s: SessioneEditor) {
                             .clickable(onClick = { s.annullaSalto() }),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icona(R.drawable.ic_close, "Chiudi", dimensione = 16.dp)
+                        Icona(IconaAzioneLibro.CHIUDI_SALTO.risorsa, "Nascondi avviso", dimensione = 16.dp)
                     }
                 }
             }
