@@ -108,12 +108,13 @@ fun Foglietto(
             onUscitaFinita()
         }
     }
-    BackHandler(enabled = !inUscita && pannello) { pannello = false }
-    BackHandler(enabled = !inUscita && !pannello) { onChiudi() }
-
     var foglio by remember { mutableStateOf(Rect.Zero) }
     var pannello by remember { mutableStateOf(false) }
     var ancoraColore by remember { mutableStateOf<Rect?>(null) }
+
+    BackHandler(enabled = !inUscita && pannello) { pannello = false }
+    BackHandler(enabled = !inUscita && !pannello) { onChiudi() }
+
     val velo = MaterialTheme.colorScheme.scrim
 
     BoxWithConstraints(
