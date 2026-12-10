@@ -145,14 +145,25 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     private val anteprimeInCorso = ConcurrentHashMap.newKeySet<String>()
     private val lockGenerazioneAnteprime = Mutex()
     private val revisioniAnteprime = mutableStateMapOf<String, Int>()
+    private val erroriAnteprima = mutableStateMapOf<String, String>()
 
     /** Versione della miniatura di una singola nota: le altre schede non devono ricaricarsi. */
     fun revisioneAnteprima(id: String): Int = revisioniAnteprime[id] ?: 0
 
+    /** Messaggio dell'ultimo tentativo fallito, osservabile da Compose. */
+    fun erroreAnteprima(id: String): String? = erroriAnteprima[id]
+
     /** Avvisa Compose soltanto dopo aver scritto e verificato il file. */
     fun segnalaAnteprimaAggiornata(id: String) {
-        revisioniAnteprime[id] = (revisioniAnteprima(id) + 1)
+        erroriAnteprima.remove(id)
+        revisioniAnteprime[id] = (revisioneAnteprima(id) + 1)
         versioneAnteprime++
+    }
+
+    /** Un errore non lascia la scheda in caricamento per sempre: l'utente può riprovare. */
+    fun riprovaAnteprima(nota: NotaInfo) {
+        erroriAnteprima.remove(nota.id)
+        richiediAnteprima(nota)
     }
 
     /**
@@ -194,8 +205,12 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                 Log.e("Anteprima", "Errore preparando la copertina di ${nota.id}", e)
             } finally {
                 anteprimeInCorso.remove(nota.id)
-                if (pronta) {
-                    withContext(Dispatchers.Main.immediate) { segnalaAnteprimaAggiornata(nota.id) }
+                withContext(Dispatchers.Main.immediate) {
+                    if (pronta) {
+                        segnalaAnteprimaAggiornata(nota.id)
+                    } else {
+                        erroriAnteprima[nota.id] = "Non sono riuscito a generare l'anteprima. Riprova."
+                    }
                 }
             }
         }
