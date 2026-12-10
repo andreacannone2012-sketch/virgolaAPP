@@ -1,32 +1,36 @@
-<p><b>Tratto</b> è un'app di note a mano per tablet Android con penna attiva (S Pen, Wacom EMR, USI). Scrivi come su carta: l'inchiostro segue la punta senza ritardo, sente la pressione e l'inclinazione, e le note restano sul tablet in file semplici e documentati.</p>
+<p><b>Virgola</b> è un quaderno digitale per Android, pensato soprattutto per tablet con penna attiva. Riunisce note scritte a mano, notebook, libri PDF e strumenti per lo studio in un unico spazio.</p>
 
-<p><b>Scrittura</b></p>
+<p><b>Scrittura e note</b></p>
 <ul>
-<li>Stilografica con pennino a 45°, penna, matita, evidenziatore (passa sotto l'inchiostro) e pennello</li>
-<li>Pressione e inclinazione della penna, sensibilità regolabile</li>
-<li>Gomma per tratti interi o parziale, anche col tasto della penna</li>
-<li>Lazo: sposta, ridimensiona, ricolora, copia e incolla tra note</li>
-<li>Il palmo appoggiato viene ignorato; due dita per scorrere e ingrandire</li>
-<li>Pagine bianche, a righe, a quadretti o a puntini; tema chiaro e scuro</li>
+<li>Penna, matita, pennarello ed evidenziatore, con supporto alla pressione e all'inclinazione sui dispositivi compatibili</li>
+<li>Lazo per spostare, ridimensionare, copiare e modificare i tratti</li>
+<li>Caselle di testo formattate e immagini inseribili nelle pagine</li>
+<li>Pagine bianche, a righe, a quadretti e puntinate</li>
+<li>Modalità chiara e scura, annulla e ripeti, note rapide e scorciatoie</li>
 </ul>
 
-<p><b>Veloce</b></p>
+<p><b>Libri e PDF</b></p>
 <ul>
-<li>Doppio clic sul tasto della penna: nuova nota all'istante</li>
-<li>Riquadro nelle impostazioni rapide e scorciatoie sull'icona</li>
-<li>Avvio in meno di mezzo secondo</li>
+<li>Importa PDF e annotali direttamente senza modificare il documento originale</li>
+<li>Visualizzazione a pagina singola o doppia, con miniature e navigazione</li>
+<li>Segnalibri con etichette personalizzate e posizione di lettura</li>
+<li>Ricerca del testo nella pagina corrente, quando il PDF contiene testo selezionabile</li>
+<li>Esportazione delle note e delle annotazioni in PDF</li>
 </ul>
 
-<p><b>PDF</b></p>
+<p><b>Strumenti di studio</b></p>
 <ul>
-<li>Apri o condividi un PDF verso Tratto e scrivici sopra</li>
-<li>Esporta in PDF vettoriale o una pagina come immagine</li>
+<li>Riconoscimento di espressioni matematiche scritte a mano</li>
+<li>Trascrizione della scrittura in testo modificabile</li>
+<li>Sezione Lezioni collegabile a un server configurato dall'utente nella versione completa</li>
 </ul>
 
-<p><b>Backup</b></p>
+<p><b>Due varianti</b></p>
 <ul>
-<li>Tutte le note in un unico file .tratto, da ripristinare unendo o sostituendo</li>
-<li>Backup automatico in una cartella a tua scelta (anche Nextcloud o Syncthing), solo su Wi‑Fi o in carica se preferisci</li>
+<li><b>Completa:</b> include ML Kit Digital Ink, backup Google Drive e integrazione con il server Lezioni.</li>
+<li><b>Libera:</b> esclude le librerie Google proprietarie e offre il backup automatico in una cartella scelta dall'utente.</li>
 </ul>
 
-<p>Niente account, niente pubblicità, niente statistiche. Questa è la versione libera: la versione completa, dal repository F-Droid dell'autore, aggiunge trascrizione della scrittura, note matematiche e backup su Google Drive, che dipendono da librerie Google non libere.</p>
+<p>Le note sono conservate nell'area privata dell'app. Puoi esportare un archivio di backup e ripristinarlo in seguito. Le funzioni che richiedono servizi esterni sono opzionali e dipendono dalla variante e dalla configurazione.</p>
+
+<p>L'interfaccia attuale è in italiano. Virgola deriva dal progetto open source Tratto; il codice e le risorse di terze parti mantengono le rispettive licenze.</p>
