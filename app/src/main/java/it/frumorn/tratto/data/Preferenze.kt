@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import org.json.JSONObject
 import it.frumorn.tratto.editor.ImpostazioniPenna
 import it.frumorn.tratto.editor.ModoGomma
 import it.frumorn.tratto.editor.StatoStrumenti
@@ -101,6 +102,29 @@ class Preferenze(context: Context) {
     /** Segnalibri di un libro (indici di pagina da 0) e scarto tra numeri del PDF e numeri stampati sulle pagine. */
     fun segnalibri(id: String): Set<Int> = sp.getStringSet("libro_segnalibri_$id", emptySet())!!.mapNotNull { it.toIntOrNull() }.toSet()
     fun salvaSegnalibri(id: String, v: Set<Int>) { sp.edit { putStringSet("libro_segnalibri_$id", v.map { it.toString() }.toSet()) } }
+
+    /** Etichette facoltative dei segnalibri, conservate separatamente per non migrare il formato storico. */
+    fun etichetteSegnalibri(id: String): Map<Int, String> = runCatching {
+        val json = JSONObject(sp.getString("libro_segnalibri_etichette_$id", "{}") ?: "{}")
+        buildMap {
+            val chiavi = json.keys()
+            while (chiavi.hasNext()) {
+                val chiave = chiavi.next()
+                val pagina = chiave.toIntOrNull() ?: continue
+                val etichetta = json.optString(chiave).trim()
+                if (etichetta.isNotEmpty()) put(pagina, etichetta)
+            }
+        }
+    }.getOrDefault(emptyMap())
+
+    fun salvaEtichettaSegnalibro(id: String, pagina: Int, valore: String) {
+        val etichette = etichetteSegnalibri(id).toMutableMap()
+        val pulita = valore.trim().take(60)
+        if (pulita.isEmpty()) etichette.remove(pagina) else etichette[pagina] = pulita
+        val json = JSONObject()
+        etichette.forEach { (indice, etichetta) -> json.put(indice.toString(), etichetta) }
+        sp.edit { putString("libro_segnalibri_etichette_$id", json.toString()) }
+    }
     fun scartoLibro(id: String): Int = sp.getInt("libro_scarto_$id", 0)
     fun salvaScartoLibro(id: String, v: Int) { sp.edit { putInt("libro_scarto_$id", v) } }
     /** Toglie le impostazioni legate a una nota cancellata per sempre (pagina letta, segnalibri, scarto, modo di apertura). */
@@ -108,7 +132,7 @@ class Preferenze(context: Context) {
         pdfNormali.remove(id)
         sp.edit {
             putStringSet("pdf_normali", pdfNormali.toSet())
-            remove("libro_pagina_$id"); remove("libro_letto_$id"); remove("libro_segnalibri_$id"); remove("libro_scarto_$id"); remove("libro_doppia_$id")
+            remove("libro_pagina_$id"); remove("libro_letto_$id"); remove("libro_segnalibri_$id"); remove("libro_scarto_$id"); remove("libro_doppia_$id"); remove("libro_segnalibri_etichette_$id")
             remove("libro_appunti_aperto_$id"); remove("libro_appunti_larghezza_$id")
             sp.all.keys.filter { it.startsWith("libro_vista_${id}_") }.forEach { chiave -> remove(chiave) }
         }
