@@ -148,6 +148,7 @@ fun SharedTransitionScope.SchermataEditor(
     // Parti dello schermo dove l'inchiostro non deve disegnare.
     val maschere = remember { mutableStateMapOf<String, RectF>() }
     LaunchedEffect(maschere.toMap(), sessione.libro) { sessione.impostaMascheraTutte(maschere.values.toList()) }
+    LaunchedEffect(sessione.selezione) { if (!sessione.selezione) coloriSelezione = false }
     fun Modifier.maschera(nome: String) = onGloballyPositioned { c ->
         val b = c.boundsInRoot()
         maschere[nome] = RectF(b.left, b.top, b.right, b.bottom)
@@ -244,10 +245,10 @@ fun SharedTransitionScope.SchermataEditor(
         }
 
         // La tavolozza del lazo si apre vicino al comando Colore, non al centro della barra.
-        if (coloriSelezione && sessione.selezione) {
+        if (sessione.selezione) {
             ancoraColoriSelezione?.let { ancora ->
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = true,
+                    visible = coloriSelezione,
                     modifier = Modifier.fillMaxSize(),
                     enter = scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeIn(tween(140)),
                     exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
@@ -589,11 +590,14 @@ private fun nomePenna(p: Penna) = when (p) {
 private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (Boolean, Rect?) -> Unit, scegliImmagine: (Offset?) -> Unit, modifier: Modifier) {
     val st = s.strumenti
     val ancore = remember { mutableStateMapOf<String, Rect>() }
+    var ancoraAttiva by remember { mutableStateOf<String?>(null) }
     fun Modifier.ancora(id: String) = onGloballyPositioned { coordinate ->
         val rettangolo = coordinate.boundsInRoot()
         if (ancore[id] != rettangolo) ancore[id] = rettangolo
+        if (pannelloAperto && ancoraAttiva == id) onPannello(true, rettangolo)
     }
     fun mostraPannello(id: String, aperto: Boolean) {
+        ancoraAttiva = if (aperto) id else null
         onPannello(aperto, if (aperto) ancore[id] else null)
     }
     Surface(
@@ -849,7 +853,11 @@ private fun BarraSelezione(
                 AzioneSelezione(
                     R.drawable.ic_palette,
                     "Colore",
-                    modifier = Modifier.onGloballyPositioned { ancoraColore = it.boundsInRoot() },
+                    modifier = Modifier.onGloballyPositioned {
+                        val rettangolo = it.boundsInRoot()
+                        ancoraColore = rettangolo
+                        if (coloriAperti) onColori(true, rettangolo)
+                    },
                 ) {
                     onColori(!coloriAperti, if (!coloriAperti) ancoraColore else null)
                 }
