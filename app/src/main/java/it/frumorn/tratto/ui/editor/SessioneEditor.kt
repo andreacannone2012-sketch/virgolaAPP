@@ -418,12 +418,15 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Imposta il layout effettivo (automatico o scelto) e prepara le superfici necessarie. */
     fun preparaLayoutLibro(doppia: Boolean) {
         if (!libro) return
-        layoutDoppioAttivo = doppia
         if (doppia) {
             preparaVistaLibro()
-            preparaVistaAppuntiDestra()
-            copiaColoriLibro()
+            if (vistaLibro != null) {
+                preparaVistaAppuntiDestra()
+                copiaColoriLibro()
+            }
         }
+        // La modalità doppia è attiva solo se la seconda superficie è davvero pronta.
+        layoutDoppioAttivo = doppia && vistaLibro != null
         collegaVisteAttiveLibro()
     }
 
