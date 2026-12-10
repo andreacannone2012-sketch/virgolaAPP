@@ -744,15 +744,34 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 BitmapFactory.decodeFile(file.path)?.let { return it }
                 file.delete()
             }
-            // La miniatura chiede il rendering PDF in modo asincrono: il completamento incrementa
-            // versioneMiniature e fa riprovare i pannelli senza bloccare un thread per secondi.
-            if (p.pagina.pdfPagina >= 0 && pdf?.immagine(p.pagina.pdfPagina, larghezza) == null) return null
-            val bmp = runCatching { Anteprima.disegna(d, p, pdf, larghezza) }.getOrNull() ?: return null
+            // Le pagine PDF vengono rasterizzate direttamente, non si attende che il renderer
+            // asincrono del lettore le metta in cache: così le miniature non restano bianche
+            // né arrivano in ordine casuale. Il PDF viene poi composto con tratti e oggetti.
+            val sfondoDiretto = if (p.pagina.pdfPagina >= 0) {
+                Anteprima.renderPdfDiretto(archivio.filePdf(id), p.pagina.pdfPagina, larghezza)
+            } else null
+            if (p.pagina.pdfPagina >= 0 && sfondoDiretto == null) {
+                val sfondoCache = pdf?.immagineAttesa(p.pagina.pdfPagina, larghezza, timeoutMs = 5_000L)
+                if (sfondoCache == null) return null
+            }
+            val bmp = try {
+                runCatching { Anteprima.disegna(d, p, pdf, larghezza, sfondoDiretto) }.getOrNull()
+            } finally {
+                sfondoDiretto?.recycle()
+            } ?: return null
             if (contenutoPulito) runCatching {
                 file.parentFile?.mkdirs()
-                val tmp = File(file.parentFile, file.name + ".tmp")
-                tmp.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 78, out); out.flush() }
-                if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true).also { tmp.delete() }
+                // Nome univoco: due pannelli non devono scrivere sulla stessa miniatura temporanea.
+                val tmp = File(file.parentFile, file.name + "-" + System.nanoTime() + ".tmp")
+                try {
+                    tmp.outputStream().use { out ->
+                        check(bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 78, out))
+                        out.flush()
+                    }
+                    if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
+                } finally {
+                    tmp.delete()
+                }
             }
             return bmp
         }
