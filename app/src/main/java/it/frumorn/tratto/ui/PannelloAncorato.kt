@@ -1,5 +1,6 @@
 package it.frumorn.tratto.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -62,7 +63,7 @@ fun PannelloAncorato(
             distanza = distanzaPx,
         )
         layout(larghezzaFinestra, altezzaFinestra) {
-            pannello.place(position = posizione)
+            pannello.place(x = posizione.x, y = posizione.y)
         }
     }
 }
