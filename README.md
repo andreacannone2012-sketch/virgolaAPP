@@ -32,8 +32,8 @@ Il progetto è in sviluppo attivo. Questa repository contiene il codice sorgente
 
 ### Strumenti di studio
 
-- Riconoscere espressioni matematiche scritte a mano e aggiungere il risultato alla pagina.
-- Trascrivere una selezione manoscritta in testo modificabile.
+- Nella versione completa, riconoscere espressioni matematiche scritte a mano e aggiungere il risultato alla pagina.
+- Nella versione completa, trascrivere una selezione manoscritta in testo modificabile.
 - Nella versione completa, usare la sezione Lezioni collegata a un proprio server: le lezioni possono essere trasformate in note e conservate nell'archivio.
 
 ## Versioni dell'app
