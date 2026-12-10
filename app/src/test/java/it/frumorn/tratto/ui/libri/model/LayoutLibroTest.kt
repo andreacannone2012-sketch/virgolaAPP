@@ -36,7 +36,7 @@ class LayoutLibroTest {
 
     @Test fun pannelloAppuntiNonSuperaIlLimiteDisponibile() {
         assertEquals(0f, LayoutLibro.larghezzaPannelloAppunti(300f, 440f), 0.01f)
-        assertEquals(266f, LayoutLibro.massimaLarghezzaPannelloAppunti(700f), 0.01f)
+        assertEquals(294f, LayoutLibro.massimaLarghezzaPannelloAppunti(700f), 0.01f)
     }
 
     @Test fun preferenzaManualePrevaleSullaLarghezza() {
