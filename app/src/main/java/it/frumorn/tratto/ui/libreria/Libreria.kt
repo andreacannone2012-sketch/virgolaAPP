@@ -770,43 +770,27 @@ private val cacheAnteprime = object : LruCache<String, ImageBitmap>(24 * 1024 * 
 
 @Composable
 private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
-    // La chiave include la versione globale: una copertina rigenerata viene riletta anche se il
-    // file esisteva già (per esempio dopo un ripristino o una riparazione).
-    val chiave = "${if (n.inLibri) "pdf" else "nota"}/${n.id}/${n.modificata}/${stato.versioneAnteprime}"
+    // La versione e' per singola nota: una copertina appena scritta forza la rilettura di quella
+    // scheda senza invalidare inutilmente tutte le altre immagini della libreria.
+    val chiave = "${n.id}/${n.modificata}/${stato.revisioneAnteprima(n.id)}"
     val img by produceState(cacheAnteprime.get(chiave), chiave) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
                 val fileNota = stato.archivio.fileAnteprima(n.id)
-                fun leggi(file: File) = if (file.exists() && file.length() > 0L) BitmapFactory.decodeFile(file.path) else null
+                val principale = if (Anteprima.valida(fileNota)) {
+                    BitmapFactory.decodeFile(fileNota.path)
+                } else null
 
-                var bitmap = leggi(fileNota)
-
-                // Se l'anteprima manca o non e' decodificabile, la rigeneriamo dal documento.
-                // Vale per tutte le note, non solo per le prime dieci elaborate all'avvio.
-                if (bitmap == null) {
-                    runCatching {
-                        val doc = Documento(stato.archivio, n).also { it.apri() }
-                        val filePdf = stato.archivio.filePdf(n.id)
-                        val sfondoPdf = if ((n.conPdf || n.inLibri) && filePdf.exists()) PdfSfondo(filePdf) {} else null
-                        try {
-                            Anteprima.crea(stato.archivio, doc, sfondoPdf)
-                        } finally {
-                            sfondoPdf?.close()
-                        }
-                    }
-                    bitmap = leggi(fileNota)
-                }
-
-                // Un PDF usa la sua prima pagina come copertina di riserva. Si prova anche quando
-                // anteprima.webp esiste ma e' danneggiata o il renderer di Anteprima non e' riuscito.
-                if (bitmap == null && (n.conPdf || n.inLibri)) {
+                val bitmap = principale ?: if (n.conPdf || n.inLibri) {
                     val filePdf = CopertinaPdf.file(stato.archivio, n.id)
-                    if (!CopertinaPdf.esiste(stato.archivio, n.id)) filePdf.delete()
-                    if (CopertinaPdf.crea(stato.archivio, n.id)) bitmap = leggi(filePdf)
-                }
+                    if (CopertinaPdf.esiste(stato.archivio, n.id)) BitmapFactory.decodeFile(filePdf.path) else null
+                } else null
 
                 bitmap?.asImageBitmap()?.also { cacheAnteprime.put(chiave, it) }
             }
+            // La UI non genera file direttamente: chiede al coordinatore, che impedisce scritture
+            // concorrenti e notifica la scheda soltanto dopo aver verificato il risultato.
+            if (value == null) stato.richiediAnteprima(n)
         }
     }
     return img
