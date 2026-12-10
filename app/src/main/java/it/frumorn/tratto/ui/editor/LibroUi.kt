@@ -115,8 +115,11 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier) {
         // In assenza di una scelta esplicita, il layout segue l'orientamento come in precedenza.
         // La scelta manuale viene ricordata per ogni libro.
-        val doppia = libro && (s.preferenzaDoppiaPagina ?: (maxWidth > maxHeight))
-        LaunchedEffect(libro, doppia) { if (libro) s.preparaLayoutLibro(doppia) }
+        val doppiaRichiesta = libro && (s.preferenzaDoppiaPagina ?: (maxWidth > maxHeight))
+        LaunchedEffect(libro, doppiaRichiesta) { if (libro) s.preparaLayoutLibro(doppiaRichiesta) }
+        // Se per un PDF non si riesce ad aprire il secondo renderer, resta leggibile a pagina singola:
+        // non si deve mostrare il lato sinistro vuoto della doppia pagina.
+        val doppia = doppiaRichiesta && s.vistaLibro != null
         val n = s.numeroPagine
         val p = s.paginaLibro.coerceIn(0, maxOf(0, n - 1))
         val sinistra = sinistraDi(p, doppia)
