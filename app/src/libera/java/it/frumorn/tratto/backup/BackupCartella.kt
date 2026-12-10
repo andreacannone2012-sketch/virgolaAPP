@@ -25,8 +25,8 @@ internal class CartellaNonRaggiungibile(messaggio: String, causa: Throwable? = n
  * Backup automatico della versione libera, al posto di Google Drive: un file .tratto (lo stesso di
  * "Esporta backup", [BackupLocale.esporta]) in una cartella scelta con il selettore di sistema
  * (Storage Access Framework, ACTION_OPEN_DOCUMENT_TREE). Puo' essere una cartella del tablet, una
- * scheda SD o la cartella di un'app che sincronizza da sola (Nextcloud, Syncthing...): Tratto non
- * usa la rete. Nella cartella restano solo gli ultimi [DA_TENERE] backup di Tratto.
+ * scheda SD o la cartella di un'app che sincronizza da sola (Nextcloud, Syncthing...): la versione libera non
+ * usa la rete. Nella cartella restano solo gli ultimi [DA_TENERE] backup di Virgola.
  *
  * Il permesso sulla cartella si rende persistente, cosi' il worker ci scrive anche dopo un riavvio.
  * Si usa DocumentsContract direttamente: basta una query per elencare i file della cartella.
@@ -35,15 +35,8 @@ internal object BackupCartella {
     const val DA_TENERE = 5
 
     private const val PERMESSI = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-    private const val SENZA_PERMESSO = "Tratto non può più scrivere nella cartella del backup: sceglila di nuovo."
+    private const val SENZA_PERMESSO = "Virgola non può più scrivere nella cartella del backup: sceglila di nuovo."
     private const val SPARITA = "La cartella del backup non c'è più: sceglila di nuovo."
-
-    /**
-     * I backup di Tratto: nomi di [BackupLocale.nomeFile], anche con " (1)" se il provider ha
-     * trovato il nome gia' usato. Il gruppo 1 e' la data, che ordina i backup anche se i file sono
-     * stati copiati (e la data di modifica e' cambiata).
-     */
-    private val NOME_BACKUP = Regex("""Tratto (\d{4}-\d{2}-\d{2} \d{2}\.\d{2})(?: \(\d+\))?\.${BackupLocale.ESTENSIONE}""")
 
     /** Un backup alla volta: il worker di "Esegui backup ora" e quello giornaliero possono sovrapporsi. */
     private val mutex = Mutex()
@@ -117,7 +110,7 @@ internal object BackupCartella {
 
     private class Voce(val id: String, val data: String, val modificato: Long)
 
-    /** Cancella i backup di Tratto nella cartella oltre gli ultimi [DA_TENERE]. Gli altri file non si toccano. */
+    /** Cancella i backup di Virgola e quelli legacy di Tratto oltre gli ultimi [DA_TENERE]. Gli altri file non si toccano. */
     private fun pulisci(cr: ContentResolver, albero: Uri) {
         val figli = DocumentsContract.buildChildDocumentsUriUsingTree(albero, DocumentsContract.getTreeDocumentId(albero))
         val colonne = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_MIME_TYPE)
@@ -125,8 +118,8 @@ internal object BackupCartella {
         cr.query(figli, colonne, null, null, null)?.use { c ->
             while (c.moveToNext()) {
                 if (c.getString(3) == Document.MIME_TYPE_DIR) continue
-                val m = NOME_BACKUP.matchEntire(c.getString(1) ?: continue) ?: continue
-                backup += Voce(c.getString(0), m.groupValues[1], c.getLong(2))
+                val data = BackupLocale.dataNomeBackupAutomatico(c.getString(1) ?: continue) ?: continue
+                backup += Voce(c.getString(0), data, c.getLong(2))
             }
         }
         backup.sortedWith(compareByDescending<Voce> { it.data }.thenByDescending { it.modificato })
