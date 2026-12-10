@@ -3,6 +3,8 @@ package it.frumorn.tratto.ui.editor
 import it.frumorn.tratto.pdf.EsportaLibro
 import it.frumorn.tratto.pdf.IndicePdf
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.File
@@ -14,6 +16,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import it.frumorn.tratto.data.NotaInfo
+import it.frumorn.tratto.data.Foglio
 import it.frumorn.tratto.data.VistaLibroSalvata
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.editor.Anteprima
@@ -28,6 +31,7 @@ import it.frumorn.tratto.scrittura.Stile
 import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.pdf.PdfSfondo
 import it.frumorn.tratto.pdf.CopertinaPdf
+import it.frumorn.tratto.pdf.RilevatoreCollegamentiPdf
 import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.RichiestaLezione
@@ -112,6 +116,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     var titolo by mutableStateOf("")
         private set
     var linkInAttesa by mutableStateOf<android.net.Uri?>(null)
+    var contenutoQrInAttesa by mutableStateOf<String?>(null)
         private set
 
     /** L'oggetto (immagine o casella di testo) selezionato con un tocco, per la sua barra. */
@@ -133,6 +138,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         private set
 
     private var pdf: PdfSfondo? = null
+    private var rilevatoreCollegamentiPdf: RilevatoreCollegamentiPdf? = null
     private var salvataggio: Job? = null
     private var chiusa = false
 
@@ -214,13 +220,34 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     fun annullaSalto() = lettoreLibro.annullaSalto()
 
-    /** Apre il link PDF identificato dal tocco nello strumento Mano/Link. */
+    /** Apre un link PDF, un URL scritto nella pagina o un QR toccato con lo strumento Mano/Link. */
     private fun toccaCollegamentoPdf(paginaPdf: Int, x: Float, y: Float) {
         val motore = pdf ?: return
+        val risolviStampati = {
+            val pagina = documento?.pagine?.firstOrNull { it.pagina.pdfPagina == paginaPdf }?.pagina
+            val altezza = pagina?.altezza ?: (Foglio.ALTEZZA)
+            val rilevatore = rilevatoreCollegamentiPdf ?: runCatching {
+                RilevatoreCollegamentiPdf(context, stato.archivio.filePdf(id)).also {
+                    rilevatoreCollegamentiPdf = it
+                }
+            }.getOrNull()
+            rilevatore?.cerca(paginaPdf, x, y, altezza) { trovato ->
+                if (chiusa || trovato == null) return@cerca
+                if (trovato.uriWeb != null) {
+                    linkInAttesa = trovato.uriWeb
+                } else if (trovato.codiceQr) {
+                    contenutoQrInAttesa = trovato.contenuto
+                }
+            }
+        }
+
+        // I link incorporati nelle annotazioni del PDF sono preferiti: sono precisi e non
+        // richiedono scansioni. In caso contrario si controllano URL testuali e QR localmente.
         if (!PdfSfondo.collegamentiDisponibili) {
-            android.widget.Toast.makeText(context, "I collegamenti PDF richiedono Android 15 o un aggiornamento di sistema compatibile.", android.widget.Toast.LENGTH_LONG).show()
+            risolviStampati()
             return
         }
+
         motore.collegamento(paginaPdf, x, y) { collegamento ->
             vista.post {
                 when (collegamento) {
@@ -230,8 +257,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                         if (destinazione in 0 until numeroPagine) {
                             if (libro) vaiALibro(destinazione, daSalto = true)
                             else vista.foglio.vaiAPagina(destinazione)
-                            // In doppia pagina le pagine pari (indice da 0) stanno sulla superficie destra.
-                            // L'ancora del link va centrata sulla vista che mostra davvero la destinazione.
+                            // Se la destinazione cade sulla pagina destra dello spread, usa la sua vista.
                             val vistaDestinazione = if (
                                 libro && layoutDoppioAttivo &&
                                 destinazione == sinistraDi(destinazione, true) + 1
@@ -251,13 +277,23 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                             android.widget.Toast.makeText(context, "Questo tipo di collegamento non è supportato.", android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
-                    null -> Unit
+                    null -> risolviStampati()
                 }
             }
         }
     }
 
     fun annullaLinkEsterno() { linkInAttesa = null }
+
+    fun chiudiContenutoQr() { contenutoQrInAttesa = null }
+
+    fun copiaContenutoQr() {
+        val testo = contenutoQrInAttesa ?: return
+        val appunti = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        appunti?.setPrimaryClip(ClipData.newPlainText("Contenuto QR", testo))
+        contenutoQrInAttesa = null
+        android.widget.Toast.makeText(context, "Contenuto QR copiato", android.widget.Toast.LENGTH_SHORT).show()
+    }
 
     fun apriLinkEsterno() {
         val uri = linkInAttesa ?: return
@@ -1442,6 +1478,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         // termina davvero, non durante un detach temporaneo dei pannelli Compose.
         vista.release()
         lettoreLibro.chiudi()
+        rilevatoreCollegamentiPdf?.close()
+        rilevatoreCollegamentiPdf = null
+        linkInAttesa = null
+        contenutoQrInAttesa = null
         stato.scope.launch {
             withContext(Dispatchers.IO) {
                 if (d != null) {
