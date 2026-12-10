@@ -48,7 +48,7 @@ Dal menu si può esportare il libro con gli Appunti affiancati. Sono incluse le 
 ## Verifiche e limiti
 
 - Test JVM per layout, navigazione, stato salvato e unicità delle icone.
-- La build CI del flavor liberaDebug e i relativi test sono passati sul branch feature/libri-2-0 al commit e98aa4f263d0995759e68aaf17fc710d81bb4c18.
+- Test JVM e build CI del flavor liberaDebug sono passati al commit 19689fa69659c16fe76d277d32acad5d96c57d1a. L'APK è disponibile nell'artifact virgola-libri-2-0-debug del workflow Android — Libri 2.0.
 - La verifica su tablet/dispositivo reale resta necessaria per controllare qualità del gesto, resa visiva, precisione dei rettangoli link/QR e prestazioni su PDF grandi.
 - Le annotazioni link incorporate nel PDF dipendono dalle API di sistema supportate da Android; URL stampati e QR costituiscono il percorso di compatibilità.
 - La cache delle bitmap è rigenerabile: PDF originali, tratti, oggetti e Appunti restano i dati persistenti.
