@@ -1010,6 +1010,12 @@ private fun SchedaNotebook(
             if (quante == 1) "1 nota" else "$quante note",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
         )
+        if (copertina != null && stato.erroreAnteprima(copertina.id) != null) {
+            TextButton(
+                onClick = { stato.riprovaAnteprima(copertina) },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+            ) { Text("Riprova copertina") }
+        }
     }
 }
 
