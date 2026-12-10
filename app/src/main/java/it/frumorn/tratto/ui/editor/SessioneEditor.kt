@@ -24,6 +24,7 @@ import it.frumorn.tratto.scrittura.BellaScrittura
 import it.frumorn.tratto.scrittura.Stile
 import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.pdf.PdfSfondo
+import it.frumorn.tratto.pdf.CopertinaPdf
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.RichiestaLezione
 import it.frumorn.tratto.ui.RipresaLibro
@@ -585,8 +586,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         salvataggioAppunti?.cancel()
         stato.scope.launch(Dispatchers.IO) {
             d.salva()
-            runCatching { Anteprima.crea(stato.archivio, d, null) }
-            stato.versioneAnteprime++
+            val pronta = runCatching { Anteprima.crea(stato.archivio, d, null) }.getOrDefault(false)
+            if (pronta) withContext(Dispatchers.Main.immediate) {
+                stato.segnalaAnteprimaAggiornata(d.info.id)
+            }
         }
     }
 
@@ -1367,13 +1370,22 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                     runCatching { d.salva() }.onFailure { android.util.Log.e("Editor", "Salvataggio alla chiusura non riuscito", it) }
                     // Ora che la cronologia non serve piu', le immagini tolte possono sparire dal disco.
                     runCatching { stato.archivio.immaginiOrfane(id) }
-                    val copertinaMancante = !stato.archivio.fileAnteprima(id).exists()
-                    if (cambiata || copertinaVecchia || copertinaMancante) runCatching { Anteprima.crea(stato.archivio, d, p) }
+                    val fileAnteprima = stato.archivio.fileAnteprima(id)
+                    val copertinaMancante = !Anteprima.valida(fileAnteprima)
+                    if (cambiata || copertinaVecchia || copertinaMancante) {
+                        var pronta = runCatching { Anteprima.crea(stato.archivio, d, p) }.getOrDefault(false)
+                        if (!pronta && (d.info.conPdf || d.info.inLibri)) {
+                            pronta = CopertinaPdf.crea(stato.archivio, id)
+                        }
+                    }
                 }
                 p?.close()
                 pl?.close()
             }
-            stato.versioneAnteprime++
+            val fileAnteprima = stato.archivio.fileAnteprima(id)
+            val pronta = Anteprima.valida(fileAnteprima) ||
+                ((stato.archivio.note.value.firstOrNull { it.id == id }?.conPdf == true) && CopertinaPdf.esiste(stato.archivio, id))
+            if (pronta) stato.segnalaAnteprimaAggiornata(id)
         }
     }
 
