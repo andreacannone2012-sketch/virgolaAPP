@@ -1046,7 +1046,6 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     /** Un tratto e' finito: dopo una pausa la scrittura appena fatta diventa testo. */
     private fun autoTratti(v: EditorView, p: it.frumorn.tratto.editor.PaginaViva, nuovi: List<it.frumorn.tratto.data.Tratto>) {
-        if (autoRighePagina !== p) { autoRighe.clear(); autoRighePagina = p }
         val scritti = nuovi.filter { it.penna != Penna.EVIDENZIATORE && it.quanti > 1 }
         if (scritti.isEmpty()) return
         val vecchia = autoPagina
@@ -1072,8 +1071,11 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     /** Una riga dritta e lunga (linea, sottolineatura, asta di una freccia) con il punto dove e' finita. */
     private class Riga(val xa: Float, val ya: Float, val xb: Float, val yb: Float, val quando: Long)
-    private val autoRighe = ArrayList<Riga>()
-    private var autoRighePagina: it.frumorn.tratto.editor.PaginaViva? = null
+    // La cronologia delle righe è per pagina, non globale: libri e appunti hanno più superfici
+    // attive contemporaneamente e non devono cancellarsi a vicenda il contesto di riconoscimento.
+    private val autoRighePerPagina = java.util.IdentityHashMap<it.frumorn.tratto.editor.PaginaViva, ArrayList<Riga>>()
+    private fun righeDi(p: it.frumorn.tratto.editor.PaginaViva): ArrayList<Riga> =
+        synchronized(autoRighePerPagina) { autoRighePerPagina.getOrPut(p) { ArrayList() } }
 
     /** Misure di un tratto: lunghezza del percorso, lato maggiore del riquadro, percorso/corda (1 = dritto) e i due estremi. */
     private class Forma(val t: it.frumorn.tratto.data.Tratto, val lung: Float, val dim: Float, val rapporto: Float, val xa: Float, val ya: Float, val xb: Float, val yb: Float)
@@ -1098,28 +1100,34 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
      * misura sulle lettere curve del gruppo (C, O), cosi' le lettere grandi fatte di aste dritte
      * (I, A, E, L) non vengono scambiate per righe.
      */
-    private fun filtraScrittura(tratti: List<it.frumorn.tratto.data.Tratto>): List<it.frumorn.tratto.data.Tratto> {
+    private fun filtraScrittura(
+        tratti: List<it.frumorn.tratto.data.Tratto>,
+        pagina: it.frumorn.tratto.editor.PaginaViva,
+    ): List<it.frumorn.tratto.data.Tratto> {
         val forme = tratti.filter { it.quanti > 1 }.map { forma(it) }
         if (forme.isEmpty()) return emptyList()
-        val ora = System.currentTimeMillis()
-        autoRighe.removeAll { ora - it.quando > 20_000L }
-        val curve = forme.filter { it.rapporto >= 1.25f }
-        val riferimento = if (curve.isNotEmpty()) curve.map { it.dim }.sorted().let { it[it.size / 2] } else 100f
-        val righe = forme.filter { it.lung >= RIGA_LUNGA && it.rapporto < 1.25f && it.lung > 2.2f * riferimento }
-        righe.forEach { autoRighe += Riga(it.xa, it.ya, it.xb, it.yb, ora) }
-        return forme.filter { f ->
-            if (f in righe) return@filter false
-            if (autoRighe.isNotEmpty() && f.lung < PUNTA_LUNGA && f.dim < 90f && f.rapporto < 1.7f) {
-                val n = f.t.quanti
-                val c = it.frumorn.tratto.data.Tratto.CAMPI
-                fun vicino(x: Float, y: Float): Boolean {
-                    for (i in 0 until n) if (kotlin.math.hypot(f.t.punti[i * c] - x, f.t.punti[i * c + 1] - y) < 28f) return true
-                    return false
+        val righeNote = righeDi(pagina)
+        return synchronized(righeNote) {
+            val ora = System.currentTimeMillis()
+            righeNote.removeAll { ora - it.quando > 20_000L }
+            val curve = forme.filter { it.rapporto >= 1.25f }
+            val riferimento = if (curve.isNotEmpty()) curve.map { it.dim }.sorted().let { it[it.size / 2] } else 100f
+            val righe = forme.filter { it.lung >= RIGA_LUNGA && it.rapporto < 1.25f && it.lung > 2.2f * riferimento }
+            righe.forEach { righeNote += Riga(it.xa, it.ya, it.xb, it.yb, ora) }
+            forme.filter { f ->
+                if (f in righe) return@filter false
+                if (righeNote.isNotEmpty() && f.lung < PUNTA_LUNGA && f.dim < 90f && f.rapporto < 1.7f) {
+                    val n = f.t.quanti
+                    val c = it.frumorn.tratto.data.Tratto.CAMPI
+                    fun vicino(x: Float, y: Float): Boolean {
+                        for (i in 0 until n) if (kotlin.math.hypot(f.t.punti[i * c] - x, f.t.punti[i * c + 1] - y) < 28f) return true
+                        return false
+                    }
+                    if (righeNote.any { vicino(it.xa, it.ya) || vicino(it.xb, it.yb) }) return@filter false
                 }
-                if (autoRighe.any { vicino(it.xa, it.ya) || vicino(it.xb, it.yb) }) return@filter false
-            }
-            true
-        }.map { it.t }
+                true
+            }.map { it.t }
+        }
     }
 
     private suspend fun convertiAuto(v: EditorView, p: it.frumorn.tratto.editor.PaginaViva, ids: Set<Long>): Boolean {
@@ -1127,7 +1135,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         if (chiusa || d.pagine.none { it === p }) return false
         val tutti = synchronized(p) { p.tratti.filter { it.id in ids } }
         // Righe e frecce restano tratti: si converte solo quello che sembra scrittura.
-        val tratti = filtraScrittura(tutti)
+        val tratti = filtraScrittura(tutti, p)
         if (tratti.isEmpty()) return false
         val idLetti = tratti.mapTo(HashSet()) { it.id }
         val testo = try {
@@ -1296,6 +1304,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         lettoreLibro.esci()
         salvaAppuntiOra()
         autoLavoro?.cancel()
+        synchronized(autoRighePerPagina) { autoRighePerPagina.clear() }
         suggerimento.nascondi()
         salvataggio?.cancel()
         val d = documento
