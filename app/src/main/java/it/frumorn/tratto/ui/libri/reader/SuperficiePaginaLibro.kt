@@ -108,9 +108,8 @@ class SuperficiePaginaLibro(
     }
 
     override fun onDetachedFromWindow() {
-        // La superficie può essere rimossa dalla UI mentre la sessione rimane viva.
-        // Le bitmap locali sono cache: il motore centrale conserva il proprio cache condiviso.
-        livelloPdf?.let { it.liberaRiferimenti() }
+        // Non invalidare i riferimenti: Compose può staccare e riattaccare temporaneamente
+        // l'host durante una transizione o una riconfigurazione della finestra.
         super.onDetachedFromWindow()
     }
 
