@@ -203,7 +203,7 @@ class Archivio(
         val id = nuovoId()
         val elenco = pagine(libroId).map { Pagina(nuovoId(), Sfondo.RIGHE, larghezza = it.larghezza, altezza = it.altezza) }
         salvaPagine(id, elenco)
-        val info = NotaInfo(id, "Appunti di " + libro.titolo, libro.cartellaId, ora, ora, false, elenco.size, Sfondo.RIGHE, conPdf = false, libroId = libroId)
+        val info = NotaInfo(id, "Appunti di " + libro.titolo, null, ora, ora, false, elenco.size, Sfondo.RIGHE, conPdf = false, libroId = libroId)
         _note.update { listOf(info) + it }
         aggiorna(libroId) { it.copy(appuntiId = id) }
         return info

@@ -3,8 +3,7 @@
 Menu «Altro» di una nota da PDF › **Leggi come libro** (di nuovo: «Esci dalla modalita' libro»).
 
 ## Cosa fa
-- **Orizzontale**: doppia pagina vera, con la copertina da sola e poi 1-2, 3-4… Ogni pagina e' intera nel suo pannello.
-- **Verticale**: una pagina alla volta.
+- **Sempre pagina singola**: in verticale e in orizzontale viene mostrata una sola pagina PDF, adattata all'area disponibile.
 - **Sfogliare**: frecce e cursore in basso; i PDF restano sempre a pagina singola anche in orizzontale. Con due dita si ingrandisce, restando dentro la pagina.
 - **Scrivere e sottolineare**: gli strumenti di scrittura si usano direttamente sulla pagina.
 - **Mano / Link**: trascina per spostare la pagina; un tocco su un collegamento PDF incorporato lo segue. I link web chiedono conferma prima di aprire il browser.
@@ -13,8 +12,7 @@ Menu «Altro» di una nota da PDF › **Leggi come libro** (di nuovo: «Esci dal
 
 ## Come e' fatto
 - `FoglioView.soloPagina` (`mostraSoloPagina` / `mostraTuttePagine`): la vista mostra una sola pagina, scorre solo dentro di lei e ignora i tocchi sulle altre.
-- `SessioneEditor`: una seconda `EditorView` sullo stesso `Documento` (con il suo `PdfSfondo`), strumenti e colori copiati dalla principale;
-  `Documento.alCambio` ridisegna entrambe.
+- `SessioneEditor`: la vista principale mostra la pagina corrente del PDF e usa un solo `PdfSfondo`; non viene creata una seconda superficie per la pagina destra.
 - `LibroUi`: la vista principale sta sempre nello stesso punto dell'albero, anche fuori dalla modalita' libro.
 
 ## Appunti sopra la pagina (fase 3)
@@ -38,10 +36,7 @@ In modalita' libro le barre di sistema si nascondono (si riaffacciano scorrendo 
 ## Libri sempre libri (fase 5)
 - Ogni PDF importato si apre **direttamente in modalita' libro**, ripartendo dall'ultima pagina letta. In libreria porta l'etichetta «Libro».
 - Se un PDF lo vuoi come foglio normale: menu «Altro» › «Esci dalla modalita' libro». La scelta resta per quella nota («Leggi come libro» la riattiva).
-- Doppia pagina: le due pagine stanno contro il dorso (si toccano quasi al centro) e hanno la stessa misura e la stessa altezza, sotto la barra degli strumenti.
-  Prima solo la vista principale conosceva l'altezza della barra: quella di destra si centrava su tutto lo schermo e finiva piu' in alto.
-  Ora `SessioneEditor.impostaSpazioSopra` la da' a tutte le viste, e `FoglioView.dorso` allinea la pagina al dorso.
-- **Zoom unito**: in doppia pagina pizzico e scorrimento muovono le due pagine insieme, come un unico foglio largo due pannelli (`FoglioView.compagno`). Vale anche per i due fogli di appunti.
+- La vecchia modalità a doppia pagina è stata rimossa: il lettore usa una sola pagina e un solo stato di zoom, indipendentemente dall'orientamento del tablet.
 
 ## Muoversi nel libro (fase 6)
 Barra in basso: **elenco** (pagine, indice, segnalibri, segni), **segnalibro**, frecce, cursore, **numero di pagina** (toccandolo si apre «Vai a pagina»).

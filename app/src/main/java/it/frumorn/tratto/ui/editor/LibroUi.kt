@@ -103,10 +103,10 @@ private fun SchermoIntero(attivo: Boolean) {
 }
 
 /**
- * Il centro dell'editor. Fuori dalla modalita' libro e' la vista di sempre (tutte le pagine in colonna);
- * nella modalita' libro: due pagine affiancate in orizzontale, una sola in verticale, con la barra per sfogliare.
- * Sopra ogni pagina puo' stare il suo foglio di appunti, che la copre: si apre con la linguetta in alto.
- * La vista principale sta sempre nello stesso punto dell'albero, cosi' non cambia mai "genitore".
+ * Il centro dell'editor. Fuori dalla modalita' libro mostra le pagine in colonna; in modalita' libro
+ * mostra sempre una sola pagina PDF, anche in orizzontale, con la barra per sfogliare.
+ * Sopra la pagina puo' stare il relativo foglio di appunti. La vista principale resta nello stesso
+ * punto dell'albero Compose, cosi' non cambia mai "genitore".
  */
 @Composable
 fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {

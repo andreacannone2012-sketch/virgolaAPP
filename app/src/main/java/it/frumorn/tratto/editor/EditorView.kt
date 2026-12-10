@@ -303,10 +303,10 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                     !gommaAttiva(e) && e.eventTime - tUp <= 350L && hypot(e.x - xUp, e.y - yUp) <= 24f * resources.displayMetrics.density
                 val maniglia = if (strumenti.strumento == Strumento.LAZO || strumenti.strumento == Strumento.TESTO) manigliaSotto(e.x, e.y) else NESSUNA
                 gesto = when {
-                    chiusa && !gommaAttiva(e) -> Gesto.NESSUNO
+                    chiusa -> Gesto.NESSUNO
                     doppio -> Gesto.NESSUNO.also { provaDoppioTocco(e.x, e.y) }
-                    gommaAttiva(e) -> Gesto.GOMMA.also { iniziaGomma(e) }
                     strumenti.strumento == Strumento.MANO -> Gesto.MANO.also { manoX = e.x; manoY = e.y; manoSpostata = false }
+                    gommaAttiva(e) -> Gesto.GOMMA.also { iniziaGomma(e) }
                     selezione?.let { dentroManiglia(e.x, e.y, it) } == true -> Gesto.SCALA_SELEZIONE.also { iniziaTrasforma(e, scala = true) }
                     selezione?.let { dentroSelezione(e.x, e.y, it) } == true -> Gesto.SPOSTA_SELEZIONE.also { iniziaTrasforma(e, scala = false) }
                     maniglia != NESSUNA -> Gesto.OGGETTO.also { iniziaOggetto(e.x, e.y, maniglia) }

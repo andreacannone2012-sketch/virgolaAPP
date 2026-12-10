@@ -4,7 +4,6 @@ import it.frumorn.tratto.pdf.EsportaLibro
 import it.frumorn.tratto.pdf.IndicePdf
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -195,8 +194,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Apre il link PDF identificato dal tocco nello strumento Mano/Link. */
     private fun toccaCollegamentoPdf(paginaPdf: Int, x: Float, y: Float) {
         val motore = pdf ?: return
-        if (Build.VERSION.SDK_INT < 35) {
-            android.widget.Toast.makeText(context, "I collegamenti PDF richiedono Android 15 o successivo.", android.widget.Toast.LENGTH_LONG).show()
+        if (!PdfSfondo.collegamentiDisponibili) {
+            android.widget.Toast.makeText(context, "I collegamenti PDF richiedono Android 15 o un aggiornamento di sistema compatibile.", android.widget.Toast.LENGTH_LONG).show()
             return
         }
         motore.collegamento(paginaPdf, x, y) { collegamento ->
@@ -205,7 +204,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                     is PdfSfondo.Collegamento.Interno -> {
                         val destinazione = documento?.pagine?.indexOfFirst { it.pagina.pdfPagina == collegamento.pagina }
                             ?.takeIf { it >= 0 } ?: collegamento.pagina
-                        if (destinazione in 0 until numeroPagine) vaiALibro(destinazione, daSalto = true)
+                        if (destinazione in 0 until numeroPagine) {
+                            if (libro) vaiALibro(destinazione, daSalto = true)
+                            else vista.foglio.vaiAPagina(destinazione)
+                        }
                     }
                     is PdfSfondo.Collegamento.Esterno -> {
                         if (collegamento.uri.scheme.equals("http", true) || collegamento.uri.scheme.equals("https", true)) {
