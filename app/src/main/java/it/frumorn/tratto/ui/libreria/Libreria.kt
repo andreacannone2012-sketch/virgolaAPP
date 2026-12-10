@@ -458,7 +458,7 @@ private fun Intestazione(
                                     BottoneIcona(R.drawable.ic_drive_file_move, "Sposta") { menuSposta = true }
                                     DropdownMenu(menuSposta, { menuSposta = false }) {
                                         DropdownMenuItem(text = { Text("Nessun notebook") }, onClick = { menuSposta = false; onSposta(null) })
-                                        if (cartelle.isNotEmpty()) HorizontalDivider()
+                                        if (cartelle.isNotEmpty()) Spacer(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
                                         cartelle.forEach { cartella ->
                                             DropdownMenuItem(text = { Text(cartella.nome) }, onClick = { menuSposta = false; onSposta(cartella.id) })
                                         }
