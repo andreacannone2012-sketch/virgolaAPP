@@ -70,12 +70,26 @@ class Preferenze(context: Context) {
     /** Quando si e' letto un libro l'ultima volta (ms, 0 = mai): la libreria mette in cima quelli in corso. */
     fun ultimaLetturaLibro(id: String): Long = sp.getLong("libro_letto_$id", 0L)
 
-    /** Zoom e punto centrale per pagina: i valori sono normalizzati rispetto al fit della finestra. */
+    /**
+     * Lo zoom è unico per libro; il punto centrale resta specifico della pagina, così si ritrova
+     * la stessa porzione quando si torna su una pagina già letta. I valori sono relativi al fit.
+     *
+     * Migrazione: le versioni precedenti salvavano anche lo zoom per pagina. Se non esiste ancora
+     * quello globale, si usa il valore della pagina aperta per inizializzarlo senza perdere lo stato.
+     */
     fun vistaLibro(id: String, pagina: Int): VistaLibroSalvata? {
         val prefisso = "libro_vista_${id}_${pagina}_"
-        if (!sp.contains(prefisso + "zoom")) return null
+        val chiaveZoomLibro = "libro_zoom_${id}"
+        val zoom = if (sp.contains(chiaveZoomLibro)) {
+            sp.getFloat(chiaveZoomLibro, 1f).coerceIn(1f, 6f)
+        } else {
+            if (!sp.contains(prefisso + "zoom")) return null
+            sp.getFloat(prefisso + "zoom", 1f).coerceIn(1f, 6f).also { primoZoom ->
+                sp.edit { putFloat(chiaveZoomLibro, primoZoom) }
+            }
+        }
         return VistaLibroSalvata(
-            zoomRelativo = sp.getFloat(prefisso + "zoom", 1f).coerceIn(1f, 6f),
+            zoomRelativo = zoom,
             centroX = sp.getFloat(prefisso + "x", 0.5f).coerceIn(0f, 1f),
             centroY = sp.getFloat(prefisso + "y", 0.5f).coerceIn(0f, 1f),
         )
@@ -84,7 +98,7 @@ class Preferenze(context: Context) {
     fun salvaVistaLibro(id: String, pagina: Int, vista: VistaLibroSalvata) {
         val prefisso = "libro_vista_${id}_${pagina}_"
         sp.edit {
-            putFloat(prefisso + "zoom", vista.zoomRelativo.coerceIn(1f, 6f))
+            putFloat("libro_zoom_${id}", vista.zoomRelativo.coerceIn(1f, 6f))
             putFloat(prefisso + "x", vista.centroX.coerceIn(0f, 1f))
             putFloat(prefisso + "y", vista.centroY.coerceIn(0f, 1f))
         }
@@ -133,7 +147,7 @@ class Preferenze(context: Context) {
         sp.edit {
             putStringSet("pdf_normali", pdfNormali.toSet())
             remove("libro_pagina_$id"); remove("libro_letto_$id"); remove("libro_segnalibri_$id"); remove("libro_scarto_$id"); remove("libro_doppia_$id"); remove("libro_segnalibri_etichette_$id")
-            remove("libro_appunti_aperto_$id"); remove("libro_appunti_larghezza_$id")
+            remove("libro_appunti_aperto_$id"); remove("libro_appunti_larghezza_$id"); remove("libro_zoom_$id")
             sp.all.keys.filter { it.startsWith("libro_vista_${id}_") }.forEach { chiave -> remove(chiave) }
         }
     }
