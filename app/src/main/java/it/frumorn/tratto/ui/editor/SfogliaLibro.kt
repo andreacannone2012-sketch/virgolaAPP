@@ -44,6 +44,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import it.frumorn.tratto.R
 import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.ui.libri.ui.IconaAzioneLibro
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -151,7 +152,7 @@ private fun Segnalibri(s: SessioneEditor, vai: (Int) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(pagine, key = { it }) { p ->
             RigaPagina(s, p, "Pagina ${s.nomePagina(p)}", null, { vai(p) }) {
-                BottoneIcona(R.drawable.ic_close, "Togli il segnalibro") { s.togliSegnalibro(p) }
+                BottoneIcona(IconaAzioneLibro.RIMUOVI_SEGNALIBRO.risorsa, "Togli il segnalibro") { s.togliSegnalibro(p) }
             }
         }
     }
