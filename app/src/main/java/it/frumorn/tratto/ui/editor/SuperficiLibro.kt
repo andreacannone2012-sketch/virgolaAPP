@@ -146,6 +146,9 @@ internal class SuperficiLibro(
 
     fun chiudi() {
         scollegaTutte()
+        vistaDestra?.release()
+        appuntiSinistra?.release()
+        appuntiDestra?.release()
         motorePdf?.close()
         motorePdf = null
         vistaDestra = null
