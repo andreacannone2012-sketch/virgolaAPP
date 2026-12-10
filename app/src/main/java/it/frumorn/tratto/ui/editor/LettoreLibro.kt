@@ -48,6 +48,7 @@ internal class LettoreLibro(
     val pagina: Int get() = stato.pagina
     val doppiaPaginaPreferita: Boolean? get() = stato.doppiaPagina
     val segnalibri: Set<Int> get() = stato.segnalibri
+    val etichetteSegnalibri: Map<Int, String> get() = stato.etichetteSegnalibri
     val scartoNumeri: Int get() = stato.scartoNumeri
     val saltoPrecedente: Int? get() = stato.saltoPrecedente
 
@@ -106,6 +107,8 @@ internal class LettoreLibro(
     fun alternaSegnalibro(pagine: List<Int>, numeroPagine: Int) =
         stato.alternaSegnalibro(pagine, numeroPagine)
     fun togliSegnalibro(p: Int) = stato.togliSegnalibro(p)
+    fun etichettaSegnalibro(p: Int): String? = stato.etichettaSegnalibro(p)
+    fun impostaEtichettaSegnalibro(p: Int, valore: String) = stato.impostaEtichettaSegnalibro(p, valore)
 
     fun impostaDita(attivo: Boolean) = superfici.impostaDita(attivo)
     fun impostaStrumenti(strumenti: StatoStrumenti) = superfici.impostaStrumenti(strumenti)
