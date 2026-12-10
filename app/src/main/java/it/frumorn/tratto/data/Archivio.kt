@@ -139,6 +139,20 @@ class Archivio(
     fun fileAnteprima(id: String) = File(cartellaNota(id), "anteprima.webp")
     fun filePdf(id: String) = File(cartellaNota(id), "allegato.pdf")
 
+    /** Miniatura WebP persistente di una pagina, separata per larghezza di rendering. */
+    fun fileMiniaturaPagina(notaId: String, paginaId: String, larghezza: Int): File {
+        require(idSicuro(notaId) && idSicuro(paginaId)) { "Id nota/pagina non valido" }
+        val px = larghezza.coerceIn(64, 1200)
+        return File(cartellaNota(notaId), "miniature/$paginaId@$px.webp")
+    }
+
+    /** Invalida solo la pagina cambiata e la copertina della nota quando cambia la prima pagina. */
+    private fun invalidaMiniaturaPagina(notaId: String, paginaId: String) {
+        val cartella = File(cartellaNota(notaId), "miniature")
+        cartella.listFiles()?.filter { it.name.startsWith("$paginaId@") }?.forEach { it.delete() }
+        if (pagine(notaId).firstOrNull()?.id == paginaId) fileAnteprima(notaId).delete()
+    }
+
     /** Gli id di pagina finiscono nel nome del file: quelli non sicuri (con / o ..) vengono rifiutati. */
     private fun filePagina(notaId: String, paginaId: String): File {
         require(idSicuro(paginaId)) { "Id di pagina non valido" }
@@ -217,6 +231,9 @@ class Archivio(
 
     fun salvaPagine(notaId: String, pagine: List<Pagina>) {
         scriviAtomico(File(cartellaNota(notaId), "nota.json"), scriviPagine(pagine).toByteArray())
+        // Ordine e composizione della nota possono essere cambiati: nessuna miniatura precedente e' affidabile.
+        File(cartellaNota(notaId), "miniature").deleteRecursively()
+        fileAnteprima(notaId).delete()
         aggiorna(notaId) { it.copy(pagine = pagine.size) }
     }
 
@@ -234,12 +251,14 @@ class Archivio(
 
     fun salvaTratti(notaId: String, paginaId: String, tratti: List<Tratto>) {
         FormatoPagina.scrivi(filePagina(notaId, paginaId), tratti)
+        invalidaMiniaturaPagina(notaId, paginaId)
         tocca(notaId)
     }
 
     fun eliminaPagina(notaId: String, paginaId: String) {
         filePagina(notaId, paginaId).delete()
         fileOggetti(notaId, paginaId).delete()
+        invalidaMiniaturaPagina(notaId, paginaId)
     }
 
     /** Cancella i file delle pagine che non fanno piu' parte della nota. */
@@ -270,6 +289,7 @@ class Archivio(
     fun salvaOggetti(notaId: String, paginaId: String, oggetti: List<Oggetto>) {
         val f = fileOggetti(notaId, paginaId)
         if (oggetti.isEmpty()) f.delete() else scriviAtomico(f, FormatoOggetti.scrivi(oggetti).toByteArray())
+        invalidaMiniaturaPagina(notaId, paginaId)
         tocca(notaId)
     }
 

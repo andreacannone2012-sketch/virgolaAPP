@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -110,7 +111,9 @@ private fun Pagine(s: SessioneEditor, vai: (Int) -> Unit) {
                     border = BorderStroke(if (attuale) 3.dp else 1.dp, if (attuale) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        miniatura(s, i, 240)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                        val immagine = miniatura(s, i, 240)
+                        if (immagine != null) Image(immagine, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        else CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                     }
                 }
                 Text((if (segnata) "★ " else "") + s.nomePagina(i), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))

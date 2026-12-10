@@ -154,7 +154,7 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                 
                 // Poi: altre anteprime mancanti (massimo 10), ordinate per data di modifica più recente
                 for (n in archivio.note.value
-                    .filter { !archivio.fileAnteprima(it.id).exists() }
+                    .filter { !it.inLibri && !archivio.fileAnteprima(it.id).exists() }
                     .sortedByDescending { it.modificata }
                     .take(10)) {
                     // Con timeout per non bloccare troppo: 5 secondi massimo per nota.
@@ -165,9 +165,6 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                             val f = archivio.filePdf(n.id)
                             val pdf = if (f.exists()) PdfSfondo(f) {} else null
                             pdf.use { sfondo ->
-                                if (sfondo != null && d.pagine.firstOrNull()?.pagina?.pdfPagina == 0) {
-                                    repeat(10) { if (sfondo.immagine(0, Anteprima.LARGHEZZA_PX) == null) Thread.sleep(50) }
-                                }
                                 Anteprima.crea(archivio, d, sfondo)
                             }
                             true

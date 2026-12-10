@@ -18,11 +18,14 @@ object Anteprima {
 
     fun crea(archivio: Archivio, doc: Documento, pdf: PdfSfondo?) {
         val p = doc.pagine.firstOrNull() ?: return
+        if (p.pagina.pdfPagina >= 0 && pdf?.immagineAttesa(p.pagina.pdfPagina, LARGHEZZA_PX) == null) return
         val bmp = disegna(doc, p, pdf, LARGHEZZA_PX)
         val file = archivio.fileAnteprima(doc.info.id)
         val tmp = File(file.parentFile, "anteprima.tmp")
-        tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }
-        tmp.renameTo(file)
+        runCatching {
+            tmp.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, out); out.flush() }
+            if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true).also { tmp.delete() }
+        }
         bmp.recycle()
     }
 

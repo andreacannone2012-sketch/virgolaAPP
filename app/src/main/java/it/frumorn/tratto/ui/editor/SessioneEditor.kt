@@ -3,6 +3,8 @@ package it.frumorn.tratto.ui.editor
 import it.frumorn.tratto.pdf.EsportaLibro
 import it.frumorn.tratto.pdf.IndicePdf
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.Intent
 import android.view.View
 import androidx.compose.runtime.getValue
@@ -724,10 +726,28 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     val numeroPagine: Int get() = documento?.pagine?.size ?: 0
 
     /** Una pagina rimpicciolita per il pannello delle pagine. Da chiamare fuori dal thread principale. */
-    fun miniatura(i: Int, larghezza: Int): android.graphics.Bitmap? {
+    fun miniatura(i: Int, larghezza: Int): Bitmap? {
         val d = documento ?: return null
         val p = d.pagine.getOrNull(i) ?: return null
-        return runCatching { Anteprima.disegna(d, p, pdf, larghezza) }.getOrNull()
+        val archivio = stato.archivio
+        val file = runCatching { archivio.fileMiniaturaPagina(id, p.pagina.id, larghezza) }.getOrNull() ?: return null
+        synchronized(p) {
+            if (file.exists() && file.length() > 0) {
+                BitmapFactory.decodeFile(file.path)?.let { return it }
+                file.delete()
+            }
+            val sfondoPronto = p.pagina.pdfPagina < 0 ||
+                (pdf?.immagineAttesa(p.pagina.pdfPagina, larghezza) != null)
+            if (p.pagina.pdfPagina >= 0 && !sfondoPronto) return null
+            val bmp = runCatching { Anteprima.disegna(d, p, pdf, larghezza) }.getOrNull() ?: return null
+            runCatching {
+                file.parentFile?.mkdirs()
+                val tmp = File(file.parentFile, file.name + ".tmp")
+                tmp.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 78, out); out.flush() }
+                if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true).also { tmp.delete() }
+            }
+            return bmp
+        }
     }
 
     private fun chiudiPerPagine() {

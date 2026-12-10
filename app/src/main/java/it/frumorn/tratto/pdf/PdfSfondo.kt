@@ -85,6 +85,19 @@ class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
                 ?.let { Collegamento.Esterno(it.uri) }
         }
 
+    /** Attende un rendering destinato a miniature/anteprime (da chiamare solo su thread di lavoro). */
+    fun immagineAttesa(pagina: Int, larghezzaPx: Int, timeoutMs: Long = 2200L): Bitmap? {
+        val scadenza = SystemClock.uptimeMillis() + timeoutMs.coerceAtLeast(0L)
+        while (!chiuso && SystemClock.uptimeMillis() <= scadenza && !Thread.currentThread().isInterrupted) {
+            immagine(pagina, larghezzaPx)?.let { return it }
+            try { Thread.sleep(24L) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return null
+            }
+        }
+        return if (!chiuso) immagine(pagina, larghezzaPx) else null
+    }
+
     /** Restituisce subito l'immagine migliore disponibile e, se serve, ne chiede una piu' nitida. */
     fun immagine(pagina: Int, larghezzaPx: Int): Bitmap? {
         val gradino = gradino(larghezzaPx)
