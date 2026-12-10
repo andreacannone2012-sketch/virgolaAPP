@@ -5,9 +5,10 @@ Menu «Altro» di una nota da PDF › **Leggi come libro** (di nuovo: «Esci dal
 ## Cosa fa
 - **Orizzontale**: doppia pagina vera, con la copertina da sola e poi 1-2, 3-4… Ogni pagina e' intera nel suo pannello.
 - **Verticale**: una pagina alla volta.
-- **Sfogliare**: frecce e cursore in basso (la pagina si adatta al pannello a ogni cambio; con due dita si ingrandisce, restando dentro la pagina).
-- **Scrivere e sottolineare**: gli strumenti di sempre, a mano libera, su tutte e due le pagine.
-- **Appunti**: entrando si crea la nota «Appunti di <libro>» (una pagina a righe per ogni pagina, della stessa altezza).
+- **Sfogliare**: frecce e cursore in basso; i PDF restano sempre a pagina singola anche in orizzontale. Con due dita si ingrandisce, restando dentro la pagina.
+- **Scrivere e sottolineare**: gli strumenti di scrittura si usano direttamente sulla pagina.
+- **Mano / Link**: trascina per spostare la pagina; un tocco su un collegamento PDF incorporato lo segue. I link web chiedono conferma prima di aprire il browser.
+- **Appunti**: la nota «Appunti di <libro>» viene creata solo quando si sceglie esplicitamente «Crea gli appunti»; le aperture successive riutilizzano quella collegata.
   Il collegamento sta nell'indice: `NotaInfo.appuntiId` sul libro e `NotaInfo.libroId` sugli appunti (campi opzionali, i vecchi indici si leggono).
 
 ## Come e' fatto

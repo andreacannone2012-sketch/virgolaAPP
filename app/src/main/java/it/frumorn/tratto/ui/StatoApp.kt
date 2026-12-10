@@ -213,14 +213,17 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                         val pagine = PdfSfondo.dimensioni(tmp)
                         require(pagine.isNotEmpty()) { "Il PDF non ha pagine" }
                         val titolo = titoloDa(nomeFile(uri))
-                        val cartella = (filtro as? Filtro.InCartella)?.id
-                        archivio.notaDaPdf(titolo, cartella, { dest -> if (!tmp.renameTo(dest)) tmp.copyTo(dest, overwrite = true) }, pagine)
+                        archivio.notaDaPdf(titolo, { dest -> if (!tmp.renameTo(dest)) tmp.copyTo(dest, overwrite = true) }, pagine)
                     } finally {
                         tmp.delete()
                     }
                 }
             }
-            risultato.onSuccess { schermata = Schermata.Editor(it.id, "nuova") }
+            risultato.onSuccess {
+                // Un PDF importato entra solo nella sezione Libri: non eredita il notebook corrente.
+                filtro = Filtro.Libri
+                schermata = Schermata.Editor(it.id, "nuova")
+            }
                 .onFailure {
                     android.util.Log.w("Importa", "PDF non importato", it)
                     Toast.makeText(context, "Non riesco ad aprire il PDF: potrebbe essere danneggiato, protetto da password o troppo pesante.", Toast.LENGTH_LONG).show()

@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.LruCache
+import it.frumorn.tratto.data.Foglio
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -64,12 +65,16 @@ class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
     @android.annotation.TargetApi(35)
     private fun cercaCollegamento(pagina: Int, x: Float, y: Float): Collegamento? =
         renderer.openPage(pagina).use { p ->
-            val interno = p.gotoLinks.firstOrNull { link -> link.bounds.any { it.contains(x, y) } }
+            // Le pagine dell'editor sono larghe 1000 unita'; PdfRenderer espone le coordinate in punti PDF.
+            val puntiPerUnita = p.width.toFloat() / Foglio.LARGHEZZA
+            val xPunti = x * puntiPerUnita
+            val yPunti = y * puntiPerUnita
+            val interno = p.gotoLinks.firstOrNull { link -> link.bounds.any { it.contains(xPunti, yPunti) } }
             if (interno != null) {
                 val d = interno.destination
                 return@use Collegamento.Interno(d.pageNumber, d.xCoordinate, d.yCoordinate, d.zoom)
             }
-            p.linkContents.firstOrNull { link -> link.bounds.any { it.contains(x, y) } }
+            p.linkContents.firstOrNull { link -> link.bounds.any { it.contains(xPunti, yPunti) } }
                 ?.let { Collegamento.Esterno(it.uri) }
         }
 

@@ -175,7 +175,7 @@ class Archivio(
     }
 
     /** Crea una nota a partire da un PDF: una pagina di Tratto per ogni pagina del PDF. */
-    fun notaDaPdf(titolo: String, cartellaId: String?, copiaPdf: (File) -> Unit, pagine: List<Pair<Float, Float>>): NotaInfo {
+    fun notaDaPdf(titolo: String, copiaPdf: (File) -> Unit, pagine: List<Pair<Float, Float>>): NotaInfo {
         val ora = System.currentTimeMillis()
         val id = nuovoId()
         copiaPdf(filePdf(id).also { it.parentFile?.mkdirs() })
@@ -184,7 +184,8 @@ class Archivio(
             Pagina(nuovoId(), Sfondo.BIANCO, pdfPagina = i, larghezza = Foglio.LARGHEZZA, altezza = Foglio.LARGHEZZA * (if (w > 0f && h > 0f && (h / w).isFinite()) h / w else 1.414f))
         }
         salvaPagine(id, elenco)
-        val info = NotaInfo(id, titolo, cartellaId, ora, ora, false, elenco.size, Sfondo.BIANCO, conPdf = true)
+        // I PDF sono libri: non appartengono ai notebook né alla home delle note sciolte.
+        val info = NotaInfo(id, titolo, null, ora, ora, false, elenco.size, Sfondo.BIANCO, conPdf = true, inLibri = true)
         _note.update { listOf(info) + it }
         salvaIndice()
         return info

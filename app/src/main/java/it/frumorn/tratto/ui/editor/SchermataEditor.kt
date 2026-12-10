@@ -527,7 +527,7 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
             BottoneIcona(R.drawable.ic_title, "Testo", selezionato = st.strumento == Strumento.TESTO, intenso = true) {
                 if (st.strumento == Strumento.TESTO) onPannello(!pannelloAperto) else s.cambiaStrumenti(st.copy(strumento = Strumento.TESTO))
             }
-            BottoneIcona(R.drawable.ic_open_with, "Mano / Link", selezionato = st.strumento == Strumento.MANO, intenso = true) {
+            BottoneIcona(R.drawable.ic_pan_tool, "Mano / Link", selezionato = st.strumento == Strumento.MANO, intenso = true) {
                 if (st.strumento == Strumento.MANO) onPannello(!pannelloAperto) else s.cambiaStrumenti(st.copy(strumento = Strumento.MANO))
             }
             // Si accende e si spegne come uno strumento; serve il riconoscimento della scrittura (non c'e' nella versione libera).
