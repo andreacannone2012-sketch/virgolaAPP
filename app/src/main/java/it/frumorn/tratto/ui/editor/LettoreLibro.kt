@@ -3,7 +3,6 @@ package it.frumorn.tratto.ui.editor
 import android.content.Context
 import android.graphics.RectF
 import it.frumorn.tratto.data.Archivio
-import it.frumorn.tratto.data.NotaInfo
 import it.frumorn.tratto.data.Preferenze
 import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.editor.EditorView
@@ -57,8 +56,8 @@ internal class LettoreLibro(
         superfici.preparaLibro()
         superfici.copiaColori()
         aperto = true
-        // Il primo layout viene deciso da LibroUi, che conosce l'orientamento reale del contenitore.
-        superfici.collegaLibro()
+        // Il collegamento tra le pagine viene creato da preparaLayout(), dopo aver letto
+        // orientamento e preferenza: in modalità singola le due superfici restano scollegate.
     }
 
     /** Layout manuale per questo PDF, oppure automatico quando la preferenza e' null. */
