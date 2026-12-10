@@ -48,11 +48,12 @@ object RicercaTestoPdf {
         return Risultato(pagina, prefisso + testo.substring(inizio, fine).trim() + suffisso, conteggio)
     }
 
-    suspend fun cerca(context: Context, file: File, query: String): List<Risultato> =
+    suspend fun cerca(context: Context, file: File, query: String, paginaDocumento: Int, paginaPdf: Int): List<Risultato> =
         withContext(Dispatchers.IO) {
             val cercato = query.trim()
             require(cercato.length >= 2) { "Inserisci almeno due caratteri." }
             require(file.isFile && file.canRead()) { "Il PDF non è disponibile." }
+            require(paginaDocumento >= 0 && paginaPdf >= 0) { "La pagina corrente non è disponibile nel PDF." }
             if (!PDFBoxResourceLoader.isReady()) PDFBoxResourceLoader.init(context.applicationContext)
 
             PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly()).use { documento ->
@@ -61,16 +62,11 @@ object RicercaTestoPdf {
                     sortByPosition = true
                     suppressDuplicateOverlappingText = true
                 }
-                for (pagina in 0 until documento.numberOfPages) {
-                    currentCoroutineContext().ensureActive()
-                    stripper.startPage = pagina + 1
-                    stripper.endPage = pagina + 1
-                    val risultato = analizzaTesto(pagina, stripper.getText(documento), cercato)
-                    if (risultato != null) {
-                        risultati += risultato
-                        if (risultati.size >= MASSIMO_RISULTATI) break
-                    }
-                }
+                require(paginaPdf < documento.numberOfPages) { "La pagina corrente non esiste nel PDF." }
+                currentCoroutineContext().ensureActive()
+                stripper.startPage = paginaPdf + 1
+                stripper.endPage = paginaPdf + 1
+                analizzaTesto(paginaDocumento, stripper.getText(documento), cercato)?.let(risultati::add)
                 risultati
             }
         }
