@@ -85,6 +85,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -668,7 +669,25 @@ private fun SharedTransitionScope.SchedaNota(
                 ),
         ) {
             val img = anteprima(stato, n)
-            if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (img != null) {
+                Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                // La card non resta bianca durante il caricamento della copertina dal disco.
+                Box(
+                    Modifier.fillMaxSize().background(colori.paper.copy(alpha = 0.96f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icona(R.drawable.ic_draw, null, dimensione = 34.dp, tinta = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f))
+                        Spacer(Modifier.height(10.dp))
+                        CircularProgressIndicator(
+                            Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                        )
+                    }
+                }
+            }
             val letta = if (n.inLibri && n.pagine > 1) stato.preferenze.paginaLibro(n.id).coerceIn(0, n.pagine - 1) else 0
             // Libro iniziato: a che punto sei (pagina), cosi' si vede subito cosa riprendere. Pillola del colore primario: si legge su qualunque copertina.
             if (letta > 0) Text(
