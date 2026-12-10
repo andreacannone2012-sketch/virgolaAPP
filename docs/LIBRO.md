@@ -3,11 +3,11 @@
 Menu «Altro» di una nota da PDF › **Leggi come libro** (di nuovo: «Esci dalla modalita' libro»).
 
 ## Cosa fa
-- **Pagina singola o doppia**: il layout automatico usa la doppia pagina in orizzontale e la singola in verticale. Il pulsante nella barra permette di fissare singola o doppia per quel PDF; per tornare all'automatico si cancella la preferenza.
+- **Pagina singola o doppia**: il layout automatico usa la doppia pagina in orizzontale e la singola in verticale. Il pulsante nella barra permette di fissare singola o doppia per quel PDF; la scelta manuale viene ricordata anche dopo la rotazione.
 - **Sfogliare**: frecce e cursore in basso; nella doppia pagina si avanza o arretra di due pagine. Con due dita si ingrandisce mantenendo sincronizzate le due pagine.
 - **Scrivere e sottolineare**: gli strumenti di scrittura si usano direttamente sulla pagina.
 - **Mano / Link**: trascina per spostare la pagina senza scrivere o cancellare; un tocco su un collegamento PDF incorporato lo segue. I link web chiedono conferma prima di aprire il browser. Sono riconosciuti i link inseriti come annotazioni nel PDF; URL stampati come semplice testo e codici QR non sono ancora attivi.
-- **Miniature**: le miniature di pagina sono memorizzate in WebP sul dispositivo e invalidate quando cambia la pagina; una pagina PDF non viene messa in cache finche' il suo sfondo non e' stato renderizzato.
+- **Miniature**: copertine e miniature di pagina sono memorizzate in WebP sul dispositivo. Per il PDF viene rasterizzata direttamente la pagina corretta e poi vengono sovrapposti tratti, immagini e testo: la miniatura non dipende dalla cache asincrona del lettore.
 - **Appunti**: la nota «Appunti di <libro>» viene creata solo quando si sceglie esplicitamente «Crea gli appunti»; le aperture successive riutilizzano quella collegata.
   Il collegamento sta nell'indice: `NotaInfo.appuntiId` sul libro e `NotaInfo.libroId` sugli appunti (campi opzionali, i vecchi indici si leggono).
 
@@ -34,7 +34,7 @@ Le pagine sono immagini (come le anteprime): il file pesa di piu' di un PDF norm
 In modalita' libro le barre di sistema si nascondono (si riaffacciano scorrendo dal bordo); la barra per sfogliare e' una pillola sopra la barra di navigazione.
 
 ## Limiti attuali
-- Oggetti, caselle di testo, lazo e le funzioni che dipendono dalla vista (testo automatico, calcoli) agiscono sulla pagina attualmente mostrata.
+- Oggetti, caselle di testo, lazo, trascrizione automatica e calcoli agiscono sulla pagina/superficie attualmente mostrata.
 - Girare pagina: frecce, cursore oppure scorrimento orizzontale con il dito quando la pagina e' interamente visibile.
 
 ## Libri sempre libri (fase 5)
