@@ -157,6 +157,7 @@ fun SharedTransitionScope.SchermataEditor(
     var ancoraPannello by remember { mutableStateOf<Rect?>(null) }
     var coloriSelezione by remember { mutableStateOf(false) }
     var ancoraColoriSelezione by remember { mutableStateOf<Rect?>(null) }
+    var ancoraTrascrizione by remember { mutableStateOf<Rect?>(null) }
     val forma = MaterialTheme.shapes.extraLarge
     val scegliImmagine = rememberSceltaImmagine(sessione)
 
@@ -165,6 +166,7 @@ fun SharedTransitionScope.SchermataEditor(
     androidx.activity.compose.BackHandler(enabled = sessione.campoTesto != null) { sessione.vista.chiudiTesto() }
     androidx.activity.compose.BackHandler(enabled = pannello) { pannello = false }
     androidx.activity.compose.BackHandler(enabled = coloriSelezione) { coloriSelezione = false }
+    androidx.activity.compose.BackHandler(enabled = sessione.trascrizione != null) { sessione.chiudiTrascrizione() }
 
     Box(
         Modifier
@@ -237,6 +239,7 @@ fun SharedTransitionScope.SchermataEditor(
                     coloriSelezione = aperto
                     if (ancora != null) ancoraColoriSelezione = ancora
                 },
+                onTrascriviAnchor = { ancoraTrascrizione = it },
             )
         }
 
@@ -270,15 +273,21 @@ fun SharedTransitionScope.SchermataEditor(
             }
         }
 
-        // Pannello della trascrizione, sopra la barra della selezione.
-        AnimatedVisibility(
-            visible = sessione.trascrizione != null,
-            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 124.dp),
-            enter = slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 } + fadeIn(),
-            exit = slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it / 2 } + fadeOut(),
-        ) {
-            DisposableEffect(Unit) { onDispose { maschere.remove("trascrizione") } }
-            PannelloTrascrizione(stato, sessione, Modifier.maschera("trascrizione"))
+        // Il pannello della trascrizione si apre vicino al comando che l'ha richiesto.
+        if (sessione.trascrizione != null) {
+            ancoraTrascrizione?.let { ancora ->
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = true,
+                    modifier = Modifier.fillMaxSize(),
+                    enter = scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeIn(tween(160)),
+                    exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.98f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
+                ) {
+                    DisposableEffect(Unit) { onDispose { maschere.remove("trascrizione") } }
+                    PannelloAncorato(ancora, larghezzaMassima = 560.dp) { pannelloModifier ->
+                        PannelloTrascrizione(stato, sessione, pannelloModifier.maschera("trascrizione"))
+                    }
+                }
+            }
         }
 
         // "Incolla" quando c'e' qualcosa negli appunti e il lazo e' attivo.
@@ -822,13 +831,20 @@ private fun BarraSelezione(
     modifier: Modifier,
     coloriAperti: Boolean,
     onColori: (Boolean, Rect?) -> Unit,
+    onTrascriviAnchor: (Rect) -> Unit,
 ) {
     var ancoraColore by remember { mutableStateOf<Rect?>(null) }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp, modifier = modifier) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Nella versione libera non c'e' il riconoscimento della scrittura.
-                if (Trascrittore.DISPONIBILE) AzioneSelezione(R.drawable.ic_text_fields, "Trascrivi") { s.trascrivi() }
+                if (Trascrittore.DISPONIBILE) {
+                    AzioneSelezione(
+                        R.drawable.ic_text_fields,
+                        "Trascrivi",
+                        modifier = Modifier.onGloballyPositioned { onTrascriviAnchor(it.boundsInRoot()) },
+                    ) { s.trascrivi() }
+                }
                 if (Lezioni.DISPONIBILE) AzioneSelezione(R.drawable.ic_auto_stories, "Spiega") { s.spiegaSelezione() }
                 AzioneSelezione(
                     R.drawable.ic_palette,
@@ -857,7 +873,7 @@ private fun PannelloTrascrizione(stato: StatoApp, s: SessioneEditor, modifier: M
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.width(560.dp),
     ) {
-        Column(Modifier.padding(20.dp)) {
+        Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icona(R.drawable.ic_text_fields, null, tinta = MaterialTheme.colorScheme.accentoTesto)
                 Spacer(Modifier.width(10.dp))
