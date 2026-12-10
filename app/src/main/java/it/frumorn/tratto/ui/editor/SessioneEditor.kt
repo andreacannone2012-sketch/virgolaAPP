@@ -5,6 +5,7 @@ import it.frumorn.tratto.pdf.IndicePdf
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import java.io.File
 import android.content.Intent
 import android.view.View
 import androidx.compose.runtime.getValue
