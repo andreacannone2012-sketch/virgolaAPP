@@ -23,6 +23,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -167,17 +173,62 @@ private fun Indice(s: SessioneEditor, capitoli: List<SessioneEditor.Capitolo>?, 
 @Composable
 private fun Segnalibri(s: SessioneEditor, vai: (Int) -> Unit) {
     val pagine = s.segnalibri.sorted()
+    var paginaDaRinominare by remember { mutableIntStateOf(-1) }
     if (pagine.isEmpty()) {
         Messaggio("Nessun segnalibro. Tocca l'icona del segnalibro nella barra in basso per segnare la pagina in cui sei.")
         return
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(pagine, key = { it }) { p ->
-            RigaPagina(s, p, "Pagina ${s.nomePagina(p)}", null, { vai(p) }) {
-                BottoneIcona(IconaAzioneLibro.RIMUOVI_SEGNALIBRO.risorsa, "Togli il segnalibro") { s.togliSegnalibro(p) }
+            val etichetta = s.etichettaSegnalibro(p)
+            RigaPagina(s, p, etichetta ?: "Pagina ${s.nomePagina(p)}", if (etichetta == null) "Nessun nome personalizzato" else "Pagina ${s.nomePagina(p)}", { vai(p) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BottoneIcona(R.drawable.ic_edit, "Rinomina segnalibro") { paginaDaRinominare = p }
+                    BottoneIcona(IconaAzioneLibro.RIMUOVI_SEGNALIBRO.risorsa, "Togli il segnalibro") { s.togliSegnalibro(p) }
+                }
             }
         }
     }
+    if (paginaDaRinominare >= 0) {
+        val pagina = paginaDaRinominare
+        DialogEtichettaSegnalibro(
+            pagina = pagina,
+            iniziale = s.etichettaSegnalibro(pagina).orEmpty(),
+            onChiudi = { paginaDaRinominare = -1 },
+            onSalva = { s.impostaEtichettaSegnalibro(pagina, it); paginaDaRinominare = -1 },
+        )
+    }
+}
+
+@Composable
+private fun DialogEtichettaSegnalibro(
+    pagina: Int,
+    iniziale: String,
+    onChiudi: () -> Unit,
+    onSalva: (String) -> Unit,
+) {
+    var etichetta by remember(pagina, iniziale) { mutableStateOf(iniziale) }
+    AlertDialog(
+        onDismissRequest = onChiudi,
+        title = { Text("Segnalibro · pagina ${pagina + 1}") },
+        text = {
+            OutlinedTextField(
+                value = etichetta,
+                onValueChange = { etichetta = it.take(60) },
+                label = { Text("Nome del segnalibro") },
+                placeholder = { Text("Es. Inizio capitolo 3") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onSalva(etichetta) }) { Text("Salva") } },
+        dismissButton = {
+            Row {
+                if (iniziale.isNotEmpty()) TextButton(onClick = { onSalva("") }) { Text("Rimuovi nome") }
+                TextButton(onClick = onChiudi) { Text("Annulla") }
+            }
+        },
+    )
 }
 
 @Composable
