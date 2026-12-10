@@ -164,7 +164,8 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
      */
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        foglio.release()
+        // Il detach può essere temporaneo (pannelli Compose, rotazione, transizioni).
+        // Le risorse vengono liberate solo da release(), quando la sessione termina davvero.
         inchiostro.cancelUnfinishedStrokes()
         selezione = null
         selezioneOggetto = null
