@@ -31,6 +31,34 @@ data class SpreadLibro(
 object LayoutLibro {
     const val LARGHEZZA_MINIMA_PAGINA_DP = 320
     const val SPAZIO_DORSO_DP = 20
+    const val LARGHEZZA_MINIMA_LETTURA_CON_APPUNTI_DP = 360
+    const val LARGHEZZA_MINIMA_PANNELLO_APPUNTI_DP = 220
+    const val FRAZIONE_MASSIMA_PANNELLO_APPUNTI = 0.42f
+    const val SPAZIO_MANIGLIA_APPUNTI_DP = 12
+
+    /**
+     * Ridimensiona gli Appunti in modo responsivo: non devono occupare una porzione
+     * sproporzionata dello schermo né comprimere il libro sotto la larghezza utile.
+     * Il valore preferito resta persistente; il limite effettivo si adatta al display.
+     */
+    fun larghezzaPannelloAppunti(
+        larghezzaDisponibileDp: Float,
+        larghezzaPreferitaDp: Float,
+        larghezzaMinimaLettoreDp: Float = LARGHEZZA_MINIMA_LETTURA_CON_APPUNTI_DP.toFloat(),
+        frazioneMassima: Float = FRAZIONE_MASSIMA_PANNELLO_APPUNTI,
+        spazioManigliaDp: Float = SPAZIO_MANIGLIA_APPUNTI_DP.toFloat(),
+    ): Float {
+        if (larghezzaDisponibileDp <= 0f) return 0f
+        val spazioCompatibile = (larghezzaDisponibileDp - larghezzaMinimaLettoreDp - spazioManigliaDp).coerceAtLeast(0f)
+        val limite = minOf(larghezzaDisponibileDp * frazioneMassima, spazioCompatibile)
+        return larghezzaPreferitaDp.coerceIn(0f, limite)
+    }
+
+    fun massimaLarghezzaPannelloAppunti(larghezzaDisponibileDp: Float): Float =
+        larghezzaPannelloAppunti(
+            larghezzaDisponibileDp = larghezzaDisponibileDp,
+            larghezzaPreferitaDp = Float.MAX_VALUE,
+        )
 
     fun risolvi(
         preferenza: PreferenzaLayoutLibro,
