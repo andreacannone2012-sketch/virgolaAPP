@@ -18,11 +18,11 @@
 <li>Export notes and annotations to PDF</li>
 </ul>
 
-<p><b>Study tools</b></p>
+<p><b>Study tools in the Complete build</b></p>
 <ul>
 <li>Recognition of handwritten mathematical expressions</li>
 <li>Handwriting transcription into editable text</li>
-<li>A Lessons area that can connect to a user-configured server in the full build</li>
+<li>A Lessons area that can connect to a user-configured server</li>
 </ul>
 
 <p><b>Two variants</b></p>
