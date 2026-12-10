@@ -1,6 +1,7 @@
 package it.frumorn.tratto.editor
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -11,22 +12,56 @@ import it.frumorn.tratto.data.Oggetto
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.pdf.PdfSfondo
 import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 
 /** Crea la copertina di una nota (la prima pagina, rimpicciolita) per la libreria. */
 object Anteprima {
     const val LARGHEZZA_PX = 420
 
-    fun crea(archivio: Archivio, doc: Documento, pdf: PdfSfondo?) {
-        val p = doc.pagine.firstOrNull() ?: return
-        if (p.pagina.pdfPagina >= 0 && pdf?.immagineAttesa(p.pagina.pdfPagina, LARGHEZZA_PX, timeoutMs = 4000L) == null) return
-        val bmp = disegna(doc, p, pdf, LARGHEZZA_PX)
-        val file = archivio.fileAnteprima(doc.info.id)
-        val tmp = File(file.parentFile, "anteprima.tmp")
-        runCatching {
-            tmp.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, out); out.flush() }
-            if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true).also { tmp.delete() }
+    /**
+     * Genera un'anteprima verificata. Il file temporaneo ha un nome univoco: la chiusura dell'editor,
+     * la libreria e la rigenerazione iniziale non possono sovrascriversi a vicenda.
+     */
+    fun crea(archivio: Archivio, doc: Documento, pdf: PdfSfondo?): Boolean {
+        val p = doc.pagine.firstOrNull() ?: return false
+        if (p.pagina.pdfPagina >= 0) {
+            val motore = pdf ?: return false
+            if (motore.immagineAttesa(p.pagina.pdfPagina, LARGHEZZA_PX, timeoutMs = 8_000L) == null) return false
         }
-        bmp.recycle()
+        val bmp = runCatching { disegna(doc, p, pdf, LARGHEZZA_PX) }.getOrNull() ?: return false
+        val file = archivio.fileAnteprima(doc.info.id)
+        val cartella = file.parentFile
+        if (cartella?.exists() != true && cartella?.mkdirs() != true) {
+            bmp.recycle()
+            return false
+        }
+        val tmp = File(cartella, "anteprima-${UUID.randomUUID()}.tmp")
+        val riuscita = try {
+            FileOutputStream(tmp).use { out ->
+                check(bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 84, out)) { "Compressione anteprima non riuscita" }
+                out.flush()
+                out.fd.sync()
+            }
+            if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
+            valida(file)
+        } catch (e: Exception) {
+            android.util.Log.e("Anteprima", "Impossibile salvare la copertina di ${doc.info.id}", e)
+            false
+        } finally {
+            tmp.delete()
+            bmp.recycle()
+        }
+        if (!riuscita) file.delete()
+        return riuscita
+    }
+
+    /** Controlla l'intestazione dell'immagine senza allocare una bitmap completa. */
+    fun valida(file: File): Boolean {
+        if (!file.isFile || file.length() <= 0L) return false
+        val opzioni = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, opzioni)
+        return opzioni.outWidth > 0 && opzioni.outHeight > 0
     }
 
     /** Una pagina qualsiasi rimpicciolita a [larghezza] pixel: carta, sfondo, oggetti e tratti. */
