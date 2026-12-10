@@ -1,53 +1,54 @@
-# Modalita' libro (fasi 1 e 2)
+# Modalità Libro — Virgola 2.0
 
-Menu «Altro» di una nota da PDF › **Leggi come libro** (di nuovo: «Esci dalla modalita' libro»).
+## Aprire un PDF come libro
 
-## Cosa fa
-- **Pagina singola o doppia**: il layout automatico usa la doppia pagina in orizzontale e la singola in verticale. Il pulsante nella barra permette di fissare singola o doppia per quel PDF; la scelta manuale viene ricordata anche dopo la rotazione.
-- **Sfogliare**: frecce e cursore in basso; nella doppia pagina si avanza o arretra di due pagine. Con due dita si ingrandisce mantenendo sincronizzate le due pagine.
-- **Scrivere e sottolineare**: gli strumenti di scrittura si usano direttamente sulla pagina.
-- **Mano / Link**: trascina per spostare la pagina senza scrivere o cancellare; un tocco su un collegamento PDF incorporato lo segue. I link web chiedono conferma prima di aprire il browser. Sono riconosciuti i link inseriti come annotazioni nel PDF; URL stampati come semplice testo e codici QR non sono ancora attivi.
-- **Miniature**: copertine e miniature di pagina sono memorizzate in WebP sul dispositivo. Per il PDF viene rasterizzata direttamente la pagina corretta e poi vengono sovrapposti tratti, immagini e testo: la miniatura non dipende dalla cache asincrona del lettore.
-- **Appunti**: la nota «Appunti di <libro>» viene creata solo quando si sceglie esplicitamente «Crea gli appunti»; le aperture successive riutilizzano quella collegata.
-  Il collegamento sta nell'indice: `NotaInfo.appuntiId` sul libro e `NotaInfo.libroId` sugli appunti (campi opzionali, i vecchi indici si leggono).
+I PDF importati come libri si aprono nel lettore dedicato. Dal menu della nota si può anche uscire dalla modalità Libro per tornare alla modalità foglio normale.
 
-## Come e' fatto
-- `FoglioView.soloPagina` (`mostraSoloPagina` / `mostraTuttePagine`): la vista mostra una sola pagina, scorre solo dentro di lei e ignora i tocchi sulle altre.
-- `LettoreLibro`: confine della funzionalità Libri; possiede stato di navigazione, scelta del layout e ciclo di vita delle superfici.
-- `StatoLettoreLibro`: pagina, segnalibri, numerazione stampata e preferenza singola/doppia, persistiti per PDF.
-- `SuperficiLibro`: renderer PDF e viste secondarie per pagina destra e appunti; collega zoom e scorrimento soltanto in doppia pagina.
-- `SessioneEditor`: conserva il documento annotabile e delega al lettore l'apertura, il layout e la chiusura.
-- `LibroUi`: presenta una o due pagine; la vista principale resta nello stesso punto dell'albero Compose.
+- **Pagina singola o doppia**: automatico in base alla larghezza realmente disponibile; è possibile fissare singola o doppia per quel PDF. La copertina resta sempre singola, le pagine successive si accoppiano.
+- **Sfogliare**: frecce, cursore in basso e scorrimento orizzontale con un dito quando la pagina è interamente visibile. Nella doppia pagina si avanza per spread.
+- **Zoom e posizione**: con due dita si ingrandisce e si sposta lo spread come un unico foglio. Pagina, livello di zoom e punto centrale vengono memorizzati per pagina e ripristinati quando si torna al libro.
+- **Scrivere e sottolineare**: penna, evidenziatore, gomma, testo, immagini e selezione agiscono sopra il PDF. Le annotazioni restano nel formato documento già usato da Virgola.
+- **Appunti**: il pannello laterale si apre dalla barra del lettore, si può ridimensionare e chiudere. Non viene creata una nota Appunti durante l'importazione. Alla prima apertura esplicita si crea o si recupera il documento collegato; la larghezza e lo stato del pannello vengono ricordati.
+- **Anteprime**: il lettore e le anteprime usano la stessa routine di rasterizzazione PDF. La copertina di libreria compone PDF, testo, immagini e annotazioni; miniature e copertine vengono validate e salvate in modo atomico.
 
-## Appunti sopra la pagina (fase 3)
-- Su ogni pagina del libro c'e' una linguetta in basso, nell'angolo esterno: **«Appunti p. N»**, con un pallino se in quella pagina hai gia' scritto.
-  Premendola il foglio di appunti si apre **sopra** la pagina e la copre (opaco, della stessa misura); la linguetta diventa **«Libro p. N»** e lo richiude.
-- Girando pagina i fogli si richiudono. Annulla e ripeti agiscono sul documento in cui hai scritto per ultimo (libro o appunti).
-- **Riferimenti nei due sensi**: nel menu del libro «Apri gli appunti»; nel menu degli appunti «Vai al libro (pag. N)», che apre il libro gia' in modalita' libro su quella pagina.
-- Gli appunti sono una nota normale («Appunti di ...»): si aprono, si cercano, si esportano e finiscono nel backup come ogni altra.
+## Collegamenti nel PDF
 
-## Esportare (fase 4)
-Menu «Altro» › **Esporta con appunti a lato (PDF)**: un foglio per ogni pagina che ha appunti, con il libro a sinistra e gli appunti a destra.
-Le pagine sono immagini (come le anteprime): il file pesa di piu' di un PDF normale, per questo si esportano solo le pagine con appunti.
+Con lo strumento **Mano/Link**:
+- trascina per spostare la pagina senza scrivere o cancellare;
+- tocca un collegamento PDF incorporato per seguirlo;
+- se non c'è un'annotazione link in quel punto, Virgola controlla gli URL stampati nella pagina e, in seconda battuta, i QR;
+- gli indirizzi web (HTTP/HTTPS) chiedono conferma prima di aprire il browser;
+- se un QR contiene testo non web, Virgola mostra il contenuto e permette di copiarlo.
 
-## Schermo intero
-In modalita' libro le barre di sistema si nascondono (si riaffacciano scorrendo dal bordo); la barra per sfogliare e' una pillola sopra la barra di navigazione.
+La lettura degli URL stampati usa le coordinate del testo estratto dal PDF; la scansione QR rasterizza soltanto la pagina toccata. Entrambe le operazioni avvengono localmente, senza inviare il documento a servizi esterni.
 
-## Limiti attuali
-- Oggetti, caselle di testo, lazo, trascrizione automatica e calcoli agiscono sulla pagina/superficie attualmente mostrata.
-- Girare pagina: frecce, cursore oppure scorrimento orizzontale con il dito quando la pagina e' interamente visibile.
+## Pagine, indice e segnalibri
 
-## Libri sempre libri (fase 5)
-- Ogni PDF importato si apre **direttamente in modalita' libro**, ripartendo dall'ultima pagina letta. In libreria porta l'etichetta «Libro».
-- Se un PDF lo vuoi come foglio normale: menu «Altro» › «Esci dalla modalita' libro». La scelta resta per quella nota («Leggi come libro» la riattiva).
-- Il layout segue l'orientamento se non è stata scelta una modalità manuale. La preferenza singola/doppia viene salvata separatamente per ogni PDF.
+La barra del lettore contiene elenco pagine, indice, segnalibri, frecce, cursore e numero pagina.
+- **Indice**: letto dai capitoli incorporati nel PDF con PDFBox, fuori dal thread principale.
+- **Miniature**: le pagine vengono mostrate con il contenuto del PDF e le annotazioni.
+- **Segni**: elenco delle pagine su cui hai evidenziato, scritto o preso appunti.
+- **Vai a pagina**: si può usare il numero stampato. Se differisce dalla numerazione PDF, il lettore mantiene lo scarto impostato.
+- **Segnalibri**: vengono salvati per singolo libro nelle preferenze del dispositivo.
 
-## Muoversi nel libro (fase 6)
-Barra in basso: **elenco** (pagine, indice, segnalibri, segni), **segnalibro**, frecce, cursore, **numero di pagina** (toccandolo si apre «Vai a pagina»).
-- **Segnalibri**: l'icona nella barra segna la pagina mostrata; si tolgono dall'icona o dalla scheda «Segnalibri».
-- **Indice**: letto dai capitoli incorporati nel PDF (`IndicePdf`, con PDFBox, fuori dal thread principale). Se il PDF non ne ha, la scheda lo dice.
-- **Pagine**: tutte in miniatura, con la stella sulle pagine segnate.
-- **Segni**: le pagine su cui hai evidenziato, scritto o preso appunti, con i conteggi.
-- **Vai a pagina**: si scrive il numero *stampato*. Se non coincide con quello del PDF (copertine, introduzione), nello stesso dialogo si scrive il numero stampato sulla pagina che stai guardando: da li' in poi barra, elenchi e «Vai a pagina» usano i numeri stampati (la barra mostra anche quello del PDF).
-- **Girare col dito**: scorrimento orizzontale con un dito quando la pagina sta tutta nel pannello. Non toglie niente a penna e zoom; non vale se «Disegna con il dito» e' attivo.
-- Segnalibri, scarto dei numeri e ultima pagina letta stanno nelle preferenze dell'app (per libro): per ora **non** finiscono nel backup delle note.
+## Esportazione
+
+Dal menu si può esportare il libro con gli Appunti affiancati. Sono incluse le pagine che hanno Appunti.
+
+## Architettura
+
+- LettoreLibro: stato, navigazione, superfici e sincronizzazione dello spread.
+- MotorePdfLibro: unico proprietario del PdfRenderer nella sessione, coda seriale, cache LRU e rilascio delle risorse.
+- LivelloPdfLibro: disegna il PDF dietro la superficie interattiva.
+- SuperficiePaginaLibro: mantiene stabile la EditorView e commuta tra editor normale e livello annotazioni trasparente.
+- LayoutLibro: policy pura per orientamento, larghezza e impaginazione degli spread.
+- RilevatoreCollegamentiPdf: URL stampati tramite PDFBox e QR tramite ZXing, entrambi offline.
+- Anteprima: usa la routine comune di rasterizzazione e il compositore delle annotazioni.
+
+## Verifiche e limiti
+
+- Test JVM per layout, navigazione, stato salvato e unicità delle icone.
+- La build CI del flavor liberaDebug e i relativi test sono passati sul branch feature/libri-2-0 al commit e98aa4f263d0995759e68aaf17fc710d81bb4c18.
+- La verifica su tablet/dispositivo reale resta necessaria per controllare qualità del gesto, resa visiva, precisione dei rettangoli link/QR e prestazioni su PDF grandi.
+- Le annotazioni link incorporate nel PDF dipendono dalle API di sistema supportate da Android; URL stampati e QR costituiscono il percorso di compatibilità.
+- La cache delle bitmap è rigenerabile: PDF originali, tratti, oggetti e Appunti restano i dati persistenti.
