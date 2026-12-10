@@ -23,6 +23,31 @@ object RicercaTestoPdf {
     private const val MASSIMO_RISULTATI = 200
     private const val RAGGIO_ESTRATTO = 72
 
+    internal fun analizzaTesto(pagina: Int, testoOriginale: String, query: String): Risultato? {
+        val testo = testoOriginale.replace(Regex("\\s+"), " ").trim()
+        if (testo.isEmpty()) return null
+        val termine = query.trim()
+        if (termine.length < 2) return null
+        val minuscolo = testo.lowercase(Locale.ROOT)
+        val cercato = termine.lowercase(Locale.ROOT)
+        var da = 0
+        var conteggio = 0
+        var prima = -1
+        while (da <= minuscolo.length - cercato.length) {
+            val trovata = minuscolo.indexOf(cercato, da)
+            if (trovata < 0) break
+            if (prima < 0) prima = trovata
+            conteggio++
+            da = trovata + cercato.length
+        }
+        if (conteggio == 0) return null
+        val inizio = (prima - RAGGIO_ESTRATTO).coerceAtLeast(0)
+        val fine = (prima + termine.length + RAGGIO_ESTRATTO).coerceAtMost(testo.length)
+        val prefisso = if (inizio > 0) "…" else ""
+        val suffisso = if (fine < testo.length) "…" else ""
+        return Risultato(pagina, prefisso + testo.substring(inizio, fine).trim() + suffisso, conteggio)
+    }
+
     suspend fun cerca(context: Context, file: File, query: String): List<Risultato> =
         withContext(Dispatchers.IO) {
             val cercato = query.trim()
@@ -40,26 +65,9 @@ object RicercaTestoPdf {
                     currentCoroutineContext().ensureActive()
                     stripper.startPage = pagina + 1
                     stripper.endPage = pagina + 1
-                    val testo = stripper.getText(documento).replace(Regex("\\s+"), " ").trim()
-                    if (testo.isEmpty()) continue
-                    val minuscolo = testo.lowercase(Locale.ROOT)
-                    val termine = cercato.lowercase(Locale.ROOT)
-                    var da = 0
-                    var conteggio = 0
-                    var prima = -1
-                    while (da <= minuscolo.length - termine.length) {
-                        val trovata = minuscolo.indexOf(termine, da)
-                        if (trovata < 0) break
-                        if (prima < 0) prima = trovata
-                        conteggio++
-                        da = trovata + termine.length
-                    }
-                    if (conteggio > 0) {
-                        val inizio = (prima - RAGGIO_ESTRATTO).coerceAtLeast(0)
-                        val fine = (prima + cercato.length + RAGGIO_ESTRATTO).coerceAtMost(testo.length)
-                        val prefisso = if (inizio > 0) "…" else ""
-                        val suffisso = if (fine < testo.length) "…" else ""
-                        risultati += Risultato(pagina, prefisso + testo.substring(inizio, fine).trim() + suffisso, conteggio)
+                    val risultato = analizzaTesto(pagina, stripper.getText(documento), cercato)
+                    if (risultato != null) {
+                        risultati += risultato
                         if (risultati.size >= MASSIMO_RISULTATI) break
                     }
                 }
