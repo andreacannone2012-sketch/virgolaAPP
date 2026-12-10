@@ -677,8 +677,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         stato.preferenze.salvaPannelloAppuntiLibro(id, false)
     }
 
-    fun aggiornaLarghezzaAppuntiDp(valore: Float) {
-        larghezzaAppuntiDp = valore.coerceIn(320f, 680f)
+    fun aggiornaLarghezzaAppuntiDp(valore: Float, larghezzaMassimaDp: Float) {
+        val minimo = minOf(220f, larghezzaMassimaDp.coerceAtLeast(0f))
+        larghezzaAppuntiDp = valore.coerceIn(minimo, larghezzaMassimaDp.coerceAtLeast(minimo))
     }
 
     fun salvaLarghezzaAppuntiDp() {
