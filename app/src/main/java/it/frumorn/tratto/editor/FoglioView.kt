@@ -137,7 +137,7 @@ class FoglioView(context: Context) : View(context) {
     private val pTestoCaricamentoPdf = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         textSize = 12f * densita
-        typeface = runCatching { ResourcesCompat.getFont(context, R.font.manrope_medium) }.getOrNull()
+        typeface = runCatching { ResourcesCompat.getFont(context, R.font.manrope_semibold) }.getOrNull()
     }
     private val rett = RectF()
     private val m = Matrix()
