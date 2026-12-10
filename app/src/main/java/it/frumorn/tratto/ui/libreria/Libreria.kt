@@ -674,10 +674,12 @@ private fun SharedTransitionScope.SchedaNota(
                 ),
         ) {
             val img = anteprima(stato, n)
+            val erroreAnteprima = stato.erroreAnteprima(n.id)
             if (img != null) {
                 Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
-                // La card non resta bianca durante il caricamento della copertina dal disco.
+                // Durante la generazione mostra un segnaposto; se il file non si può creare,
+                // offre un nuovo tentativo invece di lasciare una rotella infinita.
                 Box(
                     Modifier.fillMaxSize().background(colori.paper.copy(alpha = 0.96f)),
                     contentAlignment = Alignment.Center,
@@ -685,11 +687,23 @@ private fun SharedTransitionScope.SchedaNota(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icona(R.drawable.ic_draw, null, dimensione = 34.dp, tinta = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f))
                         Spacer(Modifier.height(10.dp))
-                        CircularProgressIndicator(
-                            Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                        )
+                        if (erroreAnteprima == null) {
+                            CircularProgressIndicator(
+                                Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                            )
+                        } else {
+                            Text(
+                                "Anteprima non disponibile",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(
+                                onClick = { stato.riprovaAnteprima(n) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) { Text("Riprova") }
+                        }
                     }
                 }
             }
