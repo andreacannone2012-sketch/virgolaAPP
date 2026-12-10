@@ -25,6 +25,7 @@ import it.frumorn.tratto.scrittura.Stile
 import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.pdf.PdfSfondo
 import it.frumorn.tratto.pdf.CopertinaPdf
+import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.RichiestaLezione
 import it.frumorn.tratto.ui.RipresaLibro
@@ -60,6 +61,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     val preferenzaDoppiaPagina: Boolean? get() = lettoreLibro.doppiaPaginaPreferita
     private val layoutDoppioAttivo: Boolean get() = lettoreLibro.doppiaPaginaAttiva
     val vistaLibro: EditorView? get() = lettoreLibro.vistaDestra
+    val motorePdfLibro: MotorePdfLibro? get() = lettoreLibro.motorePdf
     // Appunti del libro: la nota collegata e il documento che si sta modificando.
     var infoAppunti by mutableStateOf<NotaInfo?>(null)
         private set
