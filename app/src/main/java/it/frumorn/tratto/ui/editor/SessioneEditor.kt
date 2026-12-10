@@ -218,9 +218,15 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                         if (destinazione in 0 until numeroPagine) {
                             if (libro) vaiALibro(destinazione, daSalto = true)
                             else vista.foglio.vaiAPagina(destinazione)
-                            vista.post {
+                            // In doppia pagina le pagine pari (indice da 0) stanno sulla superficie destra.
+                            // L'ancora del link va centrata sulla vista che mostra davvero la destinazione.
+                            val vistaDestinazione = if (
+                                libro && layoutDoppioAttivo &&
+                                destinazione == sinistraDi(destinazione, true) + 1
+                            ) vistaLibro ?: vista else vista
+                            vistaDestinazione.post {
                                 if (!chiusa && documento?.pagine?.getOrNull(destinazione)?.pagina?.pdfPagina == collegamento.pagina) {
-                                    vista.foglio.vaiAllaPosizione(destinazione, collegamento.x, collegamento.y)
+                                    vistaDestinazione.foglio.vaiAllaPosizione(destinazione, collegamento.x, collegamento.y)
                                     if (libro) ricordaPagina()
                                 }
                             }
