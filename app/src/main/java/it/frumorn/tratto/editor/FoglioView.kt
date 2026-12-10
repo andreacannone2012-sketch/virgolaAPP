@@ -92,6 +92,9 @@ class FoglioView(context: Context) : View(context) {
     var coloreRighe = Color.rgb(224, 221, 210)
     var coloreAccento = Color.rgb(255, 202, 38)
 
+    /** Gli Appunti nel pannello laterale usano carta piatta, senza ombra esterna. */
+    var mostraOmbraCarta = true
+
     /**
      * Pixel di cui il foglio e' tirato oltre la fine dell'ultima pagina: sotto compare una pagina
      * tratteggiata, che diventa vera se si rilascia oltre [sogliaTirata].
@@ -635,7 +638,7 @@ class FoglioView(context: Context) : View(context) {
                 // L'ombra e' una sfocatura grande quanto la pagina, ridisegnata a ogni fotogramma: la si fa solo se un bordo si vede.
                 val margine = 16f * densita
                 val copre = rett.left < -margine && rett.top < -margine && rett.right > width + margine && rett.bottom > height + margine
-                canvas.drawRect(rett, if (copre) pCartaPiatta else pCarta)
+                canvas.drawRect(rett, if (copre || !mostraOmbraCarta) pCartaPiatta else pCarta)
             }
 
             val s = canvas.save()
