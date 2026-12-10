@@ -75,22 +75,28 @@ object Anteprima {
     }
 
     /** Rasterizza una pagina PDF direttamente, senza passare dalla coda asincrona del lettore. */
-    private fun renderPdfDiretto(file: File, numeroPagina: Int, larghezza: Int): Bitmap? =
-        runCatching {
-            if (!file.isFile || !file.canRead()) return null
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                PdfRenderer(fd).use { renderer ->
-                    if (numeroPagina !in 0 until renderer.pageCount) return null
-                    renderer.openPage(numeroPagina).use { pagina ->
-                        val altezza = (larghezza.toFloat() * pagina.height / pagina.width).toInt().coerceAtLeast(1)
-                        val bitmap = Bitmap.createBitmap(larghezza, altezza, Bitmap.Config.ARGB_8888)
-                        try {
-                            bitmap.eraseColor(Color.WHITE)
-                            pagina.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            bitmap
-                        } catch (e: Exception) {
-                            bitmap.recycle()
-                            throw e
+    private fun renderPdfDiretto(file: File, numeroPagina: Int, larghezza: Int): Bitmap? {
+        return runCatching {
+            if (!file.isFile || !file.canRead()) {
+                null
+            } else {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    PdfRenderer(fd).use { renderer ->
+                        if (numeroPagina !in 0 until renderer.pageCount) {
+                            null
+                        } else {
+                            renderer.openPage(numeroPagina).use { pagina ->
+                                val altezza = (larghezza.toFloat() * pagina.height / pagina.width).toInt().coerceAtLeast(1)
+                                val bitmap = Bitmap.createBitmap(larghezza, altezza, Bitmap.Config.ARGB_8888)
+                                try {
+                                    bitmap.eraseColor(Color.WHITE)
+                                    pagina.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    bitmap
+                                } catch (e: Exception) {
+                                    bitmap.recycle()
+                                    throw e
+                                }
+                            }
                         }
                     }
                 }
@@ -98,6 +104,7 @@ object Anteprima {
         }.onFailure {
             android.util.Log.w("Anteprima", "Lettura diretta del PDF non riuscita: ${file.name}", it)
         }.getOrNull()
+    }
 
     /** Controlla l'intestazione dell'immagine senza allocare una bitmap completa. */
     fun valida(file: File): Boolean {
