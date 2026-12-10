@@ -1,7 +1,6 @@
 package it.frumorn.tratto.pdf
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Handler
@@ -25,7 +24,6 @@ import java.util.LinkedHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Trova gli URL scritti nel contenuto testuale del PDF e i QR presenti come immagini.
@@ -125,12 +123,12 @@ class RilevatoreCollegamentiPdf(
                     val testo = buildString(caratteri.size) { caratteri.forEach { append(it.valore) } }
 
                     URL_PATTERN.findAll(testo).forEach { match ->
-                        val grezzo = testo.substring(match.range.first, match.range.last + 1).trimEnd(PUNTEGGIATURA_FINALE)
+                        val grezzo = testo.substring(match.range.first, match.range.last + 1).trimEnd(*PUNTEGGIATURA_FINALE.toCharArray())
                         val uri = normalizzaUrl(grezzo) ?: return@forEach
                         val aree = caratteri.subList(match.range.first, match.range.last + 1).mapNotNull { it.area }
                         if (aree.isEmpty()) return@forEach
                         val area = RectF(aree.first())
-                        aree.drop(1).forEach(area::union)
+                        for (altraArea in aree.drop(1)) area.union(altraArea)
                         // Un piccolo margine rende il link più facile da toccare con il dito senza
                         // farlo invadere tutta la riga vicina.
                         area.inset(-4f, -3f)
