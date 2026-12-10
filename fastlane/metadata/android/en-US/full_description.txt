@@ -27,7 +27,7 @@
 
 <p><b>Two variants</b></p>
 <ul>
-<li><b>Complete:</b> includes ML Kit Digital Ink, Google Drive backup and the Lessons server integration.</li>
+<li><b>Complete:</b> includes ML Kit Digital Ink, Google Drive backup, Google Docs note linking and the Lessons server integration.</li>
 <li><b>Free:</b> excludes proprietary Google libraries and supports automatic backup to a folder chosen by the user.</li>
 </ul>
 
