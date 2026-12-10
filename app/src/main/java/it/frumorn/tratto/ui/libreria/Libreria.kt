@@ -125,6 +125,8 @@ import it.frumorn.tratto.data.Cestino
 import it.frumorn.tratto.data.OrdineNote
 import it.frumorn.tratto.data.NotaInfo
 import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.editor.Anteprima
+import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.pdf.CopertinaPdf
 import it.frumorn.tratto.ui.Filtro
 import it.frumorn.tratto.ui.Icona
@@ -156,7 +158,9 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         note.asSequence().filter { it.copertina && it.cartellaId != null }.associateBy { it.cartellaId!! }
     }
     val conteggiPerCartella = remember(note) {
-        note.asSequence().filter { !it.copertina && it.cartellaId != null }
+        // Il conteggio deve usare lo stesso criterio della schermata interna:
+        // copertine e PDF messi nella sezione Libri non sono note del notebook.
+        note.asSequence().filter { !it.copertina && !it.inLibri && it.cartellaId != null }
             .groupingBy { it.cartellaId!! }.eachCount()
     }
     val nPreferite = remember(note) { note.count { it.preferita && !it.copertina } }
@@ -765,18 +769,36 @@ private val cacheAnteprime = object : LruCache<String, ImageBitmap>(24 * 1024 * 
 
 @Composable
 private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
-    // Un libro (PDF) ha una copertina fissa: si crea e si legge una volta sola, poi resta in cache.
-    // Una nota normale cambia con le modifiche, quindi la chiave segue l'ultima modifica.
+    // La chiave include la versione globale: una copertina rigenerata viene riletta anche se il
+    // file esisteva già (per esempio dopo un ripristino o una riparazione).
     val chiave = "${if (n.inLibri) "pdf" else "nota"}/${n.id}/${n.modificata}/${stato.versioneAnteprime}"
     val img by produceState(cacheAnteprime.get(chiave), chiave) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
-                val anteprimaNota = stato.archivio.fileAnteprima(n.id)
-                val f: File = if (n.inLibri && (!anteprimaNota.exists() || anteprimaNota.length() == 0L)) {
-                    CopertinaPdf.crea(stato.archivio, n.id)
-                    CopertinaPdf.file(stato.archivio, n.id)
-                } else anteprimaNota
-                if (!f.exists() || f.length() == 0L) null else BitmapFactory.decodeFile(f.path)?.asImageBitmap()?.also { cacheAnteprime.put(chiave, it) }
+                val fileNota = stato.archivio.fileAnteprima(n.id)
+                fun leggi(file: File) = if (file.exists() && file.length() > 0L) BitmapFactory.decodeFile(file.path) else null
+
+                var bitmap = leggi(fileNota)
+
+                // Le copertine disegnate sono note vere: se il file anteprima manca o e' corrotto,
+                // lo ricreiamo dal documento, invece di lasciare per sempre la copertina generata.
+                if (bitmap == null && n.copertina) {
+                    runCatching {
+                        val doc = Documento(stato.archivio, n).also { it.apri() }
+                        Anteprima.crea(stato.archivio, doc, null)
+                    }
+                    bitmap = leggi(fileNota)
+                }
+
+                // Un PDF usa la sua prima pagina come copertina di riserva. Il fallback viene
+                // provato anche quando anteprima.webp esiste ma non e' decodificabile.
+                if (bitmap == null && n.inLibri) {
+                    val filePdf = CopertinaPdf.file(stato.archivio, n.id)
+                    if (!CopertinaPdf.esiste(stato.archivio, n.id)) filePdf.delete()
+                    if (CopertinaPdf.crea(stato.archivio, n.id)) bitmap = leggi(filePdf)
+                }
+
+                bitmap?.asImageBitmap()?.also { cacheAnteprime.put(chiave, it) }
             }
         }
     }
