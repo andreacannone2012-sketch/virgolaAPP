@@ -6,13 +6,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import it.frumorn.tratto.data.Archivio
 import it.frumorn.tratto.data.Oggetto
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.pdf.PdfSfondo
+import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -75,36 +74,9 @@ object Anteprima {
     }
 
     /** Rasterizza una pagina PDF direttamente, senza passare dalla coda asincrona del lettore. */
-    internal fun renderPdfDiretto(file: File, numeroPagina: Int, larghezza: Int): Bitmap? {
-        return runCatching {
-            if (!file.isFile || !file.canRead()) {
-                null
-            } else {
-                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                    PdfRenderer(fd).use { renderer ->
-                        if (numeroPagina !in 0 until renderer.pageCount) {
-                            null
-                        } else {
-                            renderer.openPage(numeroPagina).use { pagina ->
-                                val altezza = (larghezza.toFloat() * pagina.height / pagina.width).toInt().coerceAtLeast(1)
-                                val bitmap = Bitmap.createBitmap(larghezza, altezza, Bitmap.Config.ARGB_8888)
-                                try {
-                                    bitmap.eraseColor(Color.WHITE)
-                                    pagina.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                    bitmap
-                                } catch (e: Exception) {
-                                    bitmap.recycle()
-                                    throw e
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }.onFailure {
-            android.util.Log.w("Anteprima", "Lettura diretta del PDF non riuscita: ${file.name}", it)
-        }.getOrNull()
-    }
+    internal fun renderPdfDiretto(file: File, numeroPagina: Int, larghezza: Int): Bitmap? =
+        MotorePdfLibro.renderizzaDiretta(file, numeroPagina, larghezza)
+
 
     /** Verifica che il WebP sia davvero decodificabile, non solo che abbia un'intestazione plausibile. */
     fun valida(file: File): Boolean {
