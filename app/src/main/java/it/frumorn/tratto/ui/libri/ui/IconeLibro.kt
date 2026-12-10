@@ -14,6 +14,9 @@ enum class IconaAzioneLibro(
     val descrizione: String,
 ) {
     CHIUDI(R.drawable.ic_close, "Chiudi lettore"),
+    CHIUDI_APPUNTI(R.drawable.ic_panel_hide, "Nascondi Appunti"),
+    RIMUOVI_SEGNALIBRO(R.drawable.ic_bookmark_remove, "Rimuovi segnalibro"),
+    CHIUDI_SALTO(R.drawable.ic_dismiss_hint, "Nascondi avviso di navigazione"),
     INDICE(R.drawable.ic_menu_book, "Apri indice del libro"),
     MINIATURE(R.drawable.ic_grid_view, "Mostra miniature delle pagine"),
     SEGNALIBRO(R.drawable.ic_bookmark, "Aggiungi segnalibro"),
