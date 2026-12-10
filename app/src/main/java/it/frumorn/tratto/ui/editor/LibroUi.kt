@@ -125,7 +125,12 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
     SchermoIntero(libro)
     BoxWithConstraints(modifier) {
         val pannelloAppuntiAperto = libro && s.pannelloAppuntiAperto
-        val larghezzaPannelloTarget = if (pannelloAppuntiAperto) s.larghezzaAppuntiDp.dp else 0.dp
+        val larghezzaPannelloEffettiva = LayoutLibro.larghezzaPannelloAppunti(
+            larghezzaDisponibileDp = maxWidth.value,
+            larghezzaPreferitaDp = s.larghezzaAppuntiDp,
+        )
+        val larghezzaMassimaPannello = LayoutLibro.massimaLarghezzaPannelloAppunti(maxWidth.value)
+        val larghezzaPannelloTarget = if (pannelloAppuntiAperto) larghezzaPannelloEffettiva.dp else 0.dp
         val larghezzaPannello by animateDpAsState(
             targetValue = larghezzaPannelloTarget,
             animationSpec = tween(220),
@@ -220,6 +225,7 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                                     change.consume()
                                     s.aggiornaLarghezzaAppuntiDp(
                                         s.larghezzaAppuntiDp - dragAmount.x / density,
+                                        larghezzaMassimaPannello,
                                     )
                                 }
                             },
