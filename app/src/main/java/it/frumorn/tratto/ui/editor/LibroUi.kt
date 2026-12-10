@@ -137,7 +137,9 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
             label = "larghezza-appunti",
         )
         val spazioManiglia = if (pannelloAppuntiAperto || larghezzaPannello > 0.dp) 12.dp else 0.dp
-        val larghezzaLettore = (maxWidth - larghezzaPannelloTarget - spazioManiglia).coerceAtLeast(0.dp)
+        // Usa la larghezza animata effettiva: il layout automatico non anticipa
+        // la misura finale mentre il pannello si apre o si chiude.
+        val larghezzaLettore = (maxWidth - larghezzaPannello - spazioManiglia).coerceAtLeast(0.dp)
         val preferenza = when (s.preferenzaDoppiaPagina) {
             true -> PreferenzaLayoutLibro.DOPPIA_PAGINA
             false -> PreferenzaLayoutLibro.PAGINA_SINGOLA
