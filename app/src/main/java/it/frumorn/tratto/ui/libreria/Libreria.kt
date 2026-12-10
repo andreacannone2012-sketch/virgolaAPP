@@ -170,7 +170,6 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     var mostraNuovaCartella by remember { mutableStateOf(false) }
     var menuNuovo by remember { mutableStateOf(false) }
     val contestoLibreria = androidx.compose.ui.platform.LocalContext.current
-    var mostraSposta by remember { mutableStateOf(false) }
     var confermaElimina by remember { mutableStateOf(false) }
     var confermaSvuota by remember { mutableStateOf(false) }
     var rinominaCartella by remember { mutableStateOf<Cartella?>(null) }
@@ -234,7 +233,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     onPreferita = { val tutte = note.filter { it.id in selezionate }.all { it.preferita }; selezionate.forEach { stato.preferita(it, !tutte) }; selezionate = emptySet() },
                     onLibro = { val sel = note.filter { it.id in selezionate && it.conPdf }; stato.inLibri(sel.map { it.id }.toSet(), !sel.all { it.inLibri }); selezionate = emptySet() },
                     mostraLibro = note.any { it.id in selezionate && it.conPdf },
-                    onSposta = { mostraSposta = true },
+                    onSposta = { cartellaId -> stato.sposta(selezionate, cartellaId); selezionate = emptySet() },
                     onElimina = { confermaElimina = true },
                     onRipristina = { stato.ripristina(selezionate); selezionate = emptySet() },
                     onSvuota = { confermaSvuota = true },
@@ -367,19 +366,6 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     rinominaCartella?.let { c ->
         DialogoCartella(c, onChiudi = { rinominaCartella = null }, onElimina = { stato.eliminaCartella(c.id) }, onCopertina = { stato.modificaCopertina(c.id) }, copertinaDisegnata = c.copertinaDisegnata, onCopertinaGenerata = { stato.inBackground { stato.archivio.usaCopertinaDisegnata(c.id, false) } }, onInAlto = { stato.inBackground { stato.archivio.cartellaInAlto(c.id) } }, onPdf = { stato.esportaNotebook(c) }) { nome, _ -> stato.inBackground { stato.archivio.rinominaCartella(c.id, nome) } }
     }
-    if (mostraSposta) {
-        AlertDialog(
-            onDismissRequest = { mostraSposta = false },
-            title = { Text("Sposta in") },
-            text = {
-                Column {
-                    VoceCartella("Nessun notebook", MaterialTheme.colorScheme.outline) { stato.sposta(selezionate, null); selezionate = emptySet(); mostraSposta = false }
-                    cartelle.forEach { c -> VoceCartella(c.nome, VirgolaGiallo) { stato.sposta(selezionate, c.id); selezionate = emptySet(); mostraSposta = false } }
-                }
-            },
-            confirmButton = { TextButton({ mostraSposta = false }) { Text("Annulla") } },
-        )
-    }
     if (confermaElimina) {
         AlertDialog(
             onDismissRequest = { confermaElimina = false },
@@ -426,7 +412,7 @@ private fun Intestazione(
     onPreferita: () -> Unit,
     onLibro: () -> Unit = {},
     mostraLibro: Boolean = false,
-    onSposta: () -> Unit,
+    onSposta: (String?) -> Unit,
     onElimina: () -> Unit,
     onRipristina: () -> Unit,
     onSvuota: () -> Unit,
@@ -437,6 +423,7 @@ private fun Intestazione(
     compatta: Boolean = false,
     sezione: Int = 0,
 ) {
+    var menuSposta by remember { mutableStateOf(false) }
     val su by animateDpAsState(if (compatta) 6.dp else 28.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "su")
     val scalaTitolo by animateFloatAsState(if (compatta) 0.7f else 1f, spring(dampingRatio = 0.5f, stiffness = 360f), label = "scalaTitolo")
     val titolo = if (sezione == 1) "Lezioni" else if (sezione == 2) "Impostazioni" else when (val f = stato.filtro) {
@@ -467,7 +454,16 @@ private fun Intestazione(
                             } else {
                                 BottoneIcona(R.drawable.ic_star, "Preferita", onClick = onPreferita)
                                 if (mostraLibro) BottoneIcona(R.drawable.ic_menu_book, "Libro", onClick = onLibro)
-                                BottoneIcona(R.drawable.ic_drive_file_move, "Sposta", onClick = onSposta)
+                                Box {
+                                    BottoneIcona(R.drawable.ic_drive_file_move, "Sposta") { menuSposta = true }
+                                    DropdownMenu(menuSposta, { menuSposta = false }) {
+                                        DropdownMenuItem(text = { Text("Nessun notebook") }, onClick = { menuSposta = false; onSposta(null) })
+                                        if (cartelle.isNotEmpty()) HorizontalDivider()
+                                        cartelle.forEach { cartella ->
+                                            DropdownMenuItem(text = { Text(cartella.nome) }, onClick = { menuSposta = false; onSposta(cartella.id) })
+                                        }
+                                    }
+                                }
                             }
                             BottoneIcona(R.drawable.ic_delete, "Elimina", onClick = onElimina)
                         }
