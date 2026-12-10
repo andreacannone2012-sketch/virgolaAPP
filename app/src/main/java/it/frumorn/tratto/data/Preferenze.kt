@@ -20,6 +20,13 @@ enum class DoppioTocco { NESSUNO, PENNA, MANO }
 
 enum class DoppioClic { NUOVA_NOTA, GOMMA, NIENTE }
 
+/** Vista del libro conservata per riprendere la stessa porzione della pagina dopo la chiusura. */
+data class VistaLibroSalvata(
+    val zoomRelativo: Float,
+    val centroX: Float,
+    val centroY: Float,
+)
+
 /** Impostazioni dell'app, osservabili da Compose e salvate subito. */
 class Preferenze(context: Context) {
     private val contesto = context.applicationContext
@@ -61,6 +68,36 @@ class Preferenze(context: Context) {
     fun salvaPaginaLibro(id: String, p: Int) { sp.edit { putInt("libro_pagina_$id", p); putLong("libro_letto_$id", System.currentTimeMillis()) } }
     /** Quando si e' letto un libro l'ultima volta (ms, 0 = mai): la libreria mette in cima quelli in corso. */
     fun ultimaLetturaLibro(id: String): Long = sp.getLong("libro_letto_$id", 0L)
+
+    /** Zoom e punto centrale per pagina: i valori sono normalizzati rispetto al fit della finestra. */
+    fun vistaLibro(id: String, pagina: Int): VistaLibroSalvata? {
+        val prefisso = "libro_vista_${id}_${pagina}_"
+        if (!sp.contains(prefisso + "zoom")) return null
+        return VistaLibroSalvata(
+            zoomRelativo = sp.getFloat(prefisso + "zoom", 1f).coerceIn(1f, 6f),
+            centroX = sp.getFloat(prefisso + "x", 0.5f).coerceIn(0f, 1f),
+            centroY = sp.getFloat(prefisso + "y", 0.5f).coerceIn(0f, 1f),
+        )
+    }
+
+    fun salvaVistaLibro(id: String, pagina: Int, vista: VistaLibroSalvata) {
+        val prefisso = "libro_vista_${id}_${pagina}_"
+        sp.edit {
+            putFloat(prefisso + "zoom", vista.zoomRelativo.coerceIn(1f, 6f))
+            putFloat(prefisso + "x", vista.centroX.coerceIn(0f, 1f))
+            putFloat(prefisso + "y", vista.centroY.coerceIn(0f, 1f))
+        }
+    }
+
+    fun pannelloAppuntiLibro(id: String): Boolean = sp.getBoolean("libro_appunti_aperto_$id", false)
+    fun salvaPannelloAppuntiLibro(id: String, aperto: Boolean) {
+        sp.edit { putBoolean("libro_appunti_aperto_$id", aperto) }
+    }
+    fun larghezzaAppuntiLibro(id: String): Float =
+        sp.getFloat("libro_appunti_larghezza_$id", 360f).coerceIn(280f, 560f)
+    fun salvaLarghezzaAppuntiLibro(id: String, dp: Float) {
+        sp.edit { putFloat("libro_appunti_larghezza_$id", dp.coerceIn(280f, 560f)) }
+    }
     /** Segnalibri di un libro (indici di pagina da 0) e scarto tra numeri del PDF e numeri stampati sulle pagine. */
     fun segnalibri(id: String): Set<Int> = sp.getStringSet("libro_segnalibri_$id", emptySet())!!.mapNotNull { it.toIntOrNull() }.toSet()
     fun salvaSegnalibri(id: String, v: Set<Int>) { sp.edit { putStringSet("libro_segnalibri_$id", v.map { it.toString() }.toSet()) } }
@@ -72,6 +109,8 @@ class Preferenze(context: Context) {
         sp.edit {
             putStringSet("pdf_normali", pdfNormali.toSet())
             remove("libro_pagina_$id"); remove("libro_letto_$id"); remove("libro_segnalibri_$id"); remove("libro_scarto_$id"); remove("libro_doppia_$id")
+            remove("libro_appunti_aperto_$id"); remove("libro_appunti_larghezza_$id")
+            sp.all.keys.filter { it.startsWith("libro_vista_${id}_") }.forEach(::remove)
         }
     }
     fun impostaGommaUnaVolta(v: Boolean) { gommaUnaVolta = v; sp.edit { putBoolean("gommaUnaVolta", v) } }
