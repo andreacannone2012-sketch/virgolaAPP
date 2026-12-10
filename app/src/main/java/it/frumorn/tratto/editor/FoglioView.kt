@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.PorterDuff
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.view.View
@@ -593,8 +592,7 @@ class FoglioView(context: Context) : View(context) {
     }
 
     private fun disegnaTutto(canvas: Canvas) {
-        if (soloAnnotazioni) canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-        else canvas.drawColor(coloreScrivania)
+        if (!soloAnnotazioni) canvas.drawColor(coloreScrivania)
         val d = documento ?: return
         val salvato = canvas.save()
         if (tirata > 0f) canvas.translate(0f, -tirata)
