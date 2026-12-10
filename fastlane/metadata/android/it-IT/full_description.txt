@@ -18,11 +18,11 @@
 <li>Esportazione delle note e delle annotazioni in PDF</li>
 </ul>
 
-<p><b>Strumenti di studio</b></p>
+<p><b>Strumenti di studio nella versione completa</b></p>
 <ul>
 <li>Riconoscimento di espressioni matematiche scritte a mano</li>
 <li>Trascrizione della scrittura in testo modificabile</li>
-<li>Sezione Lezioni collegabile a un server configurato dall'utente nella versione completa</li>
+<li>Sezione Lezioni collegabile a un server configurato dall'utente</li>
 </ul>
 
 <p><b>Due varianti</b></p>
