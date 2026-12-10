@@ -172,7 +172,6 @@ private fun Indice(s: SessioneEditor, capitoli: List<SessioneEditor.Capitolo>?, 
 @Composable
 private fun Segnalibri(s: SessioneEditor, vai: (Int) -> Unit) {
     val pagine = s.segnalibri.sorted()
-    var paginaDaRinominare by remember { mutableIntStateOf(-1) }
     if (pagine.isEmpty()) {
         Messaggio("Nessun segnalibro. Tocca l'icona del segnalibro nella barra in basso per segnare la pagina in cui sei.")
         return
