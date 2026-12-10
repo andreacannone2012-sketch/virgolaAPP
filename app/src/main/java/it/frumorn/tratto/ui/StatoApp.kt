@@ -1,6 +1,7 @@
 package it.frumorn.tratto.ui
 
 import android.content.Context
+import android.util.Log
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -28,8 +29,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Job
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 sealed interface Schermata {
     data object Libreria : Schermata
@@ -136,78 +140,76 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
         }
     }
 
-    /** Job per la rigenerazione delle anteprime, per poterlo annullare. */
+    /** Job iniziale: mette in coda tutte le note, non soltanto un campione delle prime dieci. */
     private var jobAnteprime: Job? = null
+    private val anteprimeInCorso = ConcurrentHashMap.newKeySet<String>()
+    private val lockGenerazioneAnteprime = Mutex()
+    private val revisioniAnteprime = mutableStateMapOf<String, Int>()
 
-    /** 
-     * Crea in sottofondo le copertine che mancano (note importate o ripristinate da un backup).
-     * Ottimizzato per ridurre il carico e migliorare la reattività dell'app.
+    /** Versione della miniatura di una singola nota: le altre schede non devono ricaricarsi. */
+    fun revisioneAnteprima(id: String): Int = revisioniAnteprime[id] ?: 0
+
+    /** Avvisa Compose soltanto dopo aver scritto e verificato il file. */
+    fun segnalaAnteprimaAggiornata(id: String) {
+        revisioniAnteprime[id] = (revisioniAnteprima(id) + 1)
+        versioneAnteprime++
+    }
+
+    /**
+     * Un solo produttore per nota. La generazione avviene su disco e viene verificata prima di
+     * notificare la libreria. Per i PDF esiste anche una copertina di riserva indipendente dal
+     * renderer asincrono usato dall'editor.
      */
-    private fun rigeneraAnteprimeMancanti() {
-        jobAnteprime?.cancel() // Annulla lavoro precedente se l'utente chiude la libreria
-        jobAnteprime = scope.launch {
-            var fatte = 0
-            withContext(Dispatchers.IO) {
-                // Delay ridotto per una risposta più veloce, ma sufficiente per il primo fotogramma
-                delay(500)
-                
-                // Priorità 1: tutte le copertine dei PDF nei Libri. Non c'e' un limite a cinque:
-                // quelle oltre il limite restavano senza immagine fino a un'altra modifica della nota.
-                for (n in archivio.note.value.filter {
-                    it.inLibri &&
-                        (!archivio.fileAnteprima(it.id).let { f -> f.exists() && f.length() > 0L }) &&
-                        !CopertinaPdf.esiste(archivio, it.id)
-                }) {
-                    val riuscita = runCatching {
-                        val d = Documento(archivio, n).also { it.apri() }
-                        val filePdf = archivio.filePdf(n.id)
-                        val pdf = if (filePdf.exists()) PdfSfondo(filePdf) {} else null
-                        try { Anteprima.crea(archivio, d, pdf) } finally { pdf?.close() }
-                        archivio.fileAnteprima(n.id).let { it.exists() && it.length() > 0L }
-                    }.getOrDefault(false)
-                    if (riuscita || CopertinaPdf.crea(archivio, n.id)) fatte++
-                }
-
-                // Priorità 2: le copertine disegnate dei notebook. Sono escluse dal normale limite
-                // delle anteprime recenti, altrimenti alcuni notebook restavano senza copertina.
-                for (n in archivio.note.value.filter {
-                    it.copertina && !it.inLibri &&
-                        !archivio.fileAnteprima(it.id).let { f -> f.exists() && f.length() > 0L }
-                }) {
-                    val riuscita = runCatching {
-                        val d = Documento(archivio, n).also { it.apri() }
-                        Anteprima.crea(archivio, d, null)
-                        archivio.fileAnteprima(n.id).let { it.exists() && it.length() > 0L }
-                    }.getOrDefault(false)
-                    if (riuscita) fatte++
-                }
-
-                // Poi: altre anteprime mancanti (massimo 10), ordinate per data di modifica più recente.
-                // Le copertine dei notebook sono già state gestite separatamente.
-                for (n in archivio.note.value
-                    .filter {
-                        !it.inLibri && !it.copertina &&
-                            !archivio.fileAnteprima(it.id).let { f -> f.exists() && f.length() > 0L }
-                    }
-                    .sortedByDescending { it.modificata }
-                    .take(10)) {
-                    // Con timeout per non bloccare troppo: 5 secondi massimo per nota.
-                    // Si conta solo ciò che è davvero riuscito: un timeout o un errore non fa cambiare le miniature.
-                    val riuscita = runCatching {
-                        withTimeoutOrNull(5_000) {
-                            val d = Documento(archivio, n).also { it.apri() }
-                            val f = archivio.filePdf(n.id)
-                            val pdf = if (f.exists()) PdfSfondo(f) {} else null
-                            pdf.use { sfondo ->
-                                Anteprima.crea(archivio, d, sfondo)
+    fun richiediAnteprima(nota: NotaInfo) {
+        if (!anteprimeInCorso.add(nota.id)) return
+        scope.launch(Dispatchers.IO) {
+            var pronta = false
+            try {
+                repeat(2) { tentativo ->
+                    if (pronta) return@repeat
+                    lockGenerazioneAnteprime.withLock {
+                        val file = archivio.fileAnteprima(nota.id)
+                        if (Anteprima.valida(file)) {
+                            pronta = true
+                        } else {
+                            file.delete()
+                            val documento = Documento(archivio, nota).also { it.apri() }
+                            val filePdf = archivio.filePdf(nota.id)
+                            val renderer = if (filePdf.isFile) runCatching { PdfSfondo(filePdf) {} }.getOrNull() else null
+                            try {
+                                pronta = runCatching { Anteprima.crea(archivio, documento, renderer) }
+                                    .onFailure { Log.e("Anteprima", "Generazione non riuscita per ${nota.id}", it) }
+                                    .getOrDefault(false)
+                            } finally {
+                                renderer?.close()
                             }
-                            true
+                            if (!pronta && (nota.conPdf || nota.inLibri)) {
+                                pronta = CopertinaPdf.crea(archivio, nota.id)
+                            }
                         }
-                    }.getOrNull() == true
-                    if (riuscita) fatte++
+                    }
+                    if (!pronta && tentativo == 0) delay(700)
+                }
+            } catch (e: Exception) {
+                Log.e("Anteprima", "Errore preparando la copertina di ${nota.id}", e)
+            } finally {
+                anteprimeInCorso.remove(nota.id)
+                if (pronta) {
+                    withContext(Dispatchers.Main.immediate) { segnalaAnteprimaAggiornata(nota.id) }
                 }
             }
-            if (fatte > 0) versioneAnteprime++
+        }
+    }
+
+    /** Le anteprime mancanti vengono recuperate tutte, senza limiti fissi di 5 o 10 elementi. */
+    private fun rigeneraAnteprimeMancanti() {
+        jobAnteprime?.cancel()
+        jobAnteprime = scope.launch {
+            delay(400)
+            archivio.note.value.toList().forEach { nota ->
+                richiediAnteprima(nota)
+                delay(35)
+            }
         }
     }
 
