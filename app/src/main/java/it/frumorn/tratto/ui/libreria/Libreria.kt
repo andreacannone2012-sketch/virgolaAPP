@@ -138,6 +138,7 @@ import it.frumorn.tratto.ui.premibile
 import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
 import it.frumorn.tratto.ui.theme.TrattoMotion
+import it.frumorn.tratto.ui.theme.SpaziaturaVirgola
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -204,7 +205,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     BackHandler(enabled = sezione == 0 && selezionate.isEmpty() && stato.filtro !is Filtro.Tutte) { stato.filtro = Filtro.Tutte }
     BackHandler(enabled = selezionate.isNotEmpty()) { selezionate = emptySet() }
     // Il fondo della griglia lascia spazio sia al pulsante "Nuova nota" sia alla barra di navigazione di sistema.
-    val fondoGriglia = 120.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val fondoGriglia = SpaziaturaVirgola.fondoLibreria + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     // Ogni vista ha la sua chiave: cambiando sezione o filtro (Note, Preferite, Libri, Cestino, notebook) la vista scorre.
     val indiceFiltro = when (stato.filtro) {
@@ -255,9 +256,9 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
             state = statoGriglia,
             columns = GridCells.Adaptive(172.dp),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = fondoGriglia),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            contentPadding = PaddingValues(start = SpaziaturaVirgola.xl, end = SpaziaturaVirgola.xl, top = SpaziaturaVirgola.lg, bottom = fondoGriglia),
+            horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.grigliaOrizzontale),
+            verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.grigliaVerticale),
         ) {
             if (stato.filtro is Filtro.Tutte && stato.ricerca.isBlank()) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "titolo-notebook") { TitoloSezione("Notebook") }
@@ -321,7 +322,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         val interazione = remember { MutableInteractionSource() }
         AnimatedVisibility(
             visible = selezionate.isEmpty() && puoCreare,
-            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBars).padding(28.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBars).padding(SpaziaturaVirgola.xl),
             enter = scaleIn(spring(dampingRatio = 0.45f, stiffness = 300f), initialScale = 0.2f) + fadeIn(),
             exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) + fadeOut(),
         ) {
@@ -337,7 +338,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     .premibile(interazione)
                     .sharedBounds(rememberSharedContentState("nuova"), animazione, clipInOverlayDuringTransition = OverlayClip(MaterialTheme.shapes.extraLarge)),
             ) {
-                Row(Modifier.padding(horizontal = 28.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = SpaziaturaVirgola.xl, vertical = SpaziaturaVirgola.lg), verticalAlignment = Alignment.CenterVertically) {
                     Icona(R.drawable.ic_edit_note, null, dimensione = 26.dp)
                     Spacer(Modifier.width(12.dp))
                     Text("Nuova nota", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
@@ -410,7 +411,7 @@ private fun Intestazione(
         Filtro.Cestino -> "Cestino"
         is Filtro.InCartella -> cartelle.find { it.id == f.id }?.nome ?: "Notebook"
     }
-    Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 24.dp, end = 24.dp, top = su, bottom = 8.dp)) {
+    Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = SpaziaturaVirgola.xl, end = SpaziaturaVirgola.xl, top = su, bottom = SpaziaturaVirgola.sm)) {
         AnimatedContent(
             targetState = selezionate.isNotEmpty(),
             transitionSpec = {
