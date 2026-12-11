@@ -138,6 +138,7 @@ import it.frumorn.tratto.ui.premibile
 import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
 import it.frumorn.tratto.ui.theme.TrattoMotion
+import it.frumorn.tratto.ui.theme.DimensioniVirgola
 import it.frumorn.tratto.ui.theme.SpaziaturaVirgola
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -421,7 +422,7 @@ private fun Intestazione(
             label = "intestazione",
         ) { inSelezione ->
             if (inSelezione) {
-                Box(Modifier.fillMaxWidth().height(96.dp).padding(vertical = 10.dp)) {
+                Box(Modifier.fillMaxWidth().height(DimensioniVirgola.intestazioneLibreria).padding(vertical = 10.dp)) {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.fillMaxSize()) {
                         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             BottoneIcona(R.drawable.ic_close, "Annulla selezione", onClick = onChiudiSelezione)
@@ -448,7 +449,7 @@ private fun Intestazione(
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(DimensioniVirgola.intestazioneLibreria), verticalAlignment = Alignment.CenterVertically) {
                     if (sezione == 0 && stato.filtro is Filtro.InCartella) {
                         BottoneIcona(R.drawable.ic_arrow_back, "Indietro") { stato.filtro = Filtro.Tutte }
                         Spacer(Modifier.width(8.dp))
