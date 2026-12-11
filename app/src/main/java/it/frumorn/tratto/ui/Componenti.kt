@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.ui.theme.TrattoMotion
@@ -82,6 +84,7 @@ fun BottoneIcona(
             .size(dimensione)
             .premibile(interazione)
             .clip(forma)
+            .semantics { selected = selezionato }
             .background(sfondo)
             .clickable(interazione, ripple(), enabled = attivo, role = Role.Button, onClickLabel = descrizione, onClick = onClick),
         contentAlignment = Alignment.Center,

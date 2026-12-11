@@ -27,6 +27,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +48,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -427,7 +429,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                 GruppoBarra { BottoneIcona(R.drawable.ic_arrow_back, if (stato.libroDaRiprendere != null) "Torna al libro" else "Torna alle note") { stato.indietroEditor() } }
                 Spacer(Modifier.width(12.dp))
                 Box(
-                    Modifier.weight(1f).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 22.dp),
+                    Modifier.weight(0.9f).widthIn(min = 112.dp).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 18.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (titolo.isEmpty()) Text("Senza titolo", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
@@ -443,6 +445,11 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                     )
                 }
                 Spacer(Modifier.width(12.dp))
+                Row(
+                    Modifier.weight(1.9f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                 ChipGoogleDocs(docs)
                 lezioneId?.let { id ->
                     GruppoBarra {
@@ -549,6 +556,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                         }
                     }
                 } }
+                }
             }
             if (inCorso) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
             else Spacer(Modifier.height(2.dp))
@@ -607,9 +615,13 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 12.dp,
-        modifier = modifier,
+        modifier = modifier.widthIn(max = 1080.dp).fillMaxWidth(),
     ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             GruppoStrumenti { Penna.entries.forEach { p ->
                 val sel = st.strumento == Strumento.PENNA && st.penna == p
                 val idAncora = "penna-${p.name}"
@@ -841,9 +853,19 @@ private fun BarraSelezione(
     onTrascriviAnchor: (Rect) -> Unit,
 ) {
     var ancoraColore by remember { mutableStateOf<Rect?>(null) }
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp, modifier = modifier) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.inverseSurface,
+        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        shadowElevation = 6.dp,
+        modifier = modifier.fillMaxWidth(0.94f).widthIn(max = 640.dp),
+    ) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 // Nella versione libera non c'e' il riconoscimento della scrittura.
                 if (Trascrittore.DISPONIBILE) {
                     AzioneSelezione(
@@ -920,11 +942,14 @@ private fun PannelloTrascrizione(stato: StatoApp, s: SessioneEditor, modifier: M
                     val predefinito = stato.preferenze.stileBellaScrittura
                     val altro = if (predefinito == it.frumorn.tratto.scrittura.Stile.CORSIVO) it.frumorn.tratto.scrittura.Stile.STAMPATELLO else it.frumorn.tratto.scrittura.Stile.CORSIVO
                     fun nome(st: it.frumorn.tratto.scrittura.Stile) = if (st == it.frumorn.tratto.scrittura.Stile.CORSIVO) "corsivo" else "stampatello"
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         androidx.compose.material3.Button(onClick = { s.inserisciComeTesto(testo) }) { Text("Inserisci come testo") }
                         androidx.compose.material3.OutlinedButton(onClick = { s.riscrivi(testo, predefinito) }) { Text("Riscrivi in ${nome(predefinito)}") }
                         androidx.compose.material3.OutlinedButton(onClick = { s.riscrivi(testo, altro) }) { Text("In ${nome(altro)}") }
-                        Spacer(Modifier.weight(1f))
                         BottoneIcona(R.drawable.ic_content_copy, "Copia il testo", dimensione = 44.dp) {
                             val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("Trascrizione", testo))
