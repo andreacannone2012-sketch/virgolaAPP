@@ -71,12 +71,8 @@ android {
         includeInBundle = false
     }
 
-    androidResources {
-        // PdfBox-Android porta circa 4,6 MB di asset (font, CMap, glyph list) che servono solo per
-        // leggere o scrivere testo. L'esportazione disegna solo tracciati, quindi non li includiamo.
-        // Se un giorno si usa PdfBox per il testo (estrazione, font), togliere questa riga.
-        ignoreAssetsPatterns += "!tom_roush"
-    }
+    // PDFBox viene usato anche per estrarre testo e coordinate dei link: gli asset font/CMap
+    // del namespace tom_roush sono necessari per i PDF con font CID e caratteri non latini.
 
     // I test JVM usano PdfBox-Android, che chiama android.util.Log: senza questo gli stub lanciano eccezioni.
     testOptions { unitTests.isReturnDefaultValues = true }
@@ -100,6 +96,7 @@ dependencies {
     // Solo per l'esportazione in PDF. BouncyCastle serve solo ai PDF cifrati con certificato
     // (PublicKeySecurityHandler): quelli con password usano javax.crypto e funzionano lo stesso.
     implementation(libs.pdfbox.android) { exclude(group = "org.bouncycastle") }
+    implementation(libs.zxing.core)
     implementation(libs.androidx.work.runtime.ktx)
 
     // Solo nella versione completa: librerie Google non libere.

@@ -1,13 +1,13 @@
-# Backup di Tratto
+# Backup di Virgola
 
-Tratto ha due tipi di backup, tutti e due nel pacchetto `it.frumorn.tratto.backup`:
+Virgola conserva il formato di backup ereditato da Tratto per mantenere la compatibilità con gli archivi esistenti. I due tipi di backup sono gestiti dal pacchetto tecnico `it.frumorn.tratto.backup`: 
 
 - il **file `.tratto`**, da salvare dove si vuole (Download, una chiavetta, un'altra app) o da condividere per una sola nota;
 - il **backup su Google Drive**, incrementale e automatico una volta al giorno.
 
 Hanno le stesse regole di ripristino, così un backup non cancella mai note che esistono solo sul tablet.
 
-Il backup su Drive c'è solo nella versione **completa** dell'app. Nella versione **libera** (quella per F-Droid, senza librerie Google) al suo posto c'è il backup automatico in una cartella: vedi §4.
+Il backup su Drive c'è solo nella versione **completa** dell'app. Nella versione **libera** (senza librerie Google) al suo posto c'è il backup automatico in una cartella: vedi §4.
 
 ---
 
@@ -185,7 +185,7 @@ Se l'account Google cambia, lo stato viene azzerato e tutto viene ricaricato nel
 BackupLocale.esporta(archivio, outputStream)
 BackupLocale.esportaNota(archivio, notaId, outputStream)
 BackupLocale.ripristina(archivio, inputStream, ModoRipristino.UNISCI) // -> RiepilogoRipristino, oppure BackupNonValido
-BackupLocale.nomeFile()   // "Tratto 2026-09-27 15.30.tratto"
+BackupLocale.nomeFile()   // "Virgola 2026-09-27 15.30.tratto"
 BackupLocale.MIME         // per ACTION_CREATE_DOCUMENT
 
 // Drive
@@ -211,14 +211,14 @@ BackupWorker.backupOra(context)
 
 ## 4. Versione libera: backup in una cartella
 
-La versione libera (flavor `libera`, per F-Droid) non ha Play services, quindi niente Drive. Il codice di Drive (`DriveBackup`, `DriveRest`, `AccessoDrive`) è in `src/completa`. Al suo posto c'è `BackupCartella`, in `src/libera`.
+La versione libera (flavor `libera`) non ha Play services, quindi niente Drive. Il codice di Drive (`DriveBackup`, `DriveRest`, `AccessoDrive`) è in `src/completa`. Al suo posto c'è `BackupCartella`, in `src/libera`.
 
 - **Scelta della cartella**: la UI apre il selettore di sistema con `OpenDocumentTree` (Storage Access Framework). `BackupCartella.scegli` rende persistente il permesso di lettura e scrittura, così il worker ci scrive anche dopo un riavvio. In `StatoBackup` finiscono l'URI dell'albero (`cartella`) e il nome da mostrare (`nomeCartella`). Può essere una cartella del tablet, una scheda SD o la cartella di un'app che sincronizza da sola (Nextcloud, Syncthing…).
 - **Backup** (`BackupCartella.esegui`):
   - scrive nella cartella un file `.tratto` completo, lo stesso di "Esporta backup" (`BackupLocale.esporta`), con il nome di `BackupLocale.nomeFile()`;
   - se la scrittura fallisce, il file a metà viene cancellato;
-  - poi tiene solo gli **ultimi 5** backup di Tratto: i file il cui nome è `Tratto <data ora>.tratto`, anche con ` (1)` se il nome era già usato, ordinati per la data nel nome. Gli altri file della cartella non si toccano.
-- **In background**: stesso `BackupWorker` e stesse impostazioni. Tratto non usa la rete, quindi il lavoro non aspetta nessuna connessione e l'opzione "Solo con il Wi-Fi" non c'è. Restano "Backup automatico ogni giorno" e "Solo con il tablet in carica".
+  - poi tiene solo gli **ultimi 5** backup riconosciuti: i file `Virgola <data ora>.tratto` e i vecchi `Tratto <data ora>.tratto`, anche con ` (1)` se il provider ha aggiunto un suffisso. Gli altri file della cartella non si toccano.
+- **In background**: stesso `BackupWorker` e stesse impostazioni. La variante libera non usa la rete, quindi il lavoro non aspetta nessuna connessione e l'opzione "Solo con il Wi-Fi" non c'è. Restano "Backup automatico ogni giorno" e "Solo con il tablet in carica".
 - **Errori**: se il permesso sulla cartella è stato tolto o la cartella non c'è più (`CartellaNonRaggiungibile`), il lavoro non si ripete e la UI chiede di sceglierla di nuovo. Gli altri errori di scrittura si riprovano come quelli di rete su Drive.
 - **Ripristino**: non serve niente di nuovo, basta "Ripristina da file" e scegliere uno dei backup nella cartella.
 - **Scollega cartella** rilascia il permesso e spegne il backup automatico; i file già scritti restano dove sono.
@@ -296,6 +296,6 @@ Se qualcosa non va:
   - Il ripristino da Drive, invece, non perde nulla (regole UNISCI).
 - **Una nota è uno zip unico**. Se cambiano le pagine di una nota con un PDF grande, il PDF viene ricaricato. I PDF non sono ancora blob separati e deduplicati come proposto nella ricerca (§6.6).
 - **Durata dei lavori in background**. WorkManager ferma un lavoro dopo circa 10 minuti. Il progresso si salva nota per nota, quindi il giro successivo riprende da dove era arrivato. Una singola nota enorme su una rete molto lenta, però, potrebbe non finire mai: servirebbe un foreground service `dataSync`.
-- **Primo backup da un'installazione nuova**. Se si attiva il backup su un tablet appena installato senza prima fare "Ripristina da Drive", l'indice su Drive viene sostituito da quello locale. Le note su Drive non si toccano, perché Tratto cestina solo file che ha caricato lui. Si perdono solo le cartelle vuote del vecchio indice.
+- **Primo backup da un'installazione nuova**. Se si attiva il backup su un tablet appena installato senza prima fare "Ripristina da Drive", l'indice su Drive viene sostituito da quello locale. Le note su Drive non si toccano, perché Virgola cestina solo file che ha caricato lui. Si perdono solo le cartelle vuote del vecchio indice.
 - **Editor aperto durante il ripristino**. Se una pagina viene salvata proprio mentre si ripristina, il ripristino si ferma e chiede di riprovare (UNISCI) oppure la modifica si perde (SOSTITUISCI). Meglio chiudere l'editor prima.
 - **Spazio**. Il ripristino estrae tutto il backup in cache prima di applicarlo, quindi serve almeno lo spazio del backup, più 32 MB di margine.

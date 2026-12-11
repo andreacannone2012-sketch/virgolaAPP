@@ -40,6 +40,24 @@ class BackupLocaleTest {
         temporanei = File(tmp.root, "cache").apply { mkdirs() }
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
+ 
+    @Test
+    fun nomiBackupAutomaticoAccettanoVirgolaETrattoLegacy() {
+        assertEquals(
+            "2026-12-10 22.30",
+            BackupLocale.dataNomeBackupAutomatico("Virgola 2026-12-10 22.30.tratto"),
+        )
+        assertEquals(
+            "2026-12-10 22.30",
+            BackupLocale.dataNomeBackupAutomatico("Virgola 2026-12-10 22.30 (1).tratto"),
+        )
+        assertEquals(
+            "2026-12-09 19.05",
+            BackupLocale.dataNomeBackupAutomatico("Tratto 2026-12-09 19.05.tratto"),
+        )
+        assertNull(BackupLocale.dataNomeBackupAutomatico("backup-manuale.tratto"))
+        assertNull(BackupLocale.dataNomeBackupAutomatico("Virgola 2026-12-10.tratto"))
+    }
 
     // ------------------------------------------------------------ esportazione e manifest
 

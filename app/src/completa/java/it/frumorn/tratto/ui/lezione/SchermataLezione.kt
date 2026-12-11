@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.activity.compose.BackHandler
 import java.io.File
 import it.frumorn.tratto.lezione.Ripasso
+import it.frumorn.tratto.lezione.Lezione
 import it.frumorn.tratto.lezione.StatoQuiz
 import androidx.core.content.FileProvider
 import androidx.compose.material3.DropdownMenuItem
@@ -578,6 +579,7 @@ private fun SpuntiLezione(s: SessioneLezione) {
 @Composable
 private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: Int, onRipasso: () -> Unit, onChiudi: () -> Unit, onNuova: () -> Unit) {
     val formato = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    var lezioneDaEliminare by remember { mutableStateOf<Lezione?>(null) }
     val c = rememberCaratteri()
     val titoloMano = TextStyle(fontFamily = c.mano, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 30.sp)
     val etichetta = TextStyle(fontFamily = c.etichette, fontSize = 17.sp, lineHeight = 22.sp)
@@ -638,9 +640,27 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        BottoneIcona(R.drawable.ic_delete, "Elimina") { s.elimina(l) }
+                        BottoneIcona(R.drawable.ic_delete, "Elimina") { lezioneDaEliminare = l }
                     }
                 }
+            }
+            lezioneDaEliminare?.let { daEliminare ->
+                AlertDialog(
+                    onDismissRequest = { lezioneDaEliminare = null },
+                    title = { Text("Eliminare la lezione?") },
+                    text = {
+                        Text("«${daEliminare.titolo}» verrà rimossa dall'archivio. Le note già create da questa lezione resteranno nella libreria.")
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            s.elimina(daEliminare)
+                            lezioneDaEliminare = null
+                        }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { lezioneDaEliminare = null }) { Text("Annulla") }
+                    },
+                )
             }
         }
     }
@@ -653,7 +673,7 @@ private fun DialogNotebook(s: SessioneLezione) {
     var nuovo by remember { mutableStateOf(false) }
     var nome by remember { mutableStateOf("") }
     AlertDialog(
-        onDismissRequest = s::annullaDove,
+        onDismissRequest = { if (nuovo) nuovo = false else s.annullaDove() },
         title = { Text("In quale notebook la metto?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {

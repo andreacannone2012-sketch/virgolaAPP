@@ -46,7 +46,7 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
 
     Text("Google Drive", style = MaterialTheme.typography.titleSmall)
     val descrizione = when {
-        drive.account == null -> "Non collegato. Tratto vede solo i file che crea lui su Drive, nella cartella «Tratto»."
+        drive.account == null -> "Non collegato. Virgola vede solo i file che crea su Drive, nella cartella storica «Tratto»."
         drive.inCorso -> "Backup in corso…"
         drive.serveAccesso -> "Serve di nuovo l'accesso: tocca «Collega»."
         drive.errore != null -> "Ultimo tentativo non riuscito: ${drive.errore}"

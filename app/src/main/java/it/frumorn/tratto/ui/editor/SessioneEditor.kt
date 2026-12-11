@@ -3,25 +3,40 @@ package it.frumorn.tratto.ui.editor
 import it.frumorn.tratto.pdf.EsportaLibro
 import it.frumorn.tratto.pdf.IndicePdf
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.File
+import android.content.Intent
 import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import it.frumorn.tratto.data.NotaInfo
+import it.frumorn.tratto.data.Foglio
+import it.frumorn.tratto.data.VistaLibroSalvata
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.editor.Anteprima
 import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.editor.StatoStrumenti
 import it.frumorn.tratto.editor.FoglioView
+import it.frumorn.tratto.editor.VistaPaginaSalvata
 import it.frumorn.tratto.data.Penna
 import it.frumorn.tratto.scrittura.BellaScrittura
 import it.frumorn.tratto.scrittura.Stile
 import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.pdf.PdfSfondo
+import it.frumorn.tratto.pdf.CopertinaPdf
+import it.frumorn.tratto.pdf.RilevatoreCollegamentiPdf
+import it.frumorn.tratto.pdf.RicercaTestoPdf
+import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.RichiestaLezione
+import it.frumorn.tratto.ui.RipresaLibro
 import it.frumorn.tratto.ui.StatoApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,31 +52,50 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     val vista = EditorView(context)
     var documento by mutableStateOf<Documento?>(null)
 
-    // Modalita' libro (vedi sotto): lo stato sta qui in alto perche' il blocco init, piu' sotto, chiama applicaColori()
-    // e le proprieta' delegate devono essere gia' inizializzate.
+    // Il lettore PDF possiede stato di navigazione, superfici e renderer; l'editor non ne gestisce più il ciclo di vita.
     var libro by mutableStateOf(false)
         private set
-    /** La pagina del libro in primo piano (indice da 0). Nella doppia pagina e' una delle due mostrate. */
-    var paginaLibro by mutableIntStateOf(0)
-        private set
-    var vistaLibro by mutableStateOf<EditorView?>(null)
-        private set
-    private var pdfLibro: PdfSfondo? = null
-    // Appunti del libro: la nota collegata, il suo documento e una vista per ciascun pannello.
+    private val lettoreLibro = LettoreLibro(
+        context = context,
+        idLibro = id,
+        archivio = stato.archivio,
+        preferenze = stato.preferenze,
+        vistaPrincipale = vista,
+        documento = { documento },
+        configuraVista = { v, perAppunti -> configuraVista(v, perAppunti) },
+        paginaPdfPronta = { versioneMiniature++ },
+        rendererDiRipiego = { pdf },
+    )
+    val paginaLibro: Int get() = lettoreLibro.pagina
+    val etichetteSegnalibri: Map<Int, String> get() = lettoreLibro.etichetteSegnalibri
+    val preferenzaDoppiaPagina: Boolean? get() = lettoreLibro.doppiaPaginaPreferita
+    private val layoutDoppioAttivo: Boolean get() = lettoreLibro.doppiaPaginaAttiva
+    val vistaLibro: EditorView? get() = lettoreLibro.vistaDestra
+    val motorePdfLibro: MotorePdfLibro? get() = lettoreLibro.motorePdf
+    // Appunti del libro: la nota collegata e il documento che si sta modificando.
     var infoAppunti by mutableStateOf<NotaInfo?>(null)
         private set
     private var docAppunti: Documento? = null
-    var vistaAppuntiSx by mutableStateOf<EditorView?>(null)
-        private set
-    var vistaAppuntiDx by mutableStateOf<EditorView?>(null)
-        private set
+    val vistaAppuntiSx: EditorView? get() = lettoreLibro.appuntiSinistra
+    val vistaAppuntiDx: EditorView? get() = lettoreLibro.appuntiDestra
     /** Il foglio di appunti sta sopra la pagina di sinistra / di destra e la copre. */
     var appuntiSx by mutableStateOf(false)
         private set
     var appuntiDx by mutableStateOf(false)
         private set
+
+    /** Il pannello Appunti laterale viene creato solo quando l'utente lo apre. */
+    var pannelloAppuntiAperto by mutableStateOf(stato.preferenze.pannelloAppuntiLibro(id))
+        private set
+    var larghezzaAppuntiDp by mutableFloatStateOf(stato.preferenze.larghezzaAppuntiLibro(id))
+        private set
+    private var aperturaPannelloAppunti: Job? = null
+    private var salvataggioVistaLibro: Job? = null
     /** Cresce a ogni modifica degli appunti: i pallini «ha appunti» si aggiornano. */
     var versioneAppunti by mutableIntStateOf(0)
+        private set
+    /** Aggiorna i pannelli miniatura quando il renderer PDF completa una pagina richiesta. */
+    var versioneMiniature by mutableIntStateOf(0)
         private set
     private var salvataggioAppunti: Job? = null
     /** Vero se l'ultima modifica e' negli appunti: e' il documento a cui si riferiscono annulla e ripeti. */
@@ -83,6 +117,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         private set
     var titolo by mutableStateOf("")
         private set
+    var linkInAttesa by mutableStateOf<android.net.Uri?>(null)
+    var contenutoQrInAttesa by mutableStateOf<String?>(null)
+        private set
 
     /** L'oggetto (immagine o casella di testo) selezionato con un tocco, per la sua barra. */
     var oggetto by mutableStateOf<it.frumorn.tratto.data.Oggetto?>(null)
@@ -103,6 +140,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         private set
 
     private var pdf: PdfSfondo? = null
+    private var rilevatoreCollegamentiPdf: RilevatoreCollegamentiPdf? = null
     private var salvataggio: Job? = null
     private var chiusa = false
 
@@ -114,7 +152,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         vista.cancellaScarabocchio = { stato.preferenze.cancellaScarabocchio }
         vista.raddrizzaForme = { stato.preferenze.raddrizzaForme }
         vista.doppioTocco = { stato.preferenze.doppioTocco }
-        if (Trascrittore.DISPONIBILE) vista.alDoppioTocco = { p, tratti, ids, box -> convertiInTesto(p, tratti, ids, box) }
+        if (Trascrittore.DISPONIBILE) vista.alDoppioTocco = { p, tratti, ids, box -> convertiInTesto(vista, p, tratti, ids, box) }
         vista.gommaFinita = {
             if (stato.preferenze.gommaUnaVolta) cambiaStrumenti(strumenti.copy(strumento = it.frumorn.tratto.editor.Strumento.PENNA))
         }
@@ -128,10 +166,13 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             if (!it && trascrizione !is Trascrizione.InCorso) trascrizione = null
         }
         vista.alCambioPagina = { pagina = it; ultimoScorrimento = System.currentTimeMillis() }
-        vista.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(p, nuovi) else calcola(p, nuovi) }
+        vista.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(vista, p, nuovi) else calcola(vista, p, nuovi) }
         vista.alTiraPagina = { aggiungiPagina() }
         vista.alPennaGiu = { suggerimento.nascondi(); autoLavoro?.cancel() }
-        vista.alMovimento = { if (suggerimento.proposta != null) suggerimento.nascondi() }
+        vista.alMovimento = {
+            if (suggerimento.proposta != null) suggerimento.nascondi()
+            programmaSalvataggioVistaLibro()
+        }
         vista.alCambioOggetto = { oggetto = it; versioneOggetto++ }
         vista.alCampoTesto = { c ->
             campoTesto = c
@@ -141,6 +182,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             }
         }
         vista.alPressioneLunga = { x, y -> menuContestuale = androidx.compose.ui.geometry.Offset(x, y) }
+        vista.alToccaLink = { paginaPdf, x, y -> toccaCollegamentoPdf(paginaPdf, x, y) }
         applicaColori()
     }
 
@@ -149,74 +191,208 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         val v = !disegnaConDita
         disegnaConDita = v
         vista.disegnaConDita = v
-        listOfNotNull(vistaLibro, vistaAppuntiSx, vistaAppuntiDx).forEach { it.disegnaConDita = v }
+        lettoreLibro.impostaDita(v)
         stato.preferenze.impostaDita(v)
     }
 
     /** Oggetti della pagina: immagini, caselle di testo, appunti (vedi OggettiSessione.kt). */
     val oggetti = OggettiSessione(this, stato, context.applicationContext)
 
-    // ---- Modalita' libro: i PDF si leggono a doppia pagina (in orizzontale) o a pagina singola (in verticale).
-    // Servono due viste dell'editor sullo stesso documento: ciascuna mostra una sola pagina, intera nel suo pannello.
+    // ---- Modalita' libro: il lettore sceglie una o due pagine in base all'orientamento o alla preferenza salvata.
+    // Ogni superficie mostra una sola pagina PDF; in doppia pagina le due viste restano sincronizzate.
     /** Vero se la nota e' un PDF: solo allora si puo' leggere come libro. */
     val haPdf: Boolean get() = pdf != null
 
-    var saltoPrecedenteLibro by mutableStateOf<Int?>(null)
-        private set
+    val saltoPrecedenteLibro: Int? get() = lettoreLibro.saltoPrecedente
 
     fun vaiALibro(p: Int, daSalto: Boolean = false) {
-        val destinazione = p.coerceIn(0, maxOf(0, numeroPagine - 1))
-        if (daSalto && kotlin.math.abs(destinazione - paginaLibro) > 1) {
-            saltoPrecedenteLibro = paginaLibro
-        } else if (!daSalto && saltoPrecedenteLibro == destinazione) {
-            saltoPrecedenteLibro = null
-        }
-        paginaLibro = destinazione
+        if (libro) ricordaPaginaOra()
+        lettoreLibro.vai(p, numeroPagine, daSalto)
         // Girando pagina i fogli di appunti si richiudono: ogni pagina ha il suo.
         appuntiSx = false
         appuntiDx = false
     }
 
     fun tornaDaSalto() {
-        val p = saltoPrecedenteLibro ?: return
-        saltoPrecedenteLibro = null
-        vaiALibro(p)
+        ricordaPaginaOra()
+        lettoreLibro.tornaDaSalto(numeroPagine)
+        appuntiSx = false
+        appuntiDx = false
     }
 
-    fun annullaSalto() {
-        saltoPrecedenteLibro = null
+    fun annullaSalto() = lettoreLibro.annullaSalto()
+
+    /** Apre un link PDF, un URL scritto nella pagina o un QR toccato con lo strumento Mano/Link. */
+    private fun toccaCollegamentoPdf(paginaPdf: Int, x: Float, y: Float) {
+        val motore = pdf ?: return
+        val risolviStampati = {
+            val pagina = documento?.pagine?.firstOrNull { it.pagina.pdfPagina == paginaPdf }?.pagina
+            val altezza = pagina?.altezza ?: (Foglio.ALTEZZA)
+            val rilevatore = rilevatoreCollegamentiPdf ?: runCatching {
+                RilevatoreCollegamentiPdf(context, stato.archivio.filePdf(id)).also {
+                    rilevatoreCollegamentiPdf = it
+                }
+            }.getOrNull()
+            rilevatore?.cerca(paginaPdf, x, y, altezza) { trovato ->
+                if (chiusa || trovato == null) return@cerca
+                if (trovato.uriWeb != null) {
+                    linkInAttesa = trovato.uriWeb
+                } else if (trovato.codiceQr) {
+                    contenutoQrInAttesa = trovato.contenuto
+                }
+            }
+        }
+
+        // I link incorporati nelle annotazioni del PDF sono preferiti: sono precisi e non
+        // richiedono scansioni. In caso contrario si controllano URL testuali e QR localmente.
+        if (!PdfSfondo.collegamentiDisponibili) {
+            risolviStampati()
+            return
+        }
+
+        motore.collegamento(paginaPdf, x, y) { collegamento ->
+            vista.post {
+                when (collegamento) {
+                    is PdfSfondo.Collegamento.Interno -> {
+                        val destinazione = documento?.pagine?.indexOfFirst { it.pagina.pdfPagina == collegamento.pagina }
+                            ?.takeIf { it >= 0 } ?: collegamento.pagina
+                        if (destinazione in 0 until numeroPagine) {
+                            if (libro) vaiALibro(destinazione, daSalto = true)
+                            else vista.foglio.vaiAPagina(destinazione)
+                            // Se la destinazione cade sulla pagina destra dello spread, usa la sua vista.
+                            val vistaDestinazione = if (
+                                libro && layoutDoppioAttivo &&
+                                destinazione == sinistraDi(destinazione, true) + 1
+                            ) vistaLibro ?: vista else vista
+                            vistaDestinazione.post {
+                                if (!chiusa && documento?.pagine?.getOrNull(destinazione)?.pagina?.pdfPagina == collegamento.pagina) {
+                                    vistaDestinazione.foglio.vaiAllaPosizione(destinazione, collegamento.x, collegamento.y)
+                                    if (libro) ricordaPagina()
+                                }
+                            }
+                        }
+                    }
+                    is PdfSfondo.Collegamento.Esterno -> {
+                        if (collegamento.uri.scheme.equals("http", true) || collegamento.uri.scheme.equals("https", true)) {
+                            linkInAttesa = collegamento.uri
+                        } else {
+                            android.widget.Toast.makeText(context, "Questo tipo di collegamento non è supportato.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    null -> risolviStampati()
+                }
+            }
+        }
     }
 
-    /** Si ricorda l'ultima pagina letta (chiamata con un po' di ritardo da LibroUi: non a ogni passo del cursore). */
-    fun ricordaPagina() { stato.preferenze.salvaPaginaLibro(id, paginaLibro) }
+    fun annullaLinkEsterno() { linkInAttesa = null }
+
+    fun chiudiContenutoQr() { contenutoQrInAttesa = null }
+
+    fun copiaContenutoQr() {
+        val testo = contenutoQrInAttesa ?: return
+        val appunti = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        appunti?.setPrimaryClip(ClipData.newPlainText("Contenuto QR", testo))
+        contenutoQrInAttesa = null
+        android.widget.Toast.makeText(context, "Contenuto QR copiato", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    fun apriLinkEsterno() {
+        val uri = linkInAttesa ?: return
+        linkInAttesa = null
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure {
+            android.widget.Toast.makeText(context, "Non riesco ad aprire questo collegamento.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Si ricorda l'ultima pagina letta dopo una pausa nella navigazione. */
+    fun ricordaPagina() = lettoreLibro.ricordaPagina()
+
+    /**
+     * Salva subito la pagina che si sta leggendo, senza attendere il ritardo di [ricordaPagina]: se la nota si chiude
+     * o si esce dal libro prima di quel ritardo, la posizione andrebbe persa e la nota si riaprirebbe dall'inizio.
+     * In libro e' la pagina in primo piano; fuori dal libro e' quella della vista normale.
+     */
+    fun ricordaPaginaOra() {
+        if (documento == null) return
+        val p = if (libro) paginaLibro else vista.foglio.paginaCorrente()
+        if (libro) salvaVistaLibroOra()
+        lettoreLibro.ricordaPagina(p)
+    }
+
+    /** Salva lo zoom della pagina in primo piano dopo una breve pausa nel gesto. */
+    private fun programmaSalvataggioVistaLibro() {
+        if (!libro || chiusa) return
+        salvataggioVistaLibro?.cancel()
+        salvataggioVistaLibro = stato.scope.launch {
+            delay(450)
+            salvaVistaLibroOra()
+        }
+    }
+
+    private fun vistaCheMostraLaPagina(p: Int): EditorView? = when {
+        vista.foglio.soloPagina == p -> vista
+        vistaLibro?.foglio?.soloPagina == p -> vistaLibro
+        else -> null
+    }
+
+    private fun salvaVistaLibroOra() {
+        if (!libro) return
+        salvataggioVistaLibro?.cancel()
+        val p = paginaLibro
+        val vistaAttiva = vistaCheMostraLaPagina(p) ?: return
+        val salvata = vistaAttiva.foglio.salvaVistaPagina() ?: return
+        stato.preferenze.salvaVistaLibro(
+            id,
+            p,
+            VistaLibroSalvata(salvata.zoomRelativo, salvata.centroX / FoglioView.LARGHEZZA, salvata.centroY / (documento?.pagine?.getOrNull(p)?.pagina?.altezza ?: 1f)),
+        )
+    }
+
+    /** Ripristina la porzione della pagina dopo che il pannello Android è stato misurato. */
+    fun ripristinaVistaLibro(p: Int) {
+        if (!libro || p !in 0 until numeroPagine) return
+        val salvata = stato.preferenze.vistaLibro(id, p) ?: return
+        val viste = listOfNotNull(vista, vistaLibro)
+        for (candidata in viste) {
+            var tentativi = 0
+            fun prova() {
+                if (chiusa || !libro || paginaLibro != p) return
+                if (candidata.width > 0 && candidata.height > 0 && candidata.foglio.soloPagina == p) {
+                    val pagina = documento?.pagine?.getOrNull(p)?.pagina ?: return
+                    candidata.foglio.ripristinaVistaPagina(
+                        p,
+                        VistaPaginaSalvata(
+                            salvata.zoomRelativo,
+                            salvata.centroX * FoglioView.LARGHEZZA,
+                            salvata.centroY * pagina.altezza,
+                        ),
+                    )
+                } else if (tentativi++ < 12) {
+                    candidata.postOnAnimation { prova() }
+                }
+            }
+            candidata.post { prova() }
+        }
+    }
 
     /** Con il dito si scrive: allora girare pagina con uno scorrimento non e' possibile. */
     val ditoScrive: Boolean get() = stato.preferenze.disegnaConDita
 
     // ---- Segnalibri e numeri di pagina stampati
-    var segnalibri by mutableStateOf(stato.preferenze.segnalibri(id))
-        private set
-    /** Pagine del PDF prima della pagina «1» stampata (copertina, indici...): numero stampato = pagina del PDF - scarto. */
-    var scartoNumeri by mutableIntStateOf(stato.preferenze.scartoLibro(id))
-        private set
+    val segnalibri: Set<Int> get() = lettoreLibro.segnalibri
+    /** Pagine del PDF prima della pagina «1» stampata. */
+    val scartoNumeri: Int get() = lettoreLibro.scartoNumeri
 
-    /** Il numero con cui si chiama la pagina [p] (da 0): quello stampato, oppure (n) tra parentesi se e' prima della pagina 1. */
-    fun nomePagina(p: Int): String { val st = p + 1 - scartoNumeri; return if (st >= 1) "$st" else "(${p + 1})" }
-
-    fun impostaScarto(v: Int) { scartoNumeri = v; stato.preferenze.salvaScartoLibro(id, v) }
-
-    /** Va alla pagina che sulla carta porta il numero [n]. */
-    fun vaiAStampata(n: Int, daSalto: Boolean = false) = vaiALibro(n - 1 + scartoNumeri, daSalto)
-
-    /** Il segnalibro dell'apertura mostrata: se una delle sue pagine e' segnata lo toglie, altrimenti segna la prima. */
-    fun alternaSegnalibro(pagine: List<Int>) {
-        val valide = pagine.filter { it in 0 until numeroPagine }
-        if (valide.isEmpty()) return
-        segnalibri = if (valide.any { it in segnalibri }) segnalibri - valide.toSet() else segnalibri + valide.first()
-        stato.preferenze.salvaSegnalibri(id, segnalibri)
-    }
-
-    fun togliSegnalibro(p: Int) { segnalibri = segnalibri - p; stato.preferenze.salvaSegnalibri(id, segnalibri) }
+    fun nomePagina(p: Int): String = lettoreLibro.nomePagina(p)
+    fun impostaScarto(v: Int) = lettoreLibro.impostaScarto(v)
+    fun vaiAStampata(n: Int, daSalto: Boolean = false) = lettoreLibro.vaiAStampata(n, numeroPagine, daSalto)
+    fun alternaSegnalibro(pagine: List<Int>) = lettoreLibro.alternaSegnalibro(pagine, numeroPagine)
+    fun togliSegnalibro(p: Int) = lettoreLibro.togliSegnalibro(p)
+    fun etichettaSegnalibro(p: Int): String? = lettoreLibro.etichettaSegnalibro(p)
+    fun impostaEtichettaSegnalibro(p: Int, valore: String) = lettoreLibro.impostaEtichettaSegnalibro(p, valore)
 
     // ---- Indice del PDF e pagine con segni
     class Capitolo(val titolo: String, val pagina: Int, val livello: Int)
@@ -259,9 +435,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
      */
     fun impostaSpazioSopra(px: Float) {
         vista.foglio.spazioSopra = px
-        vistaLibro?.foglio?.spazioSopra = px
-        vistaAppuntiSx?.foglio?.spazioSopra = px
-        vistaAppuntiDx?.foglio?.spazioSopra = px
+        lettoreLibro.impostaSpazioSopra(px)
     }
 
     /** Una vista in piu': stessi strumenti e stessi salvataggi della principale. */
@@ -272,9 +446,14 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         v.doppioTocco = { stato.preferenze.doppioTocco }
         v.caratterePredefinito = { stato.preferenze.carattereTesto }
         v.disegnaConDita = stato.preferenze.disegnaConDita
+        v.foglio.mostraOmbraCarta = !perAppunti
         // Senza questo, quello che si scrive in questa vista non verrebbe salvato fino alla chiusura.
         v.alTratto = if (perAppunti) ({ alCambioAppunti() }) else ({ aggiornaStato(); programmaSalvataggio() })
-        v.alPennaGiu = { suggerimento.nascondi() }
+        if (Trascrittore.DISPONIBILE) v.alDoppioTocco = { p, tratti, ids, box -> convertiInTesto(v, p, tratti, ids, box) }
+        if (!perAppunti) v.alToccaLink = { paginaPdf, x, y -> toccaCollegamentoPdf(paginaPdf, x, y) }
+        v.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(v, p, nuovi) else calcola(v, p, nuovi) }
+        v.alPennaGiu = { suggerimento.nascondi(); autoLavoro?.cancel() }
+        if (!perAppunti) v.alMovimento = { programmaSalvataggioVistaLibro() }
         v.foglio.spazioSopra = vista.foglio.spazioSopra
         copiaColori(v)
         // Lo strato dell'inchiostro a bassa latenza si prepara subito: se aspetta il primo tratto, quel tratto
@@ -292,64 +471,58 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         val effettive = if (libro) emptyList() else rettangoli
         maschereBarre = effettive
         vista.impostaMaschera(effettive)
-        listOfNotNull(vistaLibro, vistaAppuntiSx, vistaAppuntiDx).forEach { it.impostaMaschera(effettive) }
+        lettoreLibro.impostaMaschera(effettive)
     }
 
     private fun entraInLibro() {
         val d = documento ?: return
         if (pdf == null) return
-        if (vistaLibro == null) {
-            val v = EditorView(context)
-            pdfLibro = runCatching { PdfSfondo(stato.archivio.filePdf(id)) { v.foglio.postInvalidate() } }.getOrNull()
-            v.foglio.pdf = pdfLibro
-            configuraVista(v, perAppunti = false)
-            v.documento = d
-            vistaLibro = v
+
+        val paginaIniziale = if (vista.foglio.soloPagina < 0 && vista.foglio.paginaCorrente() == 0) {
+            stato.preferenze.paginaLibro(id).coerceIn(0, maxOf(0, numeroPagine - 1))
+        } else {
+            vista.foglio.paginaCorrente()
         }
-        copiaColoriLibro()
-        collega(vista, vistaLibro)
-        // Le due viste mostrano lo stesso documento: dopo ogni modifica (anche annulla) si ridisegnano entrambe.
-        d.alCambio = { ultimoSuAppunti = false; aggiornaStato(); vista.foglio.postInvalidate(); vistaLibro?.foglio?.postInvalidate() }
-        paginaLibro = if (vista.foglio.soloPagina < 0 && vista.foglio.paginaCorrente() == 0) stato.preferenze.paginaLibro(id).coerceIn(0, maxOf(0, numeroPagine - 1)) else vista.foglio.paginaCorrente()
+        lettoreLibro.apri(paginaIniziale, numeroPagine)
         libro = true
+        d.alCambio = {
+            ultimoSuAppunti = false
+            aggiornaStato()
+            vista.foglio.postInvalidate()
+            vistaLibro?.foglio?.postInvalidate()
+        }
         preparaAppunti()
     }
 
+    /** Aggiorna il layout del lettore e prepara le superfici necessarie. */
+    fun preparaLayoutLibro(doppia: Boolean) {
+        if (libro) lettoreLibro.preparaLayout(doppia, appuntiSx, appuntiDx)
+    }
+
+    fun impostaPreferenzaDoppiaPagina(doppia: Boolean) {
+        lettoreLibro.impostaDoppiaPagina(doppia, appuntiSx, appuntiDx)
+    }
+
     private fun esciDaLibro() {
+        // Si salva subito la pagina letta: il salvataggio ritardato di LibroUi puo' non arrivare fare in tempo.
+        ricordaPaginaOra()
         libro = false
         appuntiSx = false
         appuntiDx = false
-        vista.foglio.compagno = null
-        vistaLibro?.foglio?.compagno = null
-        vista.vistaCompagna = null
-        vistaLibro?.vistaCompagna = null
+        lettoreLibro.esci()
         documento?.alCambio = { aggiornaStato() }
         vista.foglio.mostraTuttePagine()
         vista.foglio.vaiAPagina(paginaLibro)
         salvaAppuntiOra()
     }
 
-    /** Due viste della doppia pagina si muovono insieme: zoom e scorrimento uniti. */
-    private fun collega(a: EditorView?, b: EditorView?) {
-        a?.foglio?.compagno = b?.foglio
-        b?.foglio?.compagno = a?.foglio
-        a?.vistaCompagna = b
-        b?.vistaCompagna = a
-    }
+    /** Restituisce le superfici effettivamente visibili sui due lati. */
+    private fun visteAttiveLibro(): Pair<EditorView?, EditorView?> =
+        lettoreLibro.visteAttive(appuntiSx, appuntiDx)
 
-    /** Restituisce la vista effettivamente visibile sopra la pagina di ciascun lato. */
-    private fun visteAttiveLibro(): Pair<EditorView?, EditorView?> {
-        val sx = if (appuntiSx) vistaAppuntiSx ?: vista else vista
-        val dx = if (appuntiDx) vistaAppuntiDx ?: vistaLibro else vistaLibro
-        return sx to dx
-    }
-
-    /** La coppia attiva cambia quando si apre o si chiude il foglio degli appunti su un lato. */
-    private fun collegaVisteAttiveLibro() {
-        listOf(vista, vistaLibro, vistaAppuntiSx, vistaAppuntiDx).forEach { it?.foglio?.compagno = null; it?.vistaCompagna = null }
-        val (sx, dx) = visteAttiveLibro()
-        collega(sx, dx)
-    }
+    /** Aggiorna il collegamento tra le superfici attive. */
+    private fun collegaVisteAttiveLibro() =
+        lettoreLibro.collegaVisteAttive(appuntiSx, appuntiDx)
 
     /** Segnala alle due pagine che il pinch e' gestito una sola volta dal contenitore della doppia pagina. */
     fun iniziaZoomLibroDoppia() {
@@ -394,33 +567,41 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         v.foglio.invalidate()
     }
 
-    private fun copiaColoriLibro() {
-        vistaLibro?.let { copiaColori(it) }
-        vistaAppuntiSx?.let { copiaColori(it) }
-        vistaAppuntiDx?.let { copiaColori(it) }
-    }
+    private fun copiaColoriLibro() = lettoreLibro.copiaColori()
 
     // ---- Appunti del libro (il foglio sopra la pagina)
 
     val pagineAppunti: Int get() = docAppunti?.pagine?.size ?: 0
 
-    /** Apre (o crea) la nota «Appunti di ...» e prepara le sue due viste. */
+    /** Carica gli appunti solo se esistono già: aprire un PDF non deve creare una nota aggiuntiva. */
     private fun preparaAppunti() {
         if (docAppunti != null) return
         stato.scope.launch {
             val coppia = withContext(Dispatchers.IO) {
-                val info = runCatching { stato.archivio.appuntiDelLibro(id) }.getOrNull() ?: return@withContext null
+                val idAppunti = stato.archivio.note.value.firstOrNull { it.id == id }?.appuntiId ?: return@withContext null
+                val info = stato.archivio.note.value.firstOrNull { it.id == idAppunti } ?: return@withContext null
                 info to Documento(stato.archivio, info).also { it.apri() }
             } ?: return@launch
             if (chiusa || docAppunti != null) return@launch
             val (info, d) = coppia
             docAppunti = d
             d.alCambio = { alCambioAppunti() }
-            vistaAppuntiSx = EditorView(context).also { configuraVista(it, perAppunti = true); it.documento = d }
-            vistaAppuntiDx = EditorView(context).also { configuraVista(it, perAppunti = true); it.documento = d }
-            collega(vistaAppuntiSx, vistaAppuntiDx)
+            lettoreLibro.preparaAppunti(d, appuntiSx, appuntiDx)
             infoAppunti = info
             collegaVisteAttiveLibro()
+        }
+    }
+
+    /** Crea gli appunti solo su richiesta, oppure riapre quelli già collegati al PDF. */
+    fun apriOCreaAppunti(apri: (NotaInfo) -> Unit) {
+        stato.scope.launch {
+            val info = withContext(Dispatchers.IO) {
+                val idAppunti = stato.archivio.note.value.firstOrNull { it.id == id }?.appuntiId
+                val esistenti = idAppunti?.let { collegato -> stato.archivio.note.value.firstOrNull { it.id == collegato } }
+                esistenti ?: stato.archivio.appuntiDelLibro(id)
+            } ?: return@launch
+            apri(info)
+            stato.libroDaRiprendere = if (libro) RipresaLibro(id, paginaLibro, vista.foglio.salvaVistaPagina()) else null
         }
     }
 
@@ -443,8 +624,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         salvataggioAppunti?.cancel()
         stato.scope.launch(Dispatchers.IO) {
             d.salva()
-            runCatching { Anteprima.crea(stato.archivio, d, null) }
-            stato.versioneAnteprime++
+            val pronta = runCatching { Anteprima.crea(stato.archivio, d, null) }.getOrDefault(false)
+            if (pronta) withContext(Dispatchers.Main.immediate) {
+                stato.segnalaAnteprimaAggiornata(d.info.id)
+            }
         }
     }
 
@@ -452,6 +635,59 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         if (docAppunti == null) return
         if (destra) appuntiDx = !appuntiDx else appuntiSx = !appuntiSx
         collegaVisteAttiveLibro()
+    }
+
+    /**
+     * Apre o chiude il pannello laterale. La prima apertura crea gli Appunti soltanto su richiesta,
+     * riutilizzando quelli già collegati al libro. Non crea una nota autonoma nella libreria.
+     */
+    fun apriChiudiPannelloAppunti() {
+        if (pannelloAppuntiAperto) {
+            pannelloAppuntiAperto = false
+            stato.preferenze.salvaPannelloAppuntiLibro(id, false)
+            return
+        }
+        docAppunti?.let { documento ->
+            pannelloAppuntiAperto = true
+            stato.preferenze.salvaPannelloAppuntiLibro(id, true)
+            caricaPaginaAppunti(paginaLibro)
+            return
+        }
+        if (aperturaPannelloAppunti?.isActive == true) return
+        aperturaPannelloAppunti = stato.scope.launch {
+            val coppia = withContext(Dispatchers.IO) {
+                val info = stato.archivio.appuntiDelLibro(id) ?: return@withContext null
+                val documento = Documento(stato.archivio, info).also { it.apri() }
+                info to documento
+            } ?: return@launch
+            if (chiusa) return@launch
+            val (info, documento) = coppia
+            withContext(Dispatchers.IO) {
+                documento.pagine.getOrNull(paginaLibro)?.let(documento::caricaTratti)
+            }
+            if (chiusa) return@launch
+            docAppunti = documento
+            documento.alCambio = { alCambioAppunti() }
+            lettoreLibro.preparaAppunti(documento, appuntiSx, appuntiDx)
+            infoAppunti = info
+            versioneAppunti++
+            pannelloAppuntiAperto = true
+            stato.preferenze.salvaPannelloAppuntiLibro(id, true)
+        }
+    }
+
+    fun chiudiPannelloAppunti() {
+        pannelloAppuntiAperto = false
+        stato.preferenze.salvaPannelloAppuntiLibro(id, false)
+    }
+
+    fun aggiornaLarghezzaAppuntiDp(valore: Float, larghezzaMassimaDp: Float) {
+        val minimo = minOf(220f, larghezzaMassimaDp.coerceAtLeast(0f))
+        larghezzaAppuntiDp = valore.coerceIn(minimo, larghezzaMassimaDp.coerceAtLeast(minimo))
+    }
+
+    fun salvaLarghezzaAppuntiDp() {
+        stato.preferenze.salvaLarghezzaAppuntiLibro(id, larghezzaAppuntiDp)
     }
 
     /** I tratti di una pagina di appunti si caricano quando serve: poi il pallino «ha appunti» e' esatto. */
@@ -520,7 +756,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 Documento(stato.archivio, info).also { d ->
                     d.apri()
                     val f = stato.archivio.filePdf(id)
-                    if (f.exists()) pdf = runCatching { PdfSfondo(f) { vista.foglio.postInvalidate() } }.getOrNull()
+                    if (f.exists()) pdf = runCatching {
+                        PdfSfondo(f) { vista.post { versioneMiniature++; vista.foglio.postInvalidate() } }
+                    }.getOrNull()
                     // La prima pagina subito, cosi' il primo fotogramma e' gia' completo.
                     d.pagine.firstOrNull()?.let { d.caricaTratti(it) }
                 }
@@ -536,10 +774,26 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             // Arrivati dagli appunti con «Vai al libro»: si apre direttamente in modalita' libro, su quella pagina.
             val daAppunti = stato.libroApriPagina
             stato.libroApriPagina = null
+            val vistaDaRipristinare = stato.libroApriVista
+            stato.libroApriVista = null
+            // La nota si riapre dalla pagina e dalla vista che si stavano leggendo, non dall'inizio.
+            val ultima = stato.preferenze.paginaLibro(id).coerceIn(0, maxOf(0, doc.pagine.size - 1))
             if (pdf != null) {
                 // I libri sono libri: un PDF si apre subito in modalita' libro (a meno che non lo si sia lasciato come foglio normale).
-                if (daAppunti != null) { entraInLibro(); vaiALibro(daAppunti) }
-                else if (stato.preferenze.apriComeLibro(id)) entraInLibro()
+                if (daAppunti != null) {
+                    entraInLibro()
+                    vaiALibro(daAppunti)
+                    vistaDaRipristinare?.let { salvata ->
+                        vista.postOnAnimation { if (!chiusa) vista.foglio.ripristinaVistaPagina(daAppunti, salvata) }
+                    }
+                } else if (stato.preferenze.apriComeLibro(id)) entraInLibro()
+            }
+            if (!libro && ultima > 0) stato.scope.launch {
+                // Il foglio puo' posizionare la pagina solo dopo la prima misura: prima, il primo layout
+                // annullava lo scorrimento e la nota si apriva dall'inizio. Si aspetta la misura (con un limite).
+                var giri = 0
+                while (vista.foglio.height == 0 && giri++ < 60 && !chiusa) delay(50)
+                withContext(Dispatchers.Main) { if (!libro && !chiusa) vista.foglio.vaiAPagina(ultima) }
             }
             // Le altre pagine in sottofondo. Si caricano tutte e poi si ridisegna una volta sola:
             // ridisegnare a ogni pagina caricata, con centinaia di pagine, rallentava l'apertura.
@@ -564,9 +818,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun cambiaStrumenti(nuovo: StatoStrumenti) {
         strumenti = nuovo
         vista.strumenti = nuovo
-        vistaLibro?.strumenti = nuovo
-        vistaAppuntiSx?.strumenti = nuovo
-        vistaAppuntiDx?.strumenti = nuovo
+        lettoreLibro.impostaStrumenti(nuovo)
         stato.preferenze.salvaStrumenti(nuovo)
     }
 
@@ -638,7 +890,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         val d = documento ?: return
         d.cambiaSfondoTutte(s)
         vista.ridisegna()
-        listOfNotNull(vistaLibro, vistaAppuntiSx, vistaAppuntiDx).forEach { it.ridisegna() }
+        lettoreLibro.ridisegna()
         programmaSalvataggio()
     }
 
@@ -649,13 +901,60 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         programmaSalvataggio()
     }
 
+    /** Cerca nel testo estraibile del PDF; il lavoro viene eseguito su Dispatchers.IO. */
+    suspend fun cercaNelLibro(query: String, paginaDocumento: Int = paginaLibro): List<RicercaTestoPdf.Risultato> {
+        require(libro) { "La ricerca è disponibile nella modalità Libro." }
+        val paginaPdf = documento?.pagine?.getOrNull(paginaDocumento)?.pagina?.pdfPagina
+            ?: throw IllegalArgumentException("La pagina corrente non è disponibile.")
+        require(paginaPdf >= 0) { "La pagina corrente non corrisponde a una pagina del PDF." }
+        return RicercaTestoPdf.cerca(context, stato.archivio.filePdf(id), query, paginaDocumento, paginaPdf)
+    }
+
     val numeroPagine: Int get() = documento?.pagine?.size ?: 0
 
     /** Una pagina rimpicciolita per il pannello delle pagine. Da chiamare fuori dal thread principale. */
-    fun miniatura(i: Int, larghezza: Int): android.graphics.Bitmap? {
+    fun miniatura(i: Int, larghezza: Int): Bitmap? {
         val d = documento ?: return null
         val p = d.pagine.getOrNull(i) ?: return null
-        return runCatching { Anteprima.disegna(d, p, pdf, larghezza) }.getOrNull()
+        val archivio = stato.archivio
+        val file = runCatching { archivio.fileMiniaturaPagina(id, p.pagina.id, larghezza) }.getOrNull() ?: return null
+        synchronized(p) {
+            val contenutoPulito = !p.sporca && !p.oggettiSporchi
+            if (contenutoPulito && file.exists() && file.length() > 0) {
+                BitmapFactory.decodeFile(file.path)?.let { return it }
+                file.delete()
+            }
+            // Le pagine PDF vengono rasterizzate direttamente, non si attende che il renderer
+            // asincrono del lettore le metta in cache: così le miniature non restano bianche
+            // né arrivano in ordine casuale. Il PDF viene poi composto con tratti e oggetti.
+            val sfondoDiretto = if (p.pagina.pdfPagina >= 0) {
+                Anteprima.renderPdfDiretto(archivio.filePdf(id), p.pagina.pdfPagina, larghezza)
+            } else null
+            if (p.pagina.pdfPagina >= 0 && sfondoDiretto == null) {
+                val sfondoCache = pdf?.immagineAttesa(p.pagina.pdfPagina, larghezza, timeoutMs = 5_000L)
+                if (sfondoCache == null) return null
+            }
+            val bmp = try {
+                runCatching { Anteprima.disegna(d, p, pdf, larghezza, sfondoDiretto) }.getOrNull()
+            } finally {
+                sfondoDiretto?.recycle()
+            } ?: return null
+            if (contenutoPulito) runCatching {
+                file.parentFile?.mkdirs()
+                // Nome univoco: due pannelli non devono scrivere sulla stessa miniatura temporanea.
+                val tmp = File(file.parentFile, file.name + "-" + System.nanoTime() + ".tmp")
+                try {
+                    tmp.outputStream().use { out ->
+                        check(bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 78, out))
+                        out.flush()
+                    }
+                    if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
+                } finally {
+                    tmp.delete()
+                }
+            }
+            return bmp
+        }
     }
 
     private fun chiudiPerPagine() {
@@ -824,13 +1123,13 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun chiudiTrascrizione() { trascrizione = null }
 
     /** Doppio tocco su una riga: la legge e la sostituisce con una casella di testo, senza finestre se va a buon fine. */
-    private fun convertiInTesto(p: it.frumorn.tratto.editor.PaginaViva, tratti: List<it.frumorn.tratto.data.Tratto>, ids: Set<Long>, box: android.graphics.RectF) {
+    private fun convertiInTesto(v: EditorView, p: it.frumorn.tratto.editor.PaginaViva, tratti: List<it.frumorn.tratto.data.Tratto>, ids: Set<Long>, box: android.graphics.RectF) {
         stato.scope.launch {
             try {
                 if (!Trascrittore.modelloPronto(contesto)) { trascrizione = Trascrizione.ServeModello; return@launch }
                 val testo = Trascrittore.trascrivi(contesto, tratti).trim()
                 val casella = creaCasella(testo, tratti, box.left, box.top, box.width(), box.height()) ?: return@launch
-                vista.sostituisciTrattiConTesto(p, ids, casella)
+                v.sostituisciTrattiConTesto(p, ids, casella)
             } catch (e: Exception) {
                 trascrizione = Trascrizione.Errore(e.message ?: "Non sono riuscito a leggere la scrittura")
             }
@@ -897,6 +1196,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     // ---------------------------------------------------------------- scrivo e diventa testo
 
     private var autoPagina: it.frumorn.tratto.editor.PaginaViva? = null
+    private var autoVista: EditorView? = null
     private val autoIds = LinkedHashSet<Long>()
     private var autoLavoro: Job? = null
     /** Dimensione dell'ultima casella creata: le parole successive la tengono se sono simili, cosi' il testo resta regolare. */
@@ -919,29 +1219,31 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             autoLavoro?.cancel()
             val p = autoPagina
             val ids = autoIds.toSet()
-            if (p != null && ids.isNotEmpty()) stato.scope.launch { convertiAuto(p, ids); autoIds.removeAll(ids) }
+            val v = autoVista ?: vista
+            if (p != null && ids.isNotEmpty()) stato.scope.launch { convertiAuto(v, p, ids); autoIds.removeAll(ids) }
         }
     }
 
     /** Un tratto e' finito: dopo una pausa la scrittura appena fatta diventa testo. */
-    private fun autoTratti(p: it.frumorn.tratto.editor.PaginaViva, nuovi: List<it.frumorn.tratto.data.Tratto>) {
-        if (autoRighePagina !== p) { autoRighe.clear(); autoRighePagina = p }
+    private fun autoTratti(v: EditorView, p: it.frumorn.tratto.editor.PaginaViva, nuovi: List<it.frumorn.tratto.data.Tratto>) {
         val scritti = nuovi.filter { it.penna != Penna.EVIDENZIATORE && it.quanti > 1 }
         if (scritti.isEmpty()) return
         val vecchia = autoPagina
-        if (vecchia != null && vecchia !== p && autoIds.isNotEmpty()) {
-            // Si e' passati a un'altra pagina: quello che restava della prima si converte subito.
+        val vecchiaVista = autoVista
+        if ((vecchia !== p || vecchiaVista !== v) && vecchia != null && autoIds.isNotEmpty()) {
+            // Si e' passati a un'altra pagina o superficie: completa la conversione sulla vista che contiene i tratti.
             val ids = autoIds.toSet()
             autoIds.clear()
-            stato.scope.launch { convertiAuto(vecchia, ids) }
+            if (vecchiaVista != null) stato.scope.launch { convertiAuto(vecchiaVista, vecchia, ids) }
         }
         autoPagina = p
+        autoVista = v
         autoIds += scritti.map { it.id }
         autoLavoro?.cancel()
         autoLavoro = stato.scope.launch {
             delay(ATTESA_AUTO_MS)
             val ids = autoIds.toSet()
-            convertiAuto(p, ids)
+            convertiAuto(v, p, ids)
             // Se un tratto nuovo ha annullato questo lavoro, gli id restano in attesa e si convertono insieme.
             autoIds.removeAll(ids)
         }
@@ -949,8 +1251,11 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     /** Una riga dritta e lunga (linea, sottolineatura, asta di una freccia) con il punto dove e' finita. */
     private class Riga(val xa: Float, val ya: Float, val xb: Float, val yb: Float, val quando: Long)
-    private val autoRighe = ArrayList<Riga>()
-    private var autoRighePagina: it.frumorn.tratto.editor.PaginaViva? = null
+    // La cronologia delle righe è per pagina, non globale: libri e appunti hanno più superfici
+    // attive contemporaneamente e non devono cancellarsi a vicenda il contesto di riconoscimento.
+    private val autoRighePerPagina = java.util.IdentityHashMap<it.frumorn.tratto.editor.PaginaViva, ArrayList<Riga>>()
+    private fun righeDi(p: it.frumorn.tratto.editor.PaginaViva): ArrayList<Riga> =
+        synchronized(autoRighePerPagina) { autoRighePerPagina.getOrPut(p) { ArrayList() } }
 
     /** Misure di un tratto: lunghezza del percorso, lato maggiore del riquadro, percorso/corda (1 = dritto) e i due estremi. */
     private class Forma(val t: it.frumorn.tratto.data.Tratto, val lung: Float, val dim: Float, val rapporto: Float, val xa: Float, val ya: Float, val xb: Float, val yb: Float)
@@ -975,36 +1280,42 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
      * misura sulle lettere curve del gruppo (C, O), cosi' le lettere grandi fatte di aste dritte
      * (I, A, E, L) non vengono scambiate per righe.
      */
-    private fun filtraScrittura(tratti: List<it.frumorn.tratto.data.Tratto>): List<it.frumorn.tratto.data.Tratto> {
+    private fun filtraScrittura(
+        tratti: List<it.frumorn.tratto.data.Tratto>,
+        pagina: it.frumorn.tratto.editor.PaginaViva,
+    ): List<it.frumorn.tratto.data.Tratto> {
         val forme = tratti.filter { it.quanti > 1 }.map { forma(it) }
         if (forme.isEmpty()) return emptyList()
-        val ora = System.currentTimeMillis()
-        autoRighe.removeAll { ora - it.quando > 20_000L }
-        val curve = forme.filter { it.rapporto >= 1.25f }
-        val riferimento = if (curve.isNotEmpty()) curve.map { it.dim }.sorted().let { it[it.size / 2] } else 100f
-        val righe = forme.filter { it.lung >= RIGA_LUNGA && it.rapporto < 1.25f && it.lung > 2.2f * riferimento }
-        righe.forEach { autoRighe += Riga(it.xa, it.ya, it.xb, it.yb, ora) }
-        return forme.filter { f ->
-            if (f in righe) return@filter false
-            if (autoRighe.isNotEmpty() && f.lung < PUNTA_LUNGA && f.dim < 90f && f.rapporto < 1.7f) {
-                val n = f.t.quanti
-                val c = it.frumorn.tratto.data.Tratto.CAMPI
-                fun vicino(x: Float, y: Float): Boolean {
-                    for (i in 0 until n) if (kotlin.math.hypot(f.t.punti[i * c] - x, f.t.punti[i * c + 1] - y) < 28f) return true
-                    return false
+        val righeNote = righeDi(pagina)
+        return synchronized(righeNote) {
+            val ora = System.currentTimeMillis()
+            righeNote.removeAll { ora - it.quando > 20_000L }
+            val curve = forme.filter { it.rapporto >= 1.25f }
+            val riferimento = if (curve.isNotEmpty()) curve.map { it.dim }.sorted().let { it[it.size / 2] } else 100f
+            val righe = forme.filter { it.lung >= RIGA_LUNGA && it.rapporto < 1.25f && it.lung > 2.2f * riferimento }
+            righe.forEach { righeNote += Riga(it.xa, it.ya, it.xb, it.yb, ora) }
+            forme.filter { f ->
+                if (f in righe) return@filter false
+                if (righeNote.isNotEmpty() && f.lung < PUNTA_LUNGA && f.dim < 90f && f.rapporto < 1.7f) {
+                    val n = f.t.quanti
+                    val c = it.frumorn.tratto.data.Tratto.CAMPI
+                    fun vicino(x: Float, y: Float): Boolean {
+                        for (i in 0 until n) if (kotlin.math.hypot(f.t.punti[i * c] - x, f.t.punti[i * c + 1] - y) < 28f) return true
+                        return false
+                    }
+                    if (righeNote.any { vicino(it.xa, it.ya) || vicino(it.xb, it.yb) }) return@filter false
                 }
-                if (autoRighe.any { vicino(it.xa, it.ya) || vicino(it.xb, it.yb) }) return@filter false
-            }
-            true
-        }.map { it.t }
+                true
+            }.map { it.t }
+        }
     }
 
-    private suspend fun convertiAuto(p: it.frumorn.tratto.editor.PaginaViva, ids: Set<Long>): Boolean {
-        val d = documento ?: return false
+    private suspend fun convertiAuto(v: EditorView, p: it.frumorn.tratto.editor.PaginaViva, ids: Set<Long>): Boolean {
+        val d = v.documento ?: return false
         if (chiusa || d.pagine.none { it === p }) return false
         val tutti = synchronized(p) { p.tratti.filter { it.id in ids } }
         // Righe e frecce restano tratti: si converte solo quello che sembra scrittura.
-        val tratti = filtraScrittura(tutti)
+        val tratti = filtraScrittura(tutti, p)
         if (tratti.isEmpty()) return false
         val idLetti = tratti.mapTo(HashSet()) { it.id }
         val testo = try {
@@ -1030,7 +1341,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             autoPunti = scelti
             scelti
         } ?: return false
-        vista.sostituisciTrattiConTesto(p, idLetti, casella)
+        v.sostituisciTrattiConTesto(p, idLetti, casella)
         return true
     }
 
@@ -1065,10 +1376,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
      */
     private var calcoli: kotlinx.coroutines.Job? = null
 
-    private fun calcola(p: it.frumorn.tratto.editor.PaginaViva, nuovi: List<it.frumorn.tratto.data.Tratto>) {
+    private fun calcola(v: EditorView, p: it.frumorn.tratto.editor.PaginaViva, nuovi: List<it.frumorn.tratto.data.Tratto>) {
         // Senza riconoscimento della scrittura (versione libera) non si legge l'espressione.
         if (!Trascrittore.DISPONIBILE || !stato.preferenze.calcoliAutomatici) return
-        val d = documento ?: return
+        val d = v.documento ?: return
         val tutti = synchronized(p) { ArrayList(p.tratti) }
         val stile = stato.preferenze.stileBellaScrittura
         val precedente = calcoli
@@ -1086,9 +1397,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             suggerimento.conferma(p, r.riquadro)
             r.tratti.forEach { t -> p.stroke(t) }
             d.esegui(it.frumorn.tratto.editor.Modifica(p, emptyList(), r.tratti))
-            vista.ridisegna()
-            aggiornaStato()
-            programmaSalvataggio()
+            v.ridisegna()
+            if (v === vista) { aggiornaStato(); programmaSalvataggio() } else alCambioAppunti()
         }
     }
 
@@ -1166,16 +1476,27 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Salva, aggiorna la copertina e libera le risorse. */
     fun chiudi() {
         if (chiusa) return
+        // La pagina letta si salva prima di tutto: alla riapertura la nota torna qui.
+        ricordaPaginaOra()
         // La casella di testo aperta si salva con il resto.
         vista.chiudiTesto()
         chiusa = true
+        lettoreLibro.esci()
         salvaAppuntiOra()
         autoLavoro?.cancel()
+        synchronized(autoRighePerPagina) { autoRighePerPagina.clear() }
         suggerimento.nascondi()
         salvataggio?.cancel()
         val d = documento
         val p = pdf
-        val pl = pdfLibro
+        // Il rilascio delle View Android deve avvenire sul thread UI e solo quando la sessione
+        // termina davvero, non durante un detach temporaneo dei pannelli Compose.
+        vista.release()
+        lettoreLibro.chiudi()
+        rilevatoreCollegamentiPdf?.close()
+        rilevatoreCollegamentiPdf = null
+        linkInAttesa = null
+        contenutoQrInAttesa = null
         stato.scope.launch {
             withContext(Dispatchers.IO) {
                 if (d != null) {
@@ -1183,13 +1504,21 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                     runCatching { d.salva() }.onFailure { android.util.Log.e("Editor", "Salvataggio alla chiusura non riuscito", it) }
                     // Ora che la cronologia non serve piu', le immagini tolte possono sparire dal disco.
                     runCatching { stato.archivio.immaginiOrfane(id) }
-                    val copertinaMancante = !stato.archivio.fileAnteprima(id).exists()
-                    if (cambiata || copertinaVecchia || copertinaMancante) runCatching { Anteprima.crea(stato.archivio, d, p) }
+                    val fileAnteprima = stato.archivio.fileAnteprima(id)
+                    val copertinaMancante = !Anteprima.valida(fileAnteprima)
+                    if (cambiata || copertinaVecchia || copertinaMancante) {
+                        var pronta = runCatching { Anteprima.crea(stato.archivio, d, p) }.getOrDefault(false)
+                        if (!pronta && (d.info.conPdf || d.info.inLibri)) {
+                            pronta = CopertinaPdf.crea(stato.archivio, id)
+                        }
+                    }
                 }
                 p?.close()
-                pl?.close()
             }
-            stato.versioneAnteprime++
+            val fileAnteprima = stato.archivio.fileAnteprima(id)
+            val pronta = Anteprima.valida(fileAnteprima) ||
+                ((stato.archivio.note.value.firstOrNull { it.id == id }?.conPdf == true) && CopertinaPdf.esiste(stato.archivio, id))
+            if (pronta) stato.segnalaAnteprimaAggiornata(id)
         }
     }
 
@@ -1213,6 +1542,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Salvataggio immediato quando l'app va in secondo piano (anche la casella di testo aperta). */
     fun salvaOra() {
         vista.chiudiTesto()
+        // Anche la pagina letta: se il processo viene chiuso in background, la posizione non si perde.
+        ricordaPaginaOra()
         salvataggio?.cancel()
         val d = documento ?: return
         stato.scope.launch(Dispatchers.IO) {

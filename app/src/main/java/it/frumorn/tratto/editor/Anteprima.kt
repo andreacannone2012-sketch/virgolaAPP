@@ -1,6 +1,7 @@
 package it.frumorn.tratto.editor
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -10,24 +11,96 @@ import it.frumorn.tratto.data.Archivio
 import it.frumorn.tratto.data.Oggetto
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.pdf.PdfSfondo
+import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 
 /** Crea la copertina di una nota (la prima pagina, rimpicciolita) per la libreria. */
 object Anteprima {
     const val LARGHEZZA_PX = 420
 
-    fun crea(archivio: Archivio, doc: Documento, pdf: PdfSfondo?) {
-        val p = doc.pagine.firstOrNull() ?: return
-        val bmp = disegna(doc, p, pdf, LARGHEZZA_PX)
+    /**
+     * Genera un'anteprima verificata. Il file temporaneo ha un nome univoco: la chiusura dell'editor,
+     * la libreria e la rigenerazione iniziale non possono sovrascriversi a vicenda.
+     */
+    @Synchronized
+    fun crea(archivio: Archivio, doc: Documento, pdf: PdfSfondo?): Boolean {
+        val p = doc.pagine.firstOrNull() ?: return false
+
+        // Per le copertine non dipendiamo dal renderer asincrono della schermata di lettura:
+        // apriamo il PDF una volta, rasterizziamo la pagina corretta e poi sovrapponiamo gli appunti.
+        val sfondoDiretto = if (p.pagina.pdfPagina >= 0) {
+            renderPdfDiretto(archivio.filePdf(doc.info.id), p.pagina.pdfPagina, LARGHEZZA_PX)
+        } else null
+
+        if (p.pagina.pdfPagina >= 0 && sfondoDiretto == null) {
+            val motore = pdf
+            if (motore == null || motore.immagineAttesa(p.pagina.pdfPagina, LARGHEZZA_PX, timeoutMs = 8_000L) == null) {
+                android.util.Log.w("Anteprima", "Rendering PDF non riuscito per ${doc.info.id}, pagina ${p.pagina.pdfPagina}")
+                return false
+            }
+        }
+
+        val bmp = try {
+            runCatching { disegna(doc, p, pdf, LARGHEZZA_PX, sfondoDiretto) }.getOrNull()
+        } finally {
+            sfondoDiretto?.recycle()
+        } ?: return false
         val file = archivio.fileAnteprima(doc.info.id)
-        val tmp = File(file.parentFile, "anteprima.tmp")
-        tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }
-        tmp.renameTo(file)
-        bmp.recycle()
+        val cartella = file.parentFile
+        if (cartella?.exists() != true && cartella?.mkdirs() != true) {
+            bmp.recycle()
+            return false
+        }
+        val tmp = File(cartella, "anteprima-${UUID.randomUUID()}.tmp")
+        val riuscita = try {
+            FileOutputStream(tmp).use { out ->
+                check(bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 84, out)) { "Compressione anteprima non riuscita" }
+                out.flush()
+                out.fd.sync()
+            }
+            if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
+            valida(file)
+        } catch (e: Exception) {
+            android.util.Log.e("Anteprima", "Impossibile salvare la copertina di ${doc.info.id}", e)
+            false
+        } finally {
+            tmp.delete()
+            bmp.recycle()
+        }
+        if (!riuscita) file.delete()
+        return riuscita
+    }
+
+    /** Rasterizza una pagina PDF direttamente, senza passare dalla coda asincrona del lettore. */
+    internal fun renderPdfDiretto(file: File, numeroPagina: Int, larghezza: Int): Bitmap? =
+        MotorePdfLibro.renderizzaDiretta(file, numeroPagina, larghezza)
+
+
+    /** Verifica che il WebP sia davvero decodificabile, non solo che abbia un'intestazione plausibile. */
+    fun valida(file: File): Boolean {
+        if (!file.isFile || file.length() <= 0L) return false
+        return runCatching {
+            val opzioni = BitmapFactory.Options().apply {
+                inJustDecodeBounds = false
+                inSampleSize = 8
+            }
+            val prova = BitmapFactory.decodeFile(file.path, opzioni) ?: return false
+            val valida = prova.width > 0 && prova.height > 0
+            prova.recycle()
+            valida
+        }.getOrDefault(false)
     }
 
     /** Una pagina qualsiasi rimpicciolita a [larghezza] pixel: carta, sfondo, oggetti e tratti. */
-    fun disegna(doc: Documento, p: PaginaViva, pdf: PdfSfondo?, larghezza: Int): Bitmap {
+    fun disegna(
+        doc: Documento,
+        p: PaginaViva,
+        pdf: PdfSfondo?,
+        larghezza: Int,
+        sfondoPdfDiretto: Bitmap? = null,
+    ): Bitmap {
         doc.caricaTratti(p)
         val s = larghezza / FoglioView.LARGHEZZA
         val w = larghezza
@@ -35,7 +108,7 @@ object Anteprima {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(if (p.pagina.colore != 0) p.pagina.colore else Color.WHITE)
-        val sfondoPdf = if (p.pagina.pdfPagina >= 0) pdf?.immagine(p.pagina.pdfPagina, w) else null
+        val sfondoPdf = sfondoPdfDiretto ?: if (p.pagina.pdfPagina >= 0) pdf?.immagine(p.pagina.pdfPagina, w) else null
         if (sfondoPdf != null) {
             c.drawBitmap(sfondoPdf, null, android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
         } else {

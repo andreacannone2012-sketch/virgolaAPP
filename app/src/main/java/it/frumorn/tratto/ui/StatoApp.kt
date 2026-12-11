@@ -1,6 +1,7 @@
 package it.frumorn.tratto.ui
 
 import android.content.Context
+import android.util.Log
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -15,6 +16,7 @@ import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.data.Tratto
 import it.frumorn.tratto.editor.Anteprima
 import it.frumorn.tratto.editor.Documento
+import it.frumorn.tratto.editor.VistaPaginaSalvata
 import it.frumorn.tratto.ink.Pennelli
 import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.pdf.CopertinaPdf
@@ -27,8 +29,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Job
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 sealed interface Schermata {
     data object Libreria : Schermata
@@ -50,6 +55,8 @@ sealed interface Filtro {
 /** [immagine] e' un data URL JPEG. */
 class RichiestaLezione(val immagine: String)
 
+data class RipresaLibro(val id: String, val pagina: Int, val vista: VistaPaginaSalvata?)
+
 /** Stato di tutta l'app: schermata corrente, filtri della libreria e operazioni sulle note. */
 class StatoApp(private val context: Context, val archivio: Archivio, val preferenze: Preferenze) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -61,6 +68,9 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     var lezioneDaAprire by mutableStateOf<String?>(null)
     /** Pagina del libro da mostrare in modalita' libro appena si apre la nota-libro (arriva da «Vai al libro» negli appunti). */
     var libroApriPagina by mutableStateOf<Int?>(null)
+    var libroApriVista by mutableStateOf<VistaPaginaSalvata?>(null)
+    /** Libro/pagina/vista da riprendere quando si torna dall'editor separato dei suoi appunti. */
+    var libroDaRiprendere by mutableStateOf<RipresaLibro?>(null)
     var filtro by mutableStateOf<Filtro>(Filtro.Tutte)
     var ricerca by mutableStateOf("")
     var indiceCaricato by mutableStateOf(false)
@@ -130,58 +140,127 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
         }
     }
 
-    /** Job per la rigenerazione delle anteprime, per poterlo annullare. */
+    /** Job iniziale: mette in coda tutte le note, non soltanto un campione delle prime dieci. */
     private var jobAnteprime: Job? = null
+    private val anteprimeInCorso = ConcurrentHashMap.newKeySet<String>()
+    private val lockGenerazioneAnteprime = Mutex()
+    private val revisioniAnteprime = mutableStateMapOf<String, Int>()
+    private val erroriAnteprima = mutableStateMapOf<String, String>()
 
-    /** 
-     * Crea in sottofondo le copertine che mancano (note importate o ripristinate da un backup).
-     * Ottimizzato per ridurre il carico e migliorare la reattività dell'app.
+    /** Versione della miniatura di una singola nota: le altre schede non devono ricaricarsi. */
+    fun revisioneAnteprima(id: String): Int = revisioniAnteprime[id] ?: 0
+
+    /** Messaggio dell'ultimo tentativo fallito, osservabile da Compose. */
+    fun erroreAnteprima(id: String): String? = erroriAnteprima[id]
+
+    /** Avvisa Compose soltanto dopo aver scritto e verificato il file. */
+    fun segnalaAnteprimaAggiornata(id: String) {
+        erroriAnteprima.remove(id)
+        revisioniAnteprime[id] = (revisioneAnteprima(id) + 1)
+        versioneAnteprime++
+    }
+
+    /** Un errore non lascia la scheda in caricamento per sempre: l'utente può riprovare. */
+    fun riprovaAnteprima(nota: NotaInfo) {
+        erroriAnteprima.remove(nota.id)
+        richiediAnteprima(nota)
+    }
+
+    /**
+     * Un solo produttore per nota. La generazione avviene su disco e viene verificata prima di
+     * notificare la libreria. Per i PDF esiste anche una copertina di riserva indipendente dal
+     * renderer asincrono usato dall'editor.
      */
-    private fun rigeneraAnteprimeMancanti() {
-        jobAnteprime?.cancel() // Annulla lavoro precedente se l'utente chiude la libreria
-        jobAnteprime = scope.launch {
-            var fatte = 0
-            withContext(Dispatchers.IO) {
-                // Delay ridotto per una risposta più veloce, ma sufficiente per il primo fotogramma
-                delay(500)
-                
-                // Priorità: prima le note inLibri con CopertinaPdf, poi anteprime mancanti per data di modifica
-                
-                // Prima: copertine PDF (massimo 5)
-                for (n in archivio.note.value.filter { it.inLibri && !CopertinaPdf.esiste(archivio, it.id) }.take(5)) {
-                    runCatching { if (CopertinaPdf.crea(archivio, n.id)) fatte++ }
-                }
-                
-                // Poi: altre anteprime mancanti (massimo 10), ordinate per data di modifica più recente
-                for (n in archivio.note.value
-                    .filter { !archivio.fileAnteprima(it.id).exists() }
-                    .sortedByDescending { it.modificata }
-                    .take(10)) {
-                    // Con timeout per non bloccare troppo: 5 secondi massimo per nota.
-                    // Si conta solo ciò che è davvero riuscito: un timeout o un errore non fa cambiare le miniature.
-                    val riuscita = runCatching {
-                        withTimeoutOrNull(5_000) {
-                            val d = Documento(archivio, n).also { it.apri() }
-                            val f = archivio.filePdf(n.id)
-                            val pdf = if (f.exists()) PdfSfondo(f) {} else null
-                            pdf.use { sfondo ->
-                                if (sfondo != null && d.pagine.firstOrNull()?.pagina?.pdfPagina == 0) {
-                                    repeat(10) { if (sfondo.immagine(0, Anteprima.LARGHEZZA_PX) == null) Thread.sleep(50) }
-                                }
-                                Anteprima.crea(archivio, d, sfondo)
+    fun richiediAnteprima(nota: NotaInfo) {
+        if (!anteprimeInCorso.add(nota.id)) return
+        erroriAnteprima.remove(nota.id)
+        scope.launch(Dispatchers.IO) {
+            var pronta = false
+            try {
+                repeat(2) { tentativo ->
+                    if (pronta) return@repeat
+                    lockGenerazioneAnteprime.withLock {
+                        val file = archivio.fileAnteprima(nota.id)
+                        if (Anteprima.valida(file)) {
+                            pronta = true
+                        } else {
+                            file.delete()
+                            val documento = Documento(archivio, nota).also { it.apri() }
+                            val filePdf = archivio.filePdf(nota.id)
+                            val renderer = if (filePdf.isFile) runCatching { PdfSfondo(filePdf) {} }.getOrNull() else null
+                            try {
+                                pronta = runCatching { Anteprima.crea(archivio, documento, renderer) }
+                                    .onFailure { Log.e("Anteprima", "Generazione non riuscita per ${nota.id}", it) }
+                                    .getOrDefault(false)
+                            } finally {
+                                renderer?.close()
                             }
-                            true
+                            // La copertina PDF semplice è solo un fallback visivo: non equivale
+                            // all'anteprima completa con tratti/oggetti. Manteniamo il tentativo come fallito
+                            // finché anteprima.webp non è stata prodotta correttamente.
+                            if (!pronta && (nota.conPdf || nota.inLibri)) {
+                                CopertinaPdf.crea(archivio, nota.id)
+                            }
                         }
-                    }.getOrNull() == true
-                    if (riuscita) fatte++
+                    }
+                    if (!pronta && tentativo == 0) delay(700)
+                }
+            } catch (e: Exception) {
+                Log.e("Anteprima", "Errore preparando la copertina di ${nota.id}", e)
+            } finally {
+                anteprimeInCorso.remove(nota.id)
+                withContext(Dispatchers.Main.immediate) {
+                    if (pronta) {
+                        segnalaAnteprimaAggiornata(nota.id)
+                    } else {
+                        erroriAnteprima[nota.id] = "Non sono riuscito a generare l'anteprima. Riprova."
+                    }
                 }
             }
-            if (fatte > 0) versioneAnteprime++
+        }
+    }
+
+    /**
+     * Riempimento di fondo limitato: la UI richiede immediatamente le copertine visibili;
+     * qui si recupera solo un piccolo lotto di note recenti. Le altre vengono generate quando
+     * entrano nel viewport, evitando centinaia di coroutine concorrenti all'avvio.
+     */
+    private fun rigeneraAnteprimeMancanti() {
+        jobAnteprime?.cancel()
+        jobAnteprime = scope.launch {
+            delay(900)
+            val lotto = withContext(Dispatchers.IO) {
+                archivio.note.value
+                    .sortedByDescending { it.modificata }
+                    .filter { !Anteprima.valida(archivio.fileAnteprima(it.id)) }
+                    .take(12)
+            }
+            lotto.forEach { nota ->
+                richiediAnteprima(nota)
+                delay(100)
+            }
         }
     }
 
     fun apri(info: NotaInfo, origine: String = "nota-${info.id}") {
+        libroDaRiprendere = null
+        libroApriVista = null
         schermata = Schermata.Editor(info.id, origine)
+    }
+
+    /** Indietro dagli appunti riapre il libro alla stessa pagina, zoom e porzione visibile. */
+    fun indietroEditor() {
+        val ritorno = libroDaRiprendere
+        libroDaRiprendere = null
+        val info = ritorno?.let { archivio.note.value.firstOrNull { it.id == ritorno.id } }
+        if (ritorno != null && info != null) {
+            libroApriPagina = ritorno.pagina
+            libroApriVista = ritorno.vista
+            schermata = Schermata.Editor(info.id, "libro-${info.id}")
+        } else {
+            libroApriVista = null
+            schermata = Schermata.Libreria
+        }
     }
 
     /** Crea una nota vuota e la apre subito. */
@@ -213,14 +292,17 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                         val pagine = PdfSfondo.dimensioni(tmp)
                         require(pagine.isNotEmpty()) { "Il PDF non ha pagine" }
                         val titolo = titoloDa(nomeFile(uri))
-                        val cartella = (filtro as? Filtro.InCartella)?.id
-                        archivio.notaDaPdf(titolo, cartella, { dest -> if (!tmp.renameTo(dest)) tmp.copyTo(dest, overwrite = true) }, pagine)
+                        archivio.notaDaPdf(titolo, { dest -> if (!tmp.renameTo(dest)) tmp.copyTo(dest, overwrite = true) }, pagine)
                     } finally {
                         tmp.delete()
                     }
                 }
             }
-            risultato.onSuccess { schermata = Schermata.Editor(it.id, "nuova") }
+            risultato.onSuccess {
+                // Un PDF importato entra solo nella sezione Libri: non eredita il notebook corrente.
+                filtro = Filtro.Libri
+                schermata = Schermata.Editor(it.id, "nuova")
+            }
                 .onFailure {
                     android.util.Log.w("Importa", "PDF non importato", it)
                     Toast.makeText(context, "Non riesco ad aprire il PDF: potrebbe essere danneggiato, protetto da password o troppo pesante.", Toast.LENGTH_LONG).show()

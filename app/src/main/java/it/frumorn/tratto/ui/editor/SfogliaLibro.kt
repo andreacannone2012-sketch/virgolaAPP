@@ -23,6 +23,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,7 +49,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import it.frumorn.tratto.R
 import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.ui.libri.ui.IconaAzioneLibro
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -82,12 +90,30 @@ fun SfogliaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
     }
 }
 
+private data class StatoMiniatura(
+    val immagine: ImageBitmap? = null,
+    val conclusa: Boolean = false,
+)
+
 @Composable
-private fun miniatura(s: SessioneEditor, i: Int, larghezza: Int): ImageBitmap? {
-    val immagine by produceState<ImageBitmap?>(null, i) {
-        value = withContext(Dispatchers.Default) { s.miniatura(i, larghezza)?.asImageBitmap() }
+private fun miniatura(s: SessioneEditor, i: Int, larghezza: Int): StatoMiniatura {
+    val stato by produceState(StatoMiniatura(), s.id, i, larghezza, s.versioneMiniature) {
+        repeat(2) { tentativo ->
+            val immagine = withContext(Dispatchers.IO) {
+                s.miniatura(i, larghezza)?.asImageBitmap()
+            }
+            if (immagine != null) {
+                value = StatoMiniatura(immagine, conclusa = true)
+                return@produceState
+            }
+            // Un renderer PDF può essere momentaneamente occupato da una pagina del lettore.
+            // Un solo nuovo tentativo evita miniature bloccate all'infinito senza creare una coda
+            // di tentativi aggressiva quando il file è davvero illeggibile.
+            if (tentativo == 0) delay(450)
+        }
+        value = StatoMiniatura(conclusa = true)
     }
-    return immagine
+    return stato
 }
 
 @Composable
@@ -110,7 +136,12 @@ private fun Pagine(s: SessioneEditor, vai: (Int) -> Unit) {
                     border = BorderStroke(if (attuale) 3.dp else 1.dp, if (attuale) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        miniatura(s, i, 240)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                        val anteprima = miniatura(s, i, 240)
+                        when {
+                            anteprima.immagine != null -> Image(anteprima.immagine, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                            !anteprima.conclusa -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            else -> Text("Anteprima\nnon disponibile", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
                 Text((if (segnata) "★ " else "") + s.nomePagina(i), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
@@ -147,8 +178,40 @@ private fun Segnalibri(s: SessioneEditor, vai: (Int) -> Unit) {
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(pagine, key = { it }) { p ->
-            RigaPagina(s, p, "Pagina ${s.nomePagina(p)}", null, { vai(p) }) {
-                BottoneIcona(R.drawable.ic_close, "Togli il segnalibro") { s.togliSegnalibro(p) }
+            val etichetta = s.etichettaSegnalibro(p)
+            var modifica by remember(p) { mutableStateOf(false) }
+            var valore by remember(p, etichetta) { mutableStateOf(etichetta.orEmpty()) }
+            RigaPagina(s, p, etichetta ?: "Pagina ${s.nomePagina(p)}", if (etichetta == null) "Nessun nome personalizzato" else "Pagina ${s.nomePagina(p)}", { vai(p) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                        BottoneIcona(R.drawable.ic_edit, "Rinomina segnalibro") { modifica = true }
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = modifica,
+                            onDismissRequest = { modifica = false },
+                        ) {
+                            Column(Modifier.width(280.dp).padding(16.dp)) {
+                                Text("Segnalibro · pagina ${s.nomePagina(p)}", style = MaterialTheme.typography.titleSmall)
+                                OutlinedTextField(
+                                    value = valore,
+                                    onValueChange = { valore = it.take(60) },
+                                    label = { Text("Nome del segnalibro") },
+                                    placeholder = { Text("Es. Inizio capitolo 3") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                    if (etichetta != null) {
+                                        TextButton(onClick = { s.impostaEtichettaSegnalibro(p, ""); modifica = false }) { Text("Rimuovi") }
+                                    }
+                                    TextButton(onClick = { modifica = false }) { Text("Annulla") }
+                                    TextButton(onClick = { s.impostaEtichettaSegnalibro(p, valore); modifica = false }) { Text("Salva") }
+                                }
+                            }
+                        }
+                    }
+                    BottoneIcona(IconaAzioneLibro.RIMUOVI_SEGNALIBRO.risorsa, "Togli il segnalibro") { s.togliSegnalibro(p) }
+                }
             }
         }
     }
@@ -188,7 +251,12 @@ private fun RigaPagina(s: SessioneEditor, pagina: Int, titolo: String, sotto: St
     ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(72.dp).aspectRatio(0.707f)) {
-                miniatura(s, pagina, 200)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                val anteprima = miniatura(s, pagina, 200)
+                when {
+                    anteprima.immagine != null -> Image(anteprima.immagine, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    !anteprima.conclusa -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(18.dp), strokeWidth = 2.dp)
+                    else -> Text("PDF", modifier = Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (segnata) {
                     Box(Modifier.padding(4.dp).align(Alignment.TopStart).size(12.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                 }

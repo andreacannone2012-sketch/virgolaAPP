@@ -1,10 +1,12 @@
 # Nota in Google Docs, dal vivo
 
-Una nota di Tratto si può collegare a un documento Google Docs. Chi apre il documento su un computer lo vede aggiornarsi mentre si scrive sul tablet: il titolo della nota in cima, poi ogni pagina come immagine, in ordine.
+Una nota di Virgola si può collegare a un documento Google Docs. Chi apre il documento su un computer lo vede aggiornarsi mentre si scrive sul tablet: il titolo della nota in cima, poi ogni pagina come immagine, in ordine.
 
 C'è solo nella versione **completa** (serve l'accesso all'account Google di Play services). Nella versione **libera** le voci non compaiono.
 
-Il collegamento va in una sola direzione, **da Tratto a Google Docs**. Il documento è uno specchio: quello che si scrive direttamente nel documento viene tolto al prossimo aggiornamento.
+La cartella Drive mantiene il nome storico «Tratto» e le relative proprietà interne per riconoscere i collegamenti già esistenti: non rinominarla senza una migrazione dedicata.
+
+Il collegamento va in una sola direzione, **da Virgola a Google Docs**. Il documento è uno specchio: quello che si scrive direttamente nel documento viene tolto al prossimo aggiornamento.
 
 Il codice è nel pacchetto `it.frumorn.tratto.googledocs` di `src/completa`.
 
@@ -58,7 +60,7 @@ Titolo della nota               paragrafo con stile TITLE
 ```
 
 - Pagina A4 verticale, impostata alla creazione (`updateDocumentStyle`).
-- Ogni immagine è larga 440 punti, così sta nei margini normali di un A4. Una pagina di Tratto alta al massimo 690 punti occupa una pagina del documento: si scorrono come sul tablet. Le pagine molto alte (PDF) si rimpiccioliscono per starci.
+- Ogni immagine è larga 440 punti, così sta nei margini normali di un A4. Una pagina di Virgola alta al massimo 690 punti occupa una pagina del documento: si scorrono come sul tablet. Le pagine molto alte (PDF) si rimpiccioliscono per starci.
 - Le immagini sono PNG larghi 1600 pixel, circa 260 dpi, disegnati come nell'esportazione (`EsportaPdf.immaginePagina`: sfondo, pagina del PDF, tratti con Ink).
 - Il nome del file su Drive segue il titolo della nota.
 
@@ -69,7 +71,7 @@ Titolo della nota               paragrafo con stile TITLE
 `SincroniaDocs` lavora con due interfacce: `ServizioDocs` per Google (`ServizioGoogle`: Docs e Drive con `DriveRest`) e `NotaDocs` per la nota (`NotaArchivio`). Nei test al loro posto ci sono un Google finto, con un documento che applica le regole di `batchUpdate` sugli indici, e una nota finta.
 
 1. Si legge il documento con `documents.get`, chiedendo solo i campi che servono (`LetturaDoc.CAMPI`): indici, stile e contenuto dei paragrafi, id delle immagini.
-2. Ogni paragrafo diventa una chiave: testo con il suo stile, immagine di una pagina (riconosciuta dall'id dell'immagine salvato nel collegamento), oppure «sconosciuto» (testo scritto a mano nel documento, immagini non di Tratto, tabelle...).
+2. Ogni paragrafo diventa una chiave: testo con il suo stile, immagine di una pagina (riconosciuta dall'id dell'immagine salvato nel collegamento), oppure «sconosciuto» (testo scritto a mano nel documento, immagini non generate da Virgola, tabelle...).
 3. `PianoDocs` confronta le chiavi del documento con quelle della nota (sottosequenza comune più lunga):
    - i paragrafi giusti **restano dove sono**, con le loro immagini: chi guarda non vede sparire e ricomparire le pagine;
    - gli altri si cancellano e quelli che mancano si inseriscono;
@@ -104,7 +106,7 @@ L'API di Docs **non accetta immagini private**: `insertInlineImage` e `replaceIm
 3. si manda `batchUpdate` con l'indirizzo dell'immagine;
 4. subito dopo, anche se qualcosa è andato storto, si **toglie il permesso** (`permissions.delete`) e si **cancella il file** (`files.delete`, definitivo, senza cestino).
 
-Il file è pubblico solo per quei pochi secondi, ed è raggiungibile solo da chi conosce il suo id (33 caratteri casuali). Se l'app muore a metà, al primo aggiornamento successivo (e dopo ogni errore) Tratto cancella tutto quello che è rimasto in `.immagini-docs`.
+Il file è pubblico solo per quei pochi secondi, ed è raggiungibile solo da chi conosce il suo id (33 caratteri casuali). Se l'app muore a metà, al primo aggiornamento successivo (e dopo ogni errore) Virgola cancella tutto quello che è rimasto in `.immagini-docs`.
 
 Indirizzo usato, in quest'ordine:
 
@@ -145,7 +147,7 @@ Se una nota collegata viene cancellata, il collegamento si toglie al primo aggio
 Oltre a quanto descritto in [backup.md](backup.md) §5:
 
 - **API e servizi → Libreria**: cerca **Google Docs API** e premi **Abilita**, nello stesso progetto «Tratto».
-- Nessuno scope nuovo: `documents.batchUpdate` e `documents.get` accettano anche `https://www.googleapis.com/auth/drive.file`, che basta per i documenti creati da Tratto. La schermata di consenso non cambia e non serve nessuna verifica di Google (`drive.file` non è sensibile; `documents` lo sarebbe).
+- Nessuno scope nuovo: `documents.batchUpdate` e `documents.get` accettano anche `https://www.googleapis.com/auth/drive.file`, che basta per i documenti creati da Virgola. La schermata di consenso non cambia e non serve nessuna verifica di Google (`drive.file` non è sensibile; `documents` lo sarebbe).
 
 | Errore mostrato | Causa |
 |---|---|

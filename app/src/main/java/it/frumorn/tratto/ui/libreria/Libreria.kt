@@ -6,6 +6,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.derivedStateOf
@@ -84,6 +85,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -123,7 +126,10 @@ import it.frumorn.tratto.data.Cestino
 import it.frumorn.tratto.data.OrdineNote
 import it.frumorn.tratto.data.NotaInfo
 import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.editor.Anteprima
+import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.pdf.CopertinaPdf
+import it.frumorn.tratto.pdf.PdfSfondo
 import it.frumorn.tratto.ui.Filtro
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
@@ -154,7 +160,9 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         note.asSequence().filter { it.copertina && it.cartellaId != null }.associateBy { it.cartellaId!! }
     }
     val conteggiPerCartella = remember(note) {
-        note.asSequence().filter { !it.copertina && it.cartellaId != null }
+        // Il conteggio deve usare lo stesso criterio della schermata interna:
+        // copertine e PDF messi nella sezione Libri non sono note del notebook.
+        note.asSequence().filter { !it.copertina && !it.inLibri && it.cartellaId != null }
             .groupingBy { it.cartellaId!! }.eachCount()
     }
     val nPreferite = remember(note) { note.count { it.preferita && !it.copertina } }
@@ -162,9 +170,6 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     var mostraNuovaCartella by remember { mutableStateOf(false) }
     var menuNuovo by remember { mutableStateOf(false) }
     val contestoLibreria = androidx.compose.ui.platform.LocalContext.current
-    var mostraSposta by remember { mutableStateOf(false) }
-    var confermaElimina by remember { mutableStateOf(false) }
-    var confermaSvuota by remember { mutableStateOf(false) }
     var rinominaCartella by remember { mutableStateOf<Cartella?>(null) }
     val importa = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) stato.importaPdf(uri) }
 
@@ -198,6 +203,18 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     BackHandler(enabled = sezione != 0) { stato.schermata = Schermata.Libreria }
     BackHandler(enabled = sezione == 0 && selezionate.isEmpty() && stato.filtro !is Filtro.Tutte) { stato.filtro = Filtro.Tutte }
     BackHandler(enabled = selezionate.isNotEmpty()) { selezionate = emptySet() }
+    // Il fondo della griglia lascia spazio sia al pulsante "Nuova nota" sia alla barra di navigazione di sistema.
+    val fondoGriglia = 120.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    // Ogni vista ha la sua chiave: cambiando sezione o filtro (Note, Preferite, Libri, Cestino, notebook) la vista scorre.
+    val indiceFiltro = when (stato.filtro) {
+        Filtro.Tutte -> 0
+        Filtro.Preferite -> 1
+        Filtro.Libri -> 2
+        Filtro.Cestino -> 3
+        is Filtro.InCartella -> 4
+    }
+    val chiaveVista = if (sezione == 0) indiceFiltro else sezione * 10
 
     val statoGriglia = rememberLazyGridState()
     // L'intestazione e' fissa in alto: scorrendo si compatta (titolo piu' piccolo, meno spazio) e si solleva con un'ombra.
@@ -214,15 +231,15 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     onPreferita = { val tutte = note.filter { it.id in selezionate }.all { it.preferita }; selezionate.forEach { stato.preferita(it, !tutte) }; selezionate = emptySet() },
                     onLibro = { val sel = note.filter { it.id in selezionate && it.conPdf }; stato.inLibri(sel.map { it.id }.toSet(), !sel.all { it.inLibri }); selezionate = emptySet() },
                     mostraLibro = note.any { it.id in selezionate && it.conPdf },
-                    onSposta = { mostraSposta = true },
-                    onElimina = { confermaElimina = true },
+                    onSposta = { cartellaId -> stato.sposta(selezionate, cartellaId); selezionate = emptySet() },
+                    onElimina = { if (stato.filtro == Filtro.Cestino) stato.eliminaPerSempre(selezionate) else stato.elimina(selezionate); selezionate = emptySet() },
                     onRipristina = { stato.ripristina(selezionate); selezionate = emptySet() },
-                    onSvuota = { confermaSvuota = true },
+                    onSvuota = { stato.svuotaCestino() },
                     onImporta = { importa.launch(arrayOf("application/pdf")) },
                     onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { rinominaCartella = c } } }, compatta = compatta && sezione == 0)
         }
         AnimatedContent(
-            targetState = sezione,
+            targetState = chiaveVista,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             transitionSpec = {
                 val avanti = targetState > initialState
@@ -230,15 +247,15 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     (slideOutHorizontally(tween(160)) { if (avanti) -it / 6 else it / 6 } + fadeOut(tween(120)))
             },
             label = "sezione",
-        ) { sez ->
-        when (sez) {
+        ) { chiave ->
+        when (chiave / 10) {
         1 -> SchermataLezione(stato, incorporata = true)
         2 -> Impostazioni(stato, incorporata = true)
         else -> LazyVerticalGrid(
             state = statoGriglia,
             columns = GridCells.Adaptive(172.dp),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 120.dp),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = fondoGriglia),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
@@ -347,42 +364,6 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     rinominaCartella?.let { c ->
         DialogoCartella(c, onChiudi = { rinominaCartella = null }, onElimina = { stato.eliminaCartella(c.id) }, onCopertina = { stato.modificaCopertina(c.id) }, copertinaDisegnata = c.copertinaDisegnata, onCopertinaGenerata = { stato.inBackground { stato.archivio.usaCopertinaDisegnata(c.id, false) } }, onInAlto = { stato.inBackground { stato.archivio.cartellaInAlto(c.id) } }, onPdf = { stato.esportaNotebook(c) }) { nome, _ -> stato.inBackground { stato.archivio.rinominaCartella(c.id, nome) } }
     }
-    if (mostraSposta) {
-        AlertDialog(
-            onDismissRequest = { mostraSposta = false },
-            title = { Text("Sposta in") },
-            text = {
-                Column {
-                    VoceCartella("Nessun notebook", MaterialTheme.colorScheme.outline) { stato.sposta(selezionate, null); selezionate = emptySet(); mostraSposta = false }
-                    cartelle.forEach { c -> VoceCartella(c.nome, VirgolaGiallo) { stato.sposta(selezionate, c.id); selezionate = emptySet(); mostraSposta = false } }
-                }
-            },
-            confirmButton = { TextButton({ mostraSposta = false }) { Text("Annulla") } },
-        )
-    }
-    if (confermaElimina) {
-        AlertDialog(
-            onDismissRequest = { confermaElimina = false },
-            title = { Text(if (selezionate.size == 1) "Eliminare la nota?" else "Eliminare ${selezionate.size} note?") },
-            text = { Text(if (stato.filtro == Filtro.Cestino) "Non si possono recuperare, a meno di avere un backup." else "Restano nel cestino per ${Cestino.GIORNI} giorni.") },
-            confirmButton = {
-                TextButton({
-                    if (stato.filtro == Filtro.Cestino) stato.eliminaPerSempre(selezionate) else stato.elimina(selezionate)
-                    selezionate = emptySet(); confermaElimina = false
-                }) { Text(if (stato.filtro == Filtro.Cestino) "Elimina per sempre" else "Elimina", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton({ confermaElimina = false }) { Text("Annulla") } },
-        )
-    }
-    if (confermaSvuota) {
-        AlertDialog(
-            onDismissRequest = { confermaSvuota = false },
-            title = { Text("Svuotare il cestino?") },
-            text = { Text("Le note dentro si cancellano per sempre, a meno di avere un backup.") },
-            confirmButton = { TextButton({ stato.svuotaCestino(); confermaSvuota = false }) { Text("Svuota", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ confermaSvuota = false }) { Text("Annulla") } },
-        )
-    }
 }
 
 @Composable
@@ -406,7 +387,7 @@ private fun Intestazione(
     onPreferita: () -> Unit,
     onLibro: () -> Unit = {},
     mostraLibro: Boolean = false,
-    onSposta: () -> Unit,
+    onSposta: (String?) -> Unit,
     onElimina: () -> Unit,
     onRipristina: () -> Unit,
     onSvuota: () -> Unit,
@@ -417,6 +398,9 @@ private fun Intestazione(
     compatta: Boolean = false,
     sezione: Int = 0,
 ) {
+    var menuSposta by remember { mutableStateOf(false) }
+    var confermaElimina by remember { mutableStateOf(false) }
+    var confermaSvuota by remember { mutableStateOf(false) }
     val su by animateDpAsState(if (compatta) 6.dp else 28.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "su")
     val scalaTitolo by animateFloatAsState(if (compatta) 0.7f else 1f, spring(dampingRatio = 0.5f, stiffness = 360f), label = "scalaTitolo")
     val titolo = if (sezione == 1) "Lezioni" else if (sezione == 2) "Impostazioni" else when (val f = stato.filtro) {
@@ -447,9 +431,30 @@ private fun Intestazione(
                             } else {
                                 BottoneIcona(R.drawable.ic_star, "Preferita", onClick = onPreferita)
                                 if (mostraLibro) BottoneIcona(R.drawable.ic_menu_book, "Libro", onClick = onLibro)
-                                BottoneIcona(R.drawable.ic_drive_file_move, "Sposta", onClick = onSposta)
+                                Box {
+                                    BottoneIcona(R.drawable.ic_drive_file_move, "Sposta") { menuSposta = true }
+                                    DropdownMenu(menuSposta, { menuSposta = false }) {
+                                        DropdownMenuItem(text = { Text("Nessun notebook") }, onClick = { menuSposta = false; onSposta(null) })
+                                        if (cartelle.isNotEmpty()) Spacer(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                                        cartelle.forEach { cartella ->
+                                            DropdownMenuItem(text = { Text(cartella.nome) }, onClick = { menuSposta = false; onSposta(cartella.id) })
+                                        }
+                                    }
+                                }
                             }
-                            BottoneIcona(R.drawable.ic_delete, "Elimina", onClick = onElimina)
+                            Box {
+                                BottoneIcona(R.drawable.ic_delete, "Elimina") { confermaElimina = true }
+                                DropdownMenu(confermaElimina, { confermaElimina = false }) {
+                                    Column(Modifier.width(280.dp).padding(12.dp)) {
+                                        Text(if (stato.filtro == Filtro.Cestino) "Eliminare per sempre?" else if (selezionate.size == 1) "Eliminare la nota?" else "Eliminare ${selezionate.size} note?", style = MaterialTheme.typography.titleSmall)
+                                        Text(if (stato.filtro == Filtro.Cestino) "Non potrai recuperarle senza un backup." else "Resteranno nel cestino per ${Cestino.GIORNI} giorni.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                            TextButton(onClick = { confermaElimina = false }) { Text("Annulla") }
+                                            TextButton(onClick = { confermaElimina = false; onElimina() }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -496,7 +501,19 @@ private fun Intestazione(
                     }
                     if (onModificaNotebook != null) BottoneIcona(R.drawable.ic_edit_note, "Modifica il notebook", onClick = onModificaNotebook)
                     // Nel cestino lo svuotamento e' una parola, non un'altra icona del cestino accanto alla linguetta.
-                    if (stato.filtro == Filtro.Cestino) TextButton(onClick = onSvuota) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
+                    if (stato.filtro == Filtro.Cestino) Box {
+                        TextButton(onClick = { confermaSvuota = true }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
+                        DropdownMenu(confermaSvuota, { confermaSvuota = false }) {
+                            Column(Modifier.width(280.dp).padding(12.dp)) {
+                                Text("Svuotare il cestino?", style = MaterialTheme.typography.titleSmall)
+                                Text("Le note dentro si cancellano per sempre, a meno di avere un backup.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = { confermaSvuota = false }) { Text("Annulla") }
+                                    TextButton(onClick = { confermaSvuota = false; onSvuota() }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
+                                }
+                            }
+                        }
+                    }
                     else BottoneIcona(R.drawable.ic_picture_as_pdf, "Importa un PDF", onClick = onImporta)
                     }
                     }
@@ -655,7 +672,47 @@ private fun SharedTransitionScope.SchedaNota(
                 ),
         ) {
             val img = anteprima(stato, n)
-            if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            val erroreAnteprima = stato.erroreAnteprima(n.id)
+            if (img != null) {
+                Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                // Durante la generazione mostra un segnaposto; se il file non si può creare,
+                // offre un nuovo tentativo invece di lasciare una rotella infinita.
+                Box(
+                    Modifier.fillMaxSize().background(colori.paper.copy(alpha = 0.96f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icona(R.drawable.ic_draw, null, dimensione = 34.dp, tinta = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f))
+                        Spacer(Modifier.height(10.dp))
+                        if (erroreAnteprima == null) {
+                            CircularProgressIndicator(
+                                Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                            )
+                        } else {
+                            Text(
+                                "Anteprima non disponibile",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            if (erroreAnteprima != null) {
+                Surface(
+                    onClick = { stato.riprovaAnteprima(n) },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                    shadowElevation = 2.dp,
+                ) {
+                    Text("Riprova", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                }
+            }
             val letta = if (n.inLibri && n.pagine > 1) stato.preferenze.paginaLibro(n.id).coerceIn(0, n.pagine - 1) else 0
             // Libro iniziato: a che punto sei (pagina), cosi' si vede subito cosa riprendere. Pillola del colore primario: si legge su qualunque copertina.
             if (letta > 0) Text(
@@ -669,6 +726,14 @@ private fun SharedTransitionScope.SchedaNota(
                     .background(MaterialTheme.colorScheme.primary)
                     .padding(horizontal = 10.dp, vertical = 3.dp),
             )
+            if (n.inLibri && n.pagine > 1) {
+                LinearProgressIndicator(
+                    progress = { ((letta + 1f) / n.pagine).coerceIn(0f, 1f) },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Color.White.copy(alpha = 0.55f),
+                )
+            }
             if (n.preferita) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)), contentAlignment = Alignment.Center) {
                 Icona(R.drawable.ic_star_filled, "Preferita", tinta = VirgolaGiallo, dimensione = 18.dp)
             }
@@ -733,18 +798,28 @@ private val cacheAnteprime = object : LruCache<String, ImageBitmap>(24 * 1024 * 
 
 @Composable
 private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
-    // Un libro (PDF) ha una copertina fissa: si crea e si legge una volta sola, poi resta in cache.
-    // Una nota normale cambia con le modifiche, quindi la chiave segue l'ultima modifica.
-    val chiave = if (n.inLibri) "pdf/${n.id}" else "${n.id}/${n.modificata}/${stato.versioneAnteprime}"
+    // La versione e' per singola nota: una copertina appena scritta forza la rilettura di quella
+    // scheda senza invalidare inutilmente tutte le altre immagini della libreria.
+    val chiave = "${n.id}/${n.modificata}/${stato.versioneAnteprime}/${stato.revisioneAnteprima(n.id)}"
     val img by produceState(cacheAnteprime.get(chiave), chiave) {
         if (value == null) {
+            var copertinaCompletaMancante = false
             value = withContext(Dispatchers.IO) {
-                val f: File = if (n.inLibri) {
-                    CopertinaPdf.crea(stato.archivio, n.id)
-                    CopertinaPdf.file(stato.archivio, n.id)
-                } else stato.archivio.fileAnteprima(n.id)
-                if (!f.exists()) null else BitmapFactory.decodeFile(f.path)?.asImageBitmap()?.also { cacheAnteprime.put(chiave, it) }
+                val fileNota = stato.archivio.fileAnteprima(n.id)
+                val principaleValida = Anteprima.valida(fileNota)
+                copertinaCompletaMancante = !principaleValida
+                val principale = if (principaleValida) BitmapFactory.decodeFile(fileNota.path) else null
+
+                val bitmap = principale ?: if (n.conPdf || n.inLibri) {
+                    val filePdf = CopertinaPdf.file(stato.archivio, n.id)
+                    if (CopertinaPdf.esiste(stato.archivio, n.id)) BitmapFactory.decodeFile(filePdf.path) else null
+                } else null
+
+                bitmap?.asImageBitmap()?.also { cacheAnteprime.put(chiave, it) }
             }
+            // Il fallback PDF evita la scheda vuota, ma chiediamo comunque la copertina completa
+            // con gli appunti. La generazione è deduplicata nel coordinatore.
+            if (copertinaCompletaMancante) stato.richiediAnteprima(n)
         }
     }
     return img
@@ -767,30 +842,57 @@ fun quando(ms: Long): String {
 private fun DialogoCartella(cartella: Cartella?, onChiudi: () -> Unit, onElimina: (() -> Unit)? = null, onCopertina: (() -> Unit)? = null, copertinaDisegnata: Boolean = false, onCopertinaGenerata: (() -> Unit)? = null, onInAlto: (() -> Unit)? = null, onPdf: (() -> Unit)? = null, onConferma: (String, Int) -> Unit) {
     var nome by remember { mutableStateOf(cartella?.nome ?: "") }
     var colore by remember { mutableStateOf(ColoriCartelle.first()) }
+    var confermaEliminazione by remember { mutableStateOf(false) }
     AlertDialog(
-        onDismissRequest = onChiudi,
-        title = { Text(if (cartella == null) "Nuovo notebook" else "Modifica notebook") },
+        onDismissRequest = {
+            if (confermaEliminazione) confermaEliminazione = false else onChiudi()
+        },
+        title = {
+            Text(
+                when {
+                    confermaEliminazione -> "Eliminare il notebook?"
+                    cartella == null -> "Nuovo notebook"
+                    else -> "Modifica notebook"
+                },
+            )
+        },
         text = {
-            Column {
-                OutlinedTextField(nome, { nome = it }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (onCopertina != null) TextButton({ onCopertina(); onChiudi() }, Modifier.padding(top = 8.dp)) { Text(if (copertinaDisegnata) "Modifica la copertina disegnata" else "Disegna la tua copertina") }
-                if (copertinaDisegnata && onCopertinaGenerata != null) TextButton({ onCopertinaGenerata(); onChiudi() }) { Text("Usa la copertina generata") }
-                if (onInAlto != null) TextButton({ onInAlto(); onChiudi() }) { Text("Porta in alto") }
-                if (onPdf != null) TextButton({ onPdf(); onChiudi() }) { Text("Esporta tutto in un PDF") }
+            if (confermaEliminazione) {
+                Text("Il notebook verrà rimosso. Le note contenute resteranno nella libreria principale; la copertina del notebook verrà spostata nel cestino.")
+            } else {
+                Column {
+                    OutlinedTextField(nome, { nome = it }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (onCopertina != null) TextButton({ onCopertina(); onChiudi() }, Modifier.padding(top = 8.dp)) { Text(if (copertinaDisegnata) "Modifica la copertina disegnata" else "Disegna la tua copertina") }
+                    if (copertinaDisegnata && onCopertinaGenerata != null) TextButton({ onCopertinaGenerata(); onChiudi() }) { Text("Usa la copertina generata") }
+                    if (onInAlto != null) TextButton({ onInAlto(); onChiudi() }) { Text("Porta in alto") }
+                    if (onPdf != null) TextButton({ onPdf(); onChiudi() }) { Text("Esporta tutto in un PDF") }
+                }
             }
         },
         confirmButton = {
-            TextButton({ if (nome.isNotBlank()) { onConferma(nome.trim(), colore); onChiudi() } }, enabled = nome.isNotBlank()) { Text(if (cartella == null) "Crea" else "Salva") }
+            if (confermaEliminazione) {
+                TextButton(
+                    onClick = { onElimina?.invoke(); onChiudi() },
+                ) { Text("Elimina notebook", color = MaterialTheme.colorScheme.error) }
+            } else {
+                TextButton(
+                    onClick = { if (nome.isNotBlank()) { onConferma(nome.trim(), colore); onChiudi() } },
+                    enabled = nome.isNotBlank(),
+                ) { Text(if (cartella == null) "Crea" else "Salva") }
+            }
         },
         dismissButton = {
-            Row {
-                if (onElimina != null) TextButton({ onElimina(); onChiudi() }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
-                TextButton(onChiudi) { Text("Annulla") }
+            if (confermaEliminazione) {
+                TextButton(onClick = { confermaEliminazione = false }) { Text("Indietro") }
+            } else {
+                Row {
+                    if (onElimina != null) TextButton({ confermaEliminazione = true }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onChiudi) { Text("Annulla") }
+                }
             }
         },
     )
 }
-
 
 private fun nomeSfondo(s: it.frumorn.tratto.data.Sfondo) = when (s) {
     it.frumorn.tratto.data.Sfondo.BIANCO -> "Bianco"
@@ -950,6 +1052,12 @@ private fun SchedaNotebook(
             if (quante == 1) "1 nota" else "$quante note",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
         )
+        if (copertina != null && stato.erroreAnteprima(copertina.id) != null) {
+            TextButton(
+                onClick = { stato.riprovaAnteprima(copertina) },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+            ) { Text("Riprova copertina") }
+        }
     }
 }
 

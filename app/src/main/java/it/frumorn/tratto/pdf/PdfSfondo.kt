@@ -3,9 +3,13 @@ package it.frumorn.tratto.pdf
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Build
+import android.os.ext.SdkExtensions
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.LruCache
+import it.frumorn.tratto.data.Foglio
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -25,6 +29,10 @@ import kotlin.math.sqrt
  * non piu' visibili non vengono rese: una richiesta che nessuno ridisegna da un momento e' scartata.
  */
 class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
+    sealed interface Collegamento {
+        data class Interno(val pagina: Int, val x: Float, val y: Float, val zoom: Float) : Collegamento
+        data class Esterno(val uri: Uri) : Collegamento
+    }
     private val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     private val renderer = PdfRenderer(fd)
     private val esecutore = Executors.newSingleThreadExecutor { r -> Thread(r, "tratto-pdf").apply { priority = Thread.NORM_PRIORITY - 1 } }
@@ -37,6 +45,58 @@ class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
     val pagine: Int get() = renderer.pageCount
 
     private fun chiave(pagina: Int, gradino: Int) = "$prefisso$pagina/$gradino"
+
+    /**
+     * Cerca un collegamento nella pagina PDF. PdfRenderer espone i link incorporati da Android 15 (API 35);
+     * tutte le operazioni sul renderer restano serializzate sul suo executor dedicato.
+     */
+    fun collegamento(pagina: Int, x: Float, y: Float, pronto: (Collegamento?) -> Unit) {
+        if (!collegamentiDisponibili || chiuso || pagina !in 0 until pagine) {
+            pronto(null)
+            return
+        }
+        runCatching {
+            esecutore.execute {
+                val risultato = runCatching { cercaCollegamento(pagina, x, y) }.getOrNull()
+                if (!chiuso) pronto(risultato)
+            }
+        }
+    }
+
+    @android.annotation.TargetApi(35)
+    private fun cercaCollegamento(pagina: Int, x: Float, y: Float): Collegamento? =
+        renderer.openPage(pagina).use { p ->
+            // Le pagine dell'editor sono larghe 1000 unita'; PdfRenderer espone le coordinate in punti PDF.
+            val puntiPerUnita = p.width.toFloat() / Foglio.LARGHEZZA
+            val xPunti = x * puntiPerUnita
+            val yPunti = y * puntiPerUnita
+            val interno = p.gotoLinks.firstOrNull { link -> link.bounds.any { it.contains(xPunti, yPunti) } }
+            if (interno != null) {
+                val d = interno.destination
+                if (d.pageNumber !in 0 until renderer.pageCount) return@use null
+                // Le destinazioni Android sono in punti PDF (origine in alto a sinistra); il foglio usa 1000 unita' di larghezza.
+                val (xDoc, yDoc) = renderer.openPage(d.pageNumber).use { destinazione ->
+                    val unitaPerPunto = Foglio.LARGHEZZA / destinazione.width.toFloat()
+                    d.xCoordinate * unitaPerPunto to d.yCoordinate * unitaPerPunto
+                }
+                return@use Collegamento.Interno(d.pageNumber, xDoc, yDoc, d.zoom)
+            }
+            p.linkContents.firstOrNull { link -> link.bounds.any { it.contains(xPunti, yPunti) } }
+                ?.let { Collegamento.Esterno(it.uri) }
+        }
+
+    /** Attende un rendering destinato a miniature/anteprime (da chiamare solo su thread di lavoro). */
+    fun immagineAttesa(pagina: Int, larghezzaPx: Int, timeoutMs: Long = 4000L): Bitmap? {
+        val scadenza = SystemClock.uptimeMillis() + timeoutMs.coerceAtLeast(0L)
+        while (!chiuso && SystemClock.uptimeMillis() <= scadenza && !Thread.currentThread().isInterrupted) {
+            immagine(pagina, larghezzaPx)?.let { return it }
+            try { Thread.sleep(24L) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return null
+            }
+        }
+        return if (!chiuso) immagine(pagina, larghezzaPx) else null
+    }
 
     /** Restituisce subito l'immagine migliore disponibile e, se serve, ne chiede una piu' nitida. */
     fun immagine(pagina: Int, larghezzaPx: Int): Bitmap? {
@@ -104,6 +164,11 @@ class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
     }
 
     companion object {
+        /** Le API dei link PDF sono disponibili da Android 15 e su dispositivi con S Extension 13+. */
+        val collegamentiDisponibili: Boolean
+            get() = Build.VERSION.SDK_INT >= 35 ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13)
+
         private const val SCADENZA_RICHIESTA_MS = 800L
 
         /** Un sesto della memoria dell'app (tra 32 e 192 MB): condiviso da tutti i PDF aperti. */

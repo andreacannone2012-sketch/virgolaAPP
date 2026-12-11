@@ -111,6 +111,8 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
     var alPressioneLunga: ((Float, Float) -> Unit)? = null
     /** Si apre (il campo) o si chiude (null) la modifica di una casella di testo. */
     var alCampoTesto: ((CampoTesto?) -> Unit)? = null
+    /** Tocco su un collegamento PDF: pagina PDF e coordinate in punti. */
+    var alToccaLink: ((Int, Float, Float) -> Unit)? = null
 
     private val densita = resources.displayMetrics.density
     private val soglia = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
@@ -162,7 +164,8 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
      */
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        foglio.release()
+        // Il detach può essere temporaneo (pannelli Compose, rotazione, transizioni).
+        // Le risorse vengono liberate solo da release(), quando la sessione termina davvero.
         inchiostro.cancelUnfinishedStrokes()
         selezione = null
         selezioneOggetto = null
@@ -192,6 +195,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         alCambioOggetto = null
         alPressioneLunga = null
         alCampoTesto = null
+        alToccaLink = null
         vistaCompagna = null
     }
 
@@ -273,8 +277,11 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
             e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER ||
             (e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
 
-    private enum class Gesto { NESSUNO, INCHIOSTRO, GOMMA, LAZO, SPOSTA_SELEZIONE, SCALA_SELEZIONE, OGGETTO, TESTO }
+    private enum class Gesto { NESSUNO, INCHIOSTRO, GOMMA, LAZO, SPOSTA_SELEZIONE, SCALA_SELEZIONE, OGGETTO, TESTO, MANO }
     private var gesto = Gesto.NESSUNO
+    private var manoX = 0f
+    private var manoY = 0f
+    private var manoSpostata = false
 
     private fun tocchiPenna(e: MotionEvent): Boolean {
         when (e.actionMasked) {
@@ -293,12 +300,13 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                 // Con la penna (o la gomma) si scrive sempre, anche sopra l'oggetto selezionato: la penna
                 // lo sposta solo con il lazo o lo strumento Testo. Il dito lo sposta con qualsiasi strumento.
                 val doppio = alDoppioTocco != null && doppioTocco() == DoppioTocco.PENNA && !chiusa && selezione == null && tUp > 0L &&
-                    strumenti.strumento != Strumento.LAZO && strumenti.strumento != Strumento.TESTO && strumenti.strumento != Strumento.GOMMA &&
+                    strumenti.strumento != Strumento.LAZO && strumenti.strumento != Strumento.TESTO && strumenti.strumento != Strumento.GOMMA && strumenti.strumento != Strumento.MANO &&
                     !gommaAttiva(e) && e.eventTime - tUp <= 350L && hypot(e.x - xUp, e.y - yUp) <= 24f * resources.displayMetrics.density
                 val maniglia = if (strumenti.strumento == Strumento.LAZO || strumenti.strumento == Strumento.TESTO) manigliaSotto(e.x, e.y) else NESSUNA
                 gesto = when {
-                    chiusa && !gommaAttiva(e) -> Gesto.NESSUNO
+                    chiusa -> Gesto.NESSUNO
                     doppio -> Gesto.NESSUNO.also { provaDoppioTocco(e.x, e.y) }
+                    strumenti.strumento == Strumento.MANO -> Gesto.MANO.also { manoX = e.x; manoY = e.y; manoSpostata = false }
                     gommaAttiva(e) -> Gesto.GOMMA.also { iniziaGomma(e) }
                     selezione?.let { dentroManiglia(e.x, e.y, it) } == true -> Gesto.SCALA_SELEZIONE.also { iniziaTrasforma(e, scala = true) }
                     selezione?.let { dentroSelezione(e.x, e.y, it) } == true -> Gesto.SPOSTA_SELEZIONE.also { iniziaTrasforma(e, scala = false) }
@@ -325,6 +333,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                 Gesto.SPOSTA_SELEZIONE, Gesto.SCALA_SELEZIONE -> muoviTrasforma(e)
                 Gesto.OGGETTO -> muoviOggetto(e.x, e.y)
                 Gesto.TESTO -> muoviRiquadroTesto(e.x, e.y)
+                Gesto.MANO -> muoviMano(e.x, e.y)
                 Gesto.NESSUNO -> Unit
             }
             MotionEvent.ACTION_UP -> {
@@ -338,6 +347,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                     Gesto.SPOSTA_SELEZIONE, Gesto.SCALA_SELEZIONE -> fineTrasforma()
                     Gesto.OGGETTO -> if (!fineOggetto()) toccoOggettoSelezionato(e.x, e.y, penna = true)
                     Gesto.TESTO -> fineRiquadroTesto(e.x, e.y)
+                    Gesto.MANO -> if (!manoSpostata) toccaLinkPdf(e.x, e.y)
                     Gesto.NESSUNO -> Unit
                 }
                 trattoInCorso = null
@@ -358,6 +368,22 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
             }
         }
         return true
+    }
+
+    // ---------------------------------------------------------------- mano e collegamenti PDF
+
+    /** Trascina la pagina senza lasciare inchiostro; un tocco apre il collegamento PDF sottostante. */
+    private fun muoviMano(x: Float, y: Float) {
+        if (!manoSpostata && hypot(x - xGiu, y - yGiu) > soglia) manoSpostata = true
+        if (manoSpostata) foglio.trasla(x - manoX, y - manoY)
+        manoX = x
+        manoY = y
+    }
+
+    private fun toccaLinkPdf(x: Float, y: Float) {
+        val (indice, punto) = puntoPagina(x, y) ?: return
+        val pdfPagina = documento?.pagine?.getOrNull(indice)?.pagina?.pdfPagina ?: -1
+        if (pdfPagina >= 0) alToccaLink?.invoke(pdfPagina, punto.x, punto.y)
     }
 
     // ---------------------------------------------------------------- inchiostro
@@ -1618,7 +1644,10 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
             foglio.zoom(d.scaleFactor, d.focusX, d.focusY)
             return true
         }
-        override fun onScaleEnd(d: ScaleGestureDetector) { foglio.pizzicando = false }
+        override fun onScaleEnd(d: ScaleGestureDetector) {
+            foglio.pizzicando = false
+            foglio.alMovimento?.invoke()
+        }
     }).apply { isQuickScaleEnabled = false }
 
     /** True quando il pinch viene gestito dalla riga che contiene entrambe le pagine. */
@@ -1636,6 +1665,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
             foglio.pizzicando = true
         } else {
             foglio.pizzicando = false
+            foglio.alMovimento?.invoke()
         }
     }
 
@@ -1786,6 +1816,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
      */
     private fun toccoDito(x: Float, y: Float): Boolean {
         if (campo != null) { chiudiTesto(); return true }
+        if (strumenti.strumento == Strumento.MANO) { toccaLinkPdf(x, y); return true }
         val sotto = oggettoSotto(x, y)
         if (strumenti.strumento == Strumento.TESTO) {
             when {

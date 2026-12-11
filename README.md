@@ -1,145 +1,134 @@
-<p align="center">
-  <img src="docs/immagini/banner.png" alt="Tratto: handwritten notes for Android tablets, as quick as pen and paper" width="100%">
-</p>
+# Virgola
 
-<p align="center">
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6546F3?style=flat-square"></a>
-  <img alt="Android 15+" src="https://img.shields.io/badge/Android-15%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
-  <img alt="Kotlin and Jetpack Compose" src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
-  <img alt="Jetpack Ink" src="https://img.shields.io/badge/ink-Jetpack%20Ink-271E52?style=flat-square">
-  <img alt="No tracking" src="https://img.shields.io/badge/tracking-none-1F1747?style=flat-square">
-</p>
+**Virgola è un'app Android per scrivere a mano, organizzare appunti e studiare sui PDF.** È pensata soprattutto per tablet con penna attiva: un quaderno digitale in cui note, libri, annotazioni e materiali di studio convivono senza perdere la naturalezza della scrittura.
 
-**Tratto** is a handwriting notes app for Android tablets with an active stylus. It started as a Samsung Notes replacement for a Galaxy Tab S6 Lite running LineageOS, and does what Samsung Notes does: pens that respond to pressure and tilt, lasso, ruled and grid paper, PDFs you can write on. On top of that it solves the math you write, transcribes your handwriting and backs up to Google Drive.
+Il progetto è in sviluppo attivo. Questa repository contiene il codice sorgente e il lavoro in corso; non rappresenta ancora una release stabile destinata alla distribuzione generale.
 
-No accounts, no ads, no analytics. Your notes stay on the tablet, in plain files that are documented below.
+[![Android CI](https://github.com/andreacannone2012-sketch/virgolaAPP/actions/workflows/android-libri.yml/badge.svg?branch=fix%2Fqualita-rendering-pdf-libro)](https://github.com/andreacannone2012-sketch/virgolaAPP/actions/workflows/android-libri.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Android](https://img.shields.io/badge/Android-14%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
 
-<p align="center">
-  <img src="docs/immagini/vetrina-1.png" alt="Library, editor and PDF annotation" width="100%">
-</p>
+## Cosa puoi fare
 
-## Why "Tratto"
+### Scrivere e organizzare
 
-<p align="center">
-  <img src="docs/immagini/nome.png" alt="tratto, Italian noun: a pen stroke; tratto distintivo, a distinctive trait; tutto d'un tratto, all of a sudden" width="100%">
-</p>
+- Creare note a mano libera e organizzarle in notebook e cartelle.
+- Usare penna, matita, pennarello ed evidenziatore, con supporto alla pressione e all'inclinazione della penna compatibile.
+- Selezionare i tratti con il lazo per spostarli, ridimensionarli, copiarli e modificarne il colore.
+- Aggiungere caselle di testo formattate e immagini alle pagine.
+- Scegliere pagine bianche, a righe, a quadretti o puntinate.
+- Annullare e ripetere le modifiche, usare la modalità scura e creare note rapide senza interrompere il lavoro nell'altra app.
 
-## Features
+### Studiare sui PDF
 
-### ✒️ Write like on paper
-- **Five tools**: fountain pen with a 45° nib, ballpoint, pencil (pressure darkens it, tilt widens it), a highlighter that goes *under* the ink, and a brush.
-- **Pressure and tilt**, with adjustable sensitivity. Ink is drawn to the front buffer with [Jetpack Ink](https://developer.android.com/jetpack/androidx/releases/ink) plus motion prediction, so the stroke stays glued to the pen tip.
-- **Eraser** for whole strokes or partial erasing. It also works while you hold the pen button, or with the eraser end on pens that have one.
-- **Lasso** to move, resize, recolour, copy and paste, even between notes.
-- **Palm rejection**: fingers are ignored while the pen touches or hovers over the screen. Scroll and zoom with two fingers, double-tap to fit the page.
-- **Blank, ruled, grid or dotted** pages, undo and redo, light and dark theme. Pull past the last page to add a new one.
-- **Draw with your finger** too, with one tap on the hand button.
-- **Steady brightness while you write**: with adaptive brightness on, the shadow of your hand on the light sensor no longer makes the screen flicker.
+- Importare PDF e consultarli in una modalità lettore dedicata.
+- Usare la visualizzazione a pagina singola o doppia, adattata allo spazio disponibile.
+- Scrivere e annotare direttamente sopra le pagine, mantenendo separati il documento originale e le annotazioni.
+- Aprire gli appunti collegati al libro quando servono, senza crearli automaticamente durante l'importazione.
+- Ritrovare la posizione di lettura, consultare miniature, indice e segnalibri personalizzabili.
+- Cercare il testo nella pagina corrente del PDF.
+- Seguire i collegamenti presenti nel documento e leggere URL o QR code riconosciuti localmente.
 
-### 🔠 Typed text and images
-- **Text boxes** with a Google Docs–style formatting bar above the keyboard: paragraph styles, font, size, bold, italic, underline, strikethrough, colour, highlight, alignment, bulleted and numbered lists.
-- **Images**: insert one from your photos, or long-press the page with a finger and **paste** an image (or text) copied anywhere. Drag to move, pull the corners to resize, copy, duplicate, bring forward or send back. Your ink always stays on top.
+### Strumenti di studio
 
-### ⚡ A new note in an instant
-- **Double-click the pen button** and a new note opens right away, from anywhere in the app.
-- **Quick note**: a small sheet that floats over any app, from its Quick Settings tile, the accessibility shortcut, or a double tap on the home screen (with launchers that can open an app on double tap, such as Lawnchair). Write, close, and it is already saved in your library; left empty, it leaves nothing behind. Math works there too.
-- Quick Settings tile, a "New note" launcher shortcut and a dedicated home screen icon.
-- Cold start in about **0.4 seconds** on a Tab S6 Lite. Opening a note animates it out of its cover.
+- Nella versione completa, riconoscere espressioni matematiche scritte a mano e aggiungere il risultato alla pagina.
+- Nella versione completa, trascrivere una selezione manoscritta in testo modificabile.
+- Nella versione completa, usare la sezione Lezioni collegata a un proprio server: le lezioni possono essere trasformate in note e conservate nell'archivio.
 
-### 📄 PDF
-- Open a PDF from Tratto, or share one to Tratto from any app, and write on it like on any other page.
-- Export notes as **vector PDF** (the ink stays sharp at any zoom), or a single page as an image.
+## Versioni dell'app
 
-### 🧮 Handwritten math
-Write an expression followed by `=` and Tratto writes the result next to it, as pen strokes you can edit. It understands `+ − × ÷`, fractions, powers, roots, parentheses, percentages and π, and it is tuned on real, hurried handwriting: small or slanted equals signs, exponents written high, digits in two strokes.
+Il progetto genera due varianti Android, con lo stesso identificativo applicazione:
 
-Pause after an expression, even without `=`: a soft violet veil shows that Tratto recognised the formula, with the result in a small chip next to it. Tap it and the result is written by hand.
+| Variante | Caratteristiche |
+| --- | --- |
+| **Completa** | Include ML Kit Digital Ink, backup Google Drive, collegamento a Google Docs e funzioni Lezioni collegate al server configurato dall'utente. |
+| **Libera** | Esclude le librerie Google proprietarie. Offre il backup in una cartella scelta dall'utente e non include le funzioni che dipendono da ML Kit o Google Drive. |
 
-<p align="center">
-  <img src="docs/immagini/matematica.png" alt="Handwritten expressions with their results written after the equals sign" width="70%">
-</p>
+Le due varianti sono gestite dai product flavor Gradle `completa` e `libera`. Non sono due applicazioni con dati separati: condividono l'identificativo Android. Prima di passare da una variante firmata con una chiave diversa all'altra, esporta un backup e verifica la procedura di ripristino.
 
-### 🔤 Transcription and neat copy
-Lasso a sentence to **transcribe** it into text you can copy or share. Or make a **neat copy**: the sentence is rewritten in place in cursive or print, using the single-stroke [Hershey fonts](https://en.wikipedia.org/wiki/Hershey_fonts). Recognition runs entirely on the tablet with [ML Kit Digital Ink](https://developers.google.com/ml-kit/vision/digital-ink-recognition); the network is only needed once, to download the language model.
+## Dati e backup
 
-### ☁️ Backup
-- **`.tratto` file**: all your notes in one file you can store anywhere, restored by merging or replacing.
-- **Google Drive**: automatic backups (optionally only on Wi‑Fi or while charging) into a folder only Tratto can see. The app asks for the `drive.file` scope, so it cannot read anything else in your Drive. Details in [docs/backup.md](docs/backup.md).
-- **Google Docs, live** (preview): link a note and a Google Doc follows it a few seconds after every change, so people can read it on a PC while you write. Details in [docs/google-docs.md](docs/google-docs.md).
+Le note vengono conservate nell'area privata dell'app sul dispositivo. L'archivio comprende pagine, tratti, immagini, caselle di testo, PDF allegati e anteprime.
 
-<p align="center">
-  <img src="docs/immagini/vetrina-2.png" alt="Pen panel, transcription and dark theme" width="100%">
-</p>
+Sono disponibili:
 
-## Install
+- **Backup locale `.tratto`**, esportabile e ripristinabile.
+- **Backup automatico in una cartella**, nella variante libera.
+- **Backup su Google Drive**, nella variante completa.
+- **Collegamento a Google Docs**, nella variante completa: crea un documento specchio della nota, aggiornato da Virgola in una sola direzione.
+- **Ripristino con unione**, pensato per conservare anche le note presenti soltanto sul dispositivo.
 
-| Where | Build | Notes |
-| --- | --- | --- |
-| **[Tratto's F-Droid repository](https://frumorn12.github.io/tratto-fdroid/)** | full | Automatic updates through the F-Droid client. See below. |
-| **Official F-Droid** | free | Coming soon. No Google components, so no transcription, math or Drive; automatic backups go to a folder of your choice instead. |
-| **[GitHub releases](https://github.com/Frumorn12/tratto/releases)** | full | APK to install by hand. |
+Le funzioni che comunicano con servizi esterni sono opzionali e dipendono dalla variante e dalla configurazione: per esempio Google Drive e le Lezioni. Il riconoscimento Digital Ink di ML Kit viene eseguito sul dispositivo dopo il download del relativo modello.
 
-Tratto needs **Android 15 or newer**, a 64-bit ARM processor and an active stylus (S Pen, Wacom EMR, USI). It is used every day on a Galaxy Tab S6 Lite (SM-P610) running LineageOS 23.2.
+Per i dettagli tecnici e le regole di ripristino consulta [la documentazione del backup](docs/backup.md).
 
-The interface is in Italian for now. Translations are welcome.
+## Requisiti
 
-### Adding Tratto's F-Droid repository
+- Android **14 o successivo**.
+- Dispositivo Android con architettura **ARM64**.
+- Per l'esperienza completa di scrittura, è consigliata una penna attiva compatibile con il dispositivo.
+- Per le funzioni Lezioni è necessario configurare il server dedicato; non è un servizio cloud fornito da questa app.
 
-<a href="https://frumorn12.github.io/tratto-fdroid/"><img src="https://img.shields.io/badge/F--Droid-add%20repository-1976D2?style=flat-square&logo=fdroid&logoColor=white" alt="Add the repository to F-Droid"></a>
+L'interfaccia e la documentazione sono attualmente in italiano.
 
-Open [frumorn12.github.io/tratto-fdroid](https://frumorn12.github.io/tratto-fdroid/) on your tablet and tap **Aggiungi il repository a F-Droid**, or add it by hand in F-Droid › Settings › Repositories:
+## Compilare il progetto
 
-```
-https://frumorn12.github.io/tratto-fdroid/repo
-fingerprint 5A237B0F6FDB31B94D8A0D3414ACE1C047FB1FE931B4C2F6E595E03E1F99ECE0
-```
+### Ambiente
 
-The full and free builds are signed differently: to switch, back up from Tratto (Settings › Backup), uninstall, reinstall and restore.
+- JDK 21
+- Android SDK con Android platform 37 e Build Tools 37
+- Gradle Wrapper incluso nel repository
 
-## How notes are stored
-
-Everything lives in the app's private storage, in simple files:
-
-```
-tratto/
-├── indice.json                 notes, folders, favourites
-└── note/<id>/
-    ├── nota.json               title, pages, backgrounds
-    ├── pagine/<page>.tp        the page's strokes (binary)
-    ├── pagine/<page>.oggetti.json   images and text boxes on the page, if any
-    ├── immagini/<id>.webp      pasted or inserted images
-    ├── allegato.pdf            the original PDF, if any
-    └── anteprima.webp          the cover
-```
-
-A `.tp` file starts with `TRTP` and a version number, followed by the strokes in little endian: tool, colour, size, and for every point `x, y, pressure, tilt, orientation, time`. Pages are saved atomically (temporary file, `fsync`, rename), so an interruption never leaves a half-written page. A `.tratto` backup is a ZIP with the same layout.
-
-Images and text boxes live in a small JSON file next to the page (`FormatoOggetti.kt`), drawn under the ink in list order. Text boxes keep rich text as paragraphs (style, alignment, list) made of runs (bold, italic, underline, strikethrough, colour, highlight, size, font). Notes from before have no such file and open unchanged.
-
-## Building
-
-You need JDK 21 and the Android SDK (platform 37).
+Imposta il percorso dell'SDK, se necessario:
 
 ```sh
-export ANDROID_HOME=$HOME/Android/Sdk
-./gradlew :app:assembleCompletaRelease   # full build: ML Kit and Google Drive
-./gradlew :app:assembleLiberaRelease     # free software only, the F-Droid build
-./gradlew :app:testCompletaDebugUnitTest
+export ANDROID_HOME="$HOME/Android/Sdk"
 ```
 
-`tools/installa.sh` builds, installs on the connected tablet and precompiles the app with `cmd package compile -m speed`. `tools/penna.py` simulates the S Pen (pressure, tilt, button, cursive handwriting) by writing events to `/dev/input`: that is how Tratto gets tested without touching the tablet.
+### Test e build debug
 
-The code, comments and commit messages are in Italian.
+Per eseguire i test JVM e compilare entrambe le varianti:
 
-## Thanks to
+```sh
+chmod +x gradlew
+./gradlew \
+  :app:testLiberaDebugUnitTest \
+  :app:testCompletaDebugUnitTest \
+  :app:assembleLiberaDebug \
+  :app:assembleCompletaDebug
+```
 
-- [Jetpack Ink](https://developer.android.com/jetpack/androidx/releases/ink) and [Jetpack Compose](https://developer.android.com/compose) (Apache 2.0)
-- [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) (Apache 2.0)
-- [ML Kit Digital Ink Recognition](https://developers.google.com/ml-kit/vision/digital-ink-recognition), full build only
-- [Manrope](https://github.com/sharanda/manrope) by Mikhail Sharanda (SIL Open Font License, [docs/OFL-Manrope.txt](docs/OFL-Manrope.txt))
-- The fonts of [A. V. Hershey](https://en.wikipedia.org/wiki/Hershey_fonts) ([docs/Hershey-fonts.txt](docs/Hershey-fonts.txt))
-- [Material Symbols](https://fonts.google.com/icons) (Apache 2.0)
+Gli APK vengono generati in:
 
-## License
+- `app/build/outputs/apk/libera/debug/`
+- `app/build/outputs/apk/completa/debug/`
 
-[MIT](LICENSE): use, modify and redistribute Tratto however you like, including in commercial projects, as long as you keep the copyright notice.
+Per compilare una singola variante:
+
+```sh
+./gradlew :app:assembleLiberaDebug
+./gradlew :app:assembleCompletaDebug
+```
+
+La pipeline GitHub Actions esegue i test JVM e compila entrambe le varianti. Gli APK di debug vengono pubblicati come artefatti temporanei della relativa esecuzione CI.
+
+### Lezioni e voce neurale
+
+La funzione Lezioni della variante completa può usare un server configurato dall'utente. Per abilitare la sintesi vocale neurale locale è necessario aggiungere l'AAR di sherpa-onnx in `app/libs/sherpa-onnx.aar`; i dettagli e le altre dipendenze sono descritti in [docs/LEZIONI.md](docs/LEZIONI.md).
+
+## Documentazione tecnica
+
+- [Modalità Libro: utilizzo e comportamento](docs/LIBRO.md)
+- [Guida alla pubblicazione e checklist release](docs/PUBBLICAZIONE.md)
+- [Architettura di Libri 2.0](docs/LIBRI-2-0-ARCHITETTURA.md)
+- [Backup e ripristino](docs/backup.md)
+- [Lezioni e integrazione con il server](docs/LEZIONI.md)
+- [Collegamento a Google Docs](docs/google-docs.md)
+- [Licenze dei font inclusi](docs/OFL-Manrope.txt) e [font Hershey](docs/Hershey-fonts.txt)
+
+## Origini e licenza
+
+Virgola è un progetto derivato dal lavoro open source **[Tratto](https://github.com/Frumorn12/tratto)**. La base di partenza, le librerie e i contributi originari restano riconosciuti ai rispettivi autori; il codice e le funzionalità evolvono in questa repository.
+
+Il progetto è distribuito secondo la licenza [MIT](LICENSE). Le dipendenze e le risorse di terze parti mantengono le rispettive licenze, indicate nella documentazione e nei relativi progetti.

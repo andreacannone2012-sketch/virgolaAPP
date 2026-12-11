@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,7 +65,7 @@ fun PannelloPagine(s: SessioneEditor, onChiudi: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items((0 until numero).toList(), key = { it }) { i ->
-                        val immagine by produceState<ImageBitmap?>(null, i, versione) {
+                        val immagine by produceState<ImageBitmap?>(null, s.id, i, versione, s.versioneMiniature) {
                             value = withContext(Dispatchers.Default) { s.miniatura(i, 240)?.asImageBitmap() }
                         }
                         val attiva = i == scelta
@@ -75,7 +77,8 @@ fun PannelloPagine(s: SessioneEditor, onChiudi: () -> Unit) {
                                 border = BorderStroke(if (attiva) 3.dp else 1.dp, if (attiva) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                             ) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    immagine?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                                    if (immagine != null) Image(immagine!!, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                    else CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                                 }
                             }
                             Text("${i + 1}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))

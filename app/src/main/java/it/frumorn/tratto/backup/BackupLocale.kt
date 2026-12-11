@@ -90,9 +90,19 @@ object BackupLocale {
     private const val DANNEGGIATO = "Il file è danneggiato o non è un backup di Virgola."
     private const val IMPOSSIBILE_SOSTITUIRE = "Impossibile sostituire l'archivio delle note: nessuna modifica fatta."
 
-    /** Nome proposto per il file di backup, es. "Tratto 2026-09-27 15.30.tratto". */
+    /** Nome proposto per il file di backup, es. "Virgola 2026-09-27 15.30.tratto". */
     fun nomeFile(ora: Long = System.currentTimeMillis()): String =
         "Virgola " + SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.ITALY).format(Date(ora)) + ".$ESTENSIONE"
+
+    /**
+     * Estrae la data dai nomi dei backup automatici riconosciuti. Accetta anche "Tratto" per
+     * continuare a gestire i backup creati dalle versioni precedenti del fork.
+     */
+    internal fun dataNomeBackupAutomatico(nome: String): String? =
+        NOME_BACKUP_AUTOMATICO.matchEntire(nome)?.groupValues?.get(1)
+
+    private val NOME_BACKUP_AUTOMATICO =
+        Regex("""(?:Virgola|Tratto) (\d{4}-\d{2}-\d{2} \d{2}\.\d{2})(?: \(\d+\))?\.$ESTENSIONE""")
 
     /** Scrive in [out] il backup di tutte le note e cartelle. Lo stream non viene chiuso. */
     fun esporta(archivio: Archivio, out: OutputStream) {

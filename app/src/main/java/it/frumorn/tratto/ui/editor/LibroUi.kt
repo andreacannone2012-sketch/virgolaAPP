@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.view.View
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import it.frumorn.tratto.pdf.RicercaTestoPdf
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -42,9 +52,17 @@ import it.frumorn.tratto.R
 import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
+import it.frumorn.tratto.ui.libri.model.LayoutLibro
+import it.frumorn.tratto.ui.libri.model.ModalitaPagineLibro
+import it.frumorn.tratto.ui.libri.model.PreferenzaLayoutLibro
+import it.frumorn.tratto.ui.libri.ui.IconaAzioneLibro
+import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
+import it.frumorn.tratto.ui.libri.reader.SuperficiePaginaLibro
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,6 +72,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.text.KeyboardOptions
@@ -103,50 +122,193 @@ private fun SchermoIntero(attivo: Boolean) {
 }
 
 /**
- * Il centro dell'editor. Fuori dalla modalita' libro e' la vista di sempre (tutte le pagine in colonna);
- * nella modalita' libro: due pagine affiancate in orizzontale, una sola in verticale, con la barra per sfogliare.
- * Sopra ogni pagina puo' stare il suo foglio di appunti, che la copre: si apre con la linguetta in alto.
- * La vista principale sta sempre nello stesso punto dell'albero, cosi' non cambia mai "genitore".
+ * Il centro dell'editor. Fuori dalla modalita' libro mostra le pagine in colonna; in modalita' libro
+ * mostra una o due pagine PDF a scelta, con la barra per sfogliare.
+ * Sopra la pagina puo' stare il relativo foglio di appunti. La vista principale resta nello stesso
+ * punto dell'albero Compose, cosi' non cambia mai "genitore".
  */
 @Composable
 fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
     val libro = s.libro
     SchermoIntero(libro)
     BoxWithConstraints(modifier) {
-        val doppia = libro && maxWidth > maxHeight
+        val pannelloAppuntiAperto = libro && s.pannelloAppuntiAperto
+        val larghezzaPannelloEffettiva = LayoutLibro.larghezzaPannelloAppunti(
+            larghezzaDisponibileDp = maxWidth.value,
+            larghezzaPreferitaDp = s.larghezzaAppuntiDp,
+        )
+        val larghezzaMassimaPannello = LayoutLibro.massimaLarghezzaPannelloAppunti(maxWidth.value)
+        val larghezzaPannelloTarget = if (pannelloAppuntiAperto) larghezzaPannelloEffettiva.dp else 0.dp
+        val larghezzaPannello by animateDpAsState(
+            targetValue = larghezzaPannelloTarget,
+            animationSpec = tween(220),
+            label = "larghezza-appunti",
+        )
+        val spazioManiglia = if (pannelloAppuntiAperto || larghezzaPannello > 0.dp) 12.dp else 0.dp
+        // Usa la larghezza animata effettiva: il layout automatico non anticipa
+        // la misura finale mentre il pannello si apre o si chiude.
+        val larghezzaLettore = (maxWidth - larghezzaPannello - spazioManiglia).coerceAtLeast(0.dp)
+        val preferenza = when (s.preferenzaDoppiaPagina) {
+            true -> PreferenzaLayoutLibro.DOPPIA_PAGINA
+            false -> PreferenzaLayoutLibro.PAGINA_SINGOLA
+            null -> PreferenzaLayoutLibro.AUTOMATICO
+        }
+        // La modalità automatica guarda lo spazio realmente rimasto dopo aver aperto il pannello Appunti.
+        val modalita = LayoutLibro.risolvi(preferenza, larghezzaLettore.value)
+        val doppiaRichiesta = libro && modalita == ModalitaPagineLibro.DOPPIA
+        LaunchedEffect(libro, doppiaRichiesta) { if (libro) s.preparaLayoutLibro(doppiaRichiesta) }
+
+        val doppia = doppiaRichiesta && s.vistaLibro != null
         val n = s.numeroPagine
         val p = s.paginaLibro.coerceIn(0, maxOf(0, n - 1))
         val sinistra = sinistraDi(p, doppia)
-        val appuntiPronti = s.infoAppunti != null
-        LaunchedEffect(sinistra, doppia, appuntiPronti, libro) {
-            if (libro && appuntiPronti) {
-                s.caricaPaginaAppunti(sinistra)
+
+        LaunchedEffect(sinistra, doppia, libro) {
+            if (libro && s.infoAppunti != null) {
+                s.caricaPaginaAppunti(sinistra.coerceAtLeast(0))
                 if (doppia) s.caricaPaginaAppunti(sinistra + 1)
             }
         }
-        // Si ricorda la pagina letta, ma solo quando ci si ferma un attimo (il cursore la cambia di continuo).
-        LaunchedEffect(p, libro) { if (libro) { delay(700); s.ricordaPagina() } }
+        LaunchedEffect(p, doppia, libro) {
+            if (libro) s.ripristinaVistaLibro(p)
+        }
+        LaunchedEffect(p, libro, s.pannelloAppuntiAperto) {
+            if (libro) {
+                delay(700)
+                s.ricordaPagina()
+                if (s.pannelloAppuntiAperto) s.caricaPaginaAppunti(p)
+            }
+        }
+
         val avanti by rememberUpdatedState({ s.vaiALibro(if (doppia) sinistra + 2 else p + 1) })
         val indietro by rememberUpdatedState({ s.vaiALibro(if (doppia) sinistra - 2 else p - 1) })
-        Column(Modifier.fillMaxSize().girandoColDito(libro, s, { avanti() }, { indietro() })) {
-            Row(Modifier.weight(1f).fillMaxWidth().zoomUnicoDoppia(s, doppia)) {
-                PannelloLibro(s, s.vista, s.vistaAppuntiSx, if (libro) sinistra else TUTTE, n, lato = 0, angoloDestro = !doppia, libro = libro, dorso = if (doppia) 1 else 0, modifier = Modifier.weight(1f).fillMaxHeight())
-                if (doppia) {
-                    s.vistaLibro?.let {
-                        PannelloLibro(s, it, s.vistaAppuntiDx, sinistra + 1, n, lato = 1, angoloDestro = true, libro = true, dorso = -1, modifier = Modifier.weight(1f).fillMaxHeight())
+
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.weight(1f).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val spreadAttivo = doppia && sinistra >= 0
+                Row(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .zoomUnicoDoppia(s, spreadAttivo)
+                        .girandoColDito(libro, s, { avanti() }, { indietro() }),
+                ) {
+                    // La prima superficie resta sempre il primo figlio AndroidView.
+                    PannelloLibro(
+                        s,
+                        s.vista,
+                        if (!libro) TUTTE else if (spreadAttivo) sinistra else p,
+                        n,
+                        dorso = if (spreadAttivo) 1 else 0,
+                        libro = libro,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+
+                    // Anche la seconda superficie mantiene sempre la stessa posizione nell'albero.
+                    // In pagina singola/coperina occupa zero dp ma non viene smontata.
+                    s.vistaLibro?.let { vista ->
+                        PannelloLibro(
+                            s,
+                            vista,
+                            if (spreadAttivo) sinistra + 1 else -1,
+                            n,
+                            dorso = if (spreadAttivo) -1 else 0,
+                            libro = spreadAttivo,
+                            modifier = if (spreadAttivo) {
+                                Modifier.weight(1f).fillMaxHeight()
+                            } else {
+                                Modifier.width(0.dp).fillMaxHeight()
+                            },
+                        )
+                    }
+                }
+
+                if (pannelloAppuntiAperto || larghezzaPannello > 0.dp) {
+                    Box(
+                        Modifier.width(spazioManiglia).fillMaxHeight()
+                            .pointerInput(s) {
+                                detectDragGestures(
+                                    onDragEnd = { s.salvaLarghezzaAppuntiDp() },
+                                    onDragCancel = { s.salvaLarghezzaAppuntiDp() },
+                                ) { change, dragAmount ->
+                                    change.consume()
+                                    s.aggiornaLarghezzaAppuntiDp(
+                                        s.larghezzaAppuntiDp - dragAmount.x / density,
+                                        larghezzaMassimaPannello,
+                                    )
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            Modifier.width(4.dp).fillMaxHeight(0.78f),
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        ) {}
+                    }
+                }
+
+                // Il pannello resta nella composizione anche quando è chiuso (larghezza zero):
+                // così l'EditorView degli Appunti non viene staccato e conserva la propria sessione.
+                Box(
+                    Modifier.width(larghezzaPannello).fillMaxHeight().clipToBounds(),
+                ) {
+                    val vistaAppunti = s.vistaAppuntiSx
+                    if (vistaAppunti != null) {
+                        Surface(
+                            Modifier.fillMaxSize(),
+                            shape = RoundedCornerShape(0.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
+                        ) {
+                            Column(Modifier.fillMaxSize()) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Appunti", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "Pagina ${s.nomePagina(p)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    BottoneIcona(IconaAzioneLibro.CHIUDI_APPUNTI.risorsa, "Chiudi Appunti") {
+                                        s.chiudiPannelloAppunti()
+                                    }
+                                }
+                                androidx.compose.material3.HorizontalDivider()
+                                Pannello(
+                                    vistaAppunti,
+                                    p,
+                                    s.pagineAppunti,
+                                    0,
+                                    Modifier.weight(1f).fillMaxWidth(),
+                                )
+                            }
+                        }
+                    } else if (pannelloAppuntiAperto) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
                     }
                 }
             }
+
             if (libro) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     BarraTornaDaSalto(s)
-                    BarraLibro(s, doppia, sinistra, n, Modifier)
+                    BarraLibro(s, doppia, sinistra, n, Modifier) {
+                        s.impostaPreferenzaDoppiaPagina(it)
+                    }
                 }
             }
         }
     }
 }
-
 /**
  * Gira pagina con uno scorrimento orizzontale del dito, quando la pagina sta tutta nel pannello (zoom normale):
  * non toglie nulla alla penna ne' agli altri gesti, li guarda soltanto. Non vale se il dito serve per scrivere.
@@ -247,15 +409,6 @@ private fun Modifier.zoomUnicoDoppia(s: SessioneEditor, attivo: Boolean): Modifi
         }
     }
 
-/** Ombra delicata al centro tra le due pagine in modalità doppia pagina. */
-@Composable
-private fun OmbraDorso(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxHeight().width(18.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxHeight().width(18.dp).background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.08f), Color.Black.copy(alpha = 0.02f), Color.Transparent))))
-    }
-}
-
-/** Barra fluttuante per tornare alla pagina precedente dopo un salto tramite indice o vai a pagina. */
 @Composable
 private fun BarraTornaDaSalto(s: SessioneEditor) {
     val precedente = s.saltoPrecedenteLibro
@@ -289,7 +442,7 @@ private fun BarraTornaDaSalto(s: SessioneEditor) {
                             .clickable(onClick = { s.annullaSalto() }),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icona(R.drawable.ic_close, "Chiudi", dimensione = 16.dp)
+                        Icona(IconaAzioneLibro.CHIUDI_SALTO.risorsa, "Nascondi avviso", dimensione = 16.dp)
                     }
                 }
             }
@@ -299,101 +452,60 @@ private fun BarraTornaDaSalto(s: SessioneEditor) {
 
 @Composable
 private fun PannelloLibro(
-    s: SessioneEditor, vistaLibro: EditorView, vistaAppunti: EditorView?, pagina: Int, n: Int,
-    lato: Int, angoloDestro: Boolean, libro: Boolean, dorso: Int, modifier: Modifier,
+    s: SessioneEditor,
+    vistaLibro: EditorView,
+    pagina: Int,
+    n: Int,
+    dorso: Int,
+    libro: Boolean,
+    modifier: Modifier,
 ) {
-    val aperto = if (lato == 0) s.appuntiSx else s.appuntiDx
-    val valida = pagina in 0 until n
-    Box(modifier) {
-        Pannello(vistaLibro, pagina, n, dorso, Modifier.fillMaxSize())
-        // Il foglio di appunti con transizione fluida e ombra
-        androidx.compose.animation.AnimatedVisibility(
-            visible = libro && valida && aperto && vistaAppunti != null,
-            enter = fadeIn(animationSpec = tween(200)),
-            exit = fadeOut(animationSpec = tween(200)),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            if (vistaAppunti != null) {
-                Surface(
-                    shadowElevation = 8.dp,
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Pannello(vistaAppunti, pagina, s.pagineAppunti, dorso, Modifier.fillMaxSize())
-                }
-            }
-        }
-        if (libro && valida && s.infoAppunti != null) {
-            // Il numero sulla linguetta e' quello stampato, come nella barra: una sola fonte per il nome della pagina.
-            Linguetta(
-                testo = if (aperto) "Libro p. ${s.nomePagina(pagina)}" else "Appunti p. ${s.nomePagina(pagina)}",
-                pallino = !aperto && s.haAppunti(pagina),
-                aperta = aperto,
-                onClick = { s.alternaAppunti(lato == 1) },
-                // In alto e non in basso: li' si appoggiano le dita per lo zoom, e un tocco involontario apriva gli appunti.
-                modifier = Modifier.align(if (angoloDestro) Alignment.TopEnd else Alignment.TopStart),
-            )
-        }
-    }
+    Pannello(
+        vista = vistaLibro,
+        pagina = pagina,
+        n = n,
+        dorso = dorso,
+        modifier = modifier,
+        motorePdf = if (libro) s.motorePdfLibro else null,
+        mostraPdf = libro,
+    )
 }
 
 /** L'etichetta sul bordo della pagina: «Appunti p. N» sul libro (col pallino se ci sono appunti), «Libro p. N» sugli appunti. */
 @Composable
-private fun Linguetta(testo: String, pallino: Boolean, aperta: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val containerColor by animateColorAsState(
-        targetValue = if (aperta) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        animationSpec = tween(200),
-        label = "linguaColore"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (aperta) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        animationSpec = tween(200),
-        label = "linguaTesto"
-    )
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = containerColor,
-        contentColor = contentColor,
-        shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
-        modifier = modifier.padding(10.dp),
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icona(if (aperta) R.drawable.ic_arrow_back else R.drawable.ic_edit_note, null, dimensione = 18.dp)
-            Spacer(Modifier.width(6.dp))
-            Text(testo, style = MaterialTheme.typography.labelLarge)
-            if (pallino) {
-                Spacer(Modifier.width(6.dp))
-                Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
-            }
-        }
-    }
-}
-
-@Composable
-private fun Pannello(vista: EditorView, pagina: Int, n: Int, dorso: Int, modifier: Modifier) {
+private fun Pannello(
+    vista: EditorView,
+    pagina: Int,
+    n: Int,
+    dorso: Int,
+    modifier: Modifier,
+    motorePdf: MotorePdfLibro? = null,
+    mostraPdf: Boolean = false,
+) {
     AndroidView(
-        factory = { vista },
+        factory = { context -> SuperficiePaginaLibro(context, vista) },
         modifier = modifier,
-        update = { v ->
-            val valida = pagina == TUTTE || pagina in 0 until n
-            v.visibility = if (valida) View.VISIBLE else View.INVISIBLE
-            // Prima il dorso, poi la pagina: cosi' la pagina si adatta una volta sola, gia' contro il dorso.
-            v.foglio.dorso = if (pagina == TUTTE) 0 else dorso
-            // Si confronta con quello che la vista mostra gia', non con un ricordo di composizione: quel ricordo si perdeva
-            // quando il foglio di appunti usciva e rientrava, e lo zoom ripartiva da capo. Cosi' si rifa' l'adattamento solo quando la pagina cambia davvero.
-            if (pagina == TUTTE) v.foglio.mostraTuttePagine()
-            else if (valida && v.foglio.documento != null && v.foglio.soloPagina != pagina) v.foglio.mostraSoloPagina(pagina)
+        update = { superficie ->
+            superficie.configura(
+                motorePdf = motorePdf,
+                mostraPdf = mostraPdf,
+                pagina = pagina,
+                numeroPagine = n,
+                dorso = dorso,
+            )
         },
     )
 }
 
 /** La barra per sfogliare: una pillola in basso al centro, sopra la barra di navigazione del telefono. */
 @Composable
-private fun BarraLibro(s: SessioneEditor, doppia: Boolean, sinistra: Int, n: Int, modifier: Modifier) {
+private fun BarraLibro(
+    s: SessioneEditor, doppia: Boolean, sinistra: Int, n: Int, modifier: Modifier,
+    onCambiaLayout: (Boolean) -> Unit,
+) {
     var sfoglia by remember { mutableStateOf(false) }
     var vai by remember { mutableStateOf(false) }
+    var cerca by remember { mutableStateOf(false) }
     val scarto = s.scartoNumeri
     // Con i numeri stampati diversi da quelli del PDF si scrivono tutti e due: «Pag. 25-26 (PDF 26-27 di 323)».
     fun due(a: Int, b: Int) = if (b < 0) s.nomePagina(a) else "${s.nomePagina(a)}-${s.nomePagina(b)}"
@@ -418,11 +530,22 @@ private fun BarraLibro(s: SessioneEditor, doppia: Boolean, sinistra: Int, n: Int
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            BottoneIcona(R.drawable.ic_format_list_bulleted, "Pagine, indice e segnalibri") { sfoglia = true }
-            BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
+            BottoneIcona(IconaAzioneLibro.INDICE.risorsa, "Pagine, indice e segnalibri") { sfoglia = true }
+            BottoneIcona(IconaAzioneLibro.CERCA.risorsa, "Cerca nel PDF") { cerca = true }
+            BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else IconaAzioneLibro.SEGNALIBRO.risorsa, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
                 s.alternaSegnalibro(visibili)
             }
-            BottoneIcona(R.drawable.ic_chevron_left, "Pagina precedente", attivo = sinistra > (if (doppia) -1 else 0)) {
+            BottoneIcona(
+                if (s.pannelloAppuntiAperto) IconaAzioneLibro.CHIUDI_APPUNTI.risorsa else IconaAzioneLibro.APPUNTI.risorsa,
+                if (s.pannelloAppuntiAperto) "Chiudi Appunti" else "Apri Appunti",
+                selezionato = s.pannelloAppuntiAperto,
+            ) { s.apriChiudiPannelloAppunti() }
+            BottoneIcona(
+                if (doppia) IconaAzioneLibro.PAGINA_SINGOLA.risorsa else IconaAzioneLibro.DOPPIA_PAGINA.risorsa,
+                if (doppia) "Passa a pagina singola" else "Passa a doppia pagina",
+                selezionato = doppia,
+            ) { onCambiaLayout(!doppia) }
+            BottoneIcona(IconaAzioneLibro.PRECEDENTE.risorsa, "Pagina precedente", attivo = sinistra > (if (doppia) -1 else 0)) {
                 s.vaiALibro(if (doppia) sinistra - passo else s.paginaLibro - 1)
             }
             if (n > 1) {
@@ -435,13 +558,14 @@ private fun BarraLibro(s: SessioneEditor, doppia: Boolean, sinistra: Int, n: Int
             }
             // Toccando l'etichetta si scrive il numero della pagina a cui andare.
             Text(etichetta, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable { vai = true }.padding(horizontal = 8.dp, vertical = 12.dp))
-            BottoneIcona(R.drawable.ic_chevron_right, "Pagina successiva", attivo = (if (doppia) sinistra + passo else s.paginaLibro + 1) <= n - 1) {
+            BottoneIcona(IconaAzioneLibro.SUCCESSIVA.risorsa, "Pagina successiva", attivo = (if (doppia) sinistra + passo else s.paginaLibro + 1) <= n - 1) {
                 s.vaiALibro(if (doppia) sinistra + passo else s.paginaLibro + 1)
             }
         }
     }
     if (sfoglia) SfogliaLibro(s) { sfoglia = false }
     if (vai) DialogVai(s, if (doppia) maxOf(sinistra, 0) else s.paginaLibro) { vai = false }
+    if (cerca) DialogCercaLibro(s) { cerca = false }
 }
 
 /** «Vai a pagina»: il numero si intende quello stampato sulla carta; si puo' anche dire che numero ha la pagina che si sta guardando. */
@@ -481,5 +605,91 @@ private fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
             }) { Text("Vai") }
         },
         dismissButton = { TextButton(onChiudi) { Text("Annulla") } },
+    )
+}
+
+
+/** Ricerca nel testo incorporato del PDF. I risultati restano locali e portano direttamente alla pagina. */
+@Composable
+private fun DialogCercaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var risultati by remember { mutableStateOf<List<RicercaTestoPdf.Risultato>>(emptyList()) }
+    var messaggio by remember { mutableStateOf<String?>(null) }
+    var caricamento by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var lavoro by remember { mutableStateOf<Job?>(null) }
+
+    AlertDialog(
+        onDismissRequest = {
+            lavoro?.cancel()
+            onChiudi()
+        },
+        title = { Text("Cerca in questa pagina") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it; messaggio = null },
+                    singleLine = true,
+                    label = { Text("Parola o frase") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                messaggio?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                }
+                if (caricamento) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text("  Cerco in questa pagina…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else if (risultati.isNotEmpty()) {
+                    Text("Risultato nella pagina ${s.nomePagina(s.paginaLibro)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(risultati, key = { it.pagina }) { risultato ->
+                            Column(
+                                Modifier.fillMaxWidth().clickable {
+                                    s.vaiALibro(risultato.pagina)
+                                    onChiudi()
+                                }.padding(vertical = 9.dp),
+                            ) {
+                                Text(
+                                    "Pagina ${s.nomePagina(risultato.pagina)} · ${risultato.occorrenze} ${if (risultato.occorrenze == 1) "occorrenza" else "occorrenze"}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(risultato.estratto, style = MaterialTheme.typography.bodySmall, maxLines = 3)
+                            }
+                            androidx.compose.material3.HorizontalDivider()
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !caricamento && query.trim().length >= 2,
+                onClick = {
+                    lavoro?.cancel()
+                    caricamento = true
+                    risultati = emptyList()
+                    messaggio = null
+                    val richiesta = query.trim()
+                    lavoro = scope.launch {
+                        try {
+                            risultati = s.cercaNelLibro(richiesta, s.paginaLibro)
+                            if (risultati.isEmpty()) messaggio = "Nessun risultato in questa pagina. Se è una scansione, il testo potrebbe non essere selezionabile."
+                        } catch (annullata: CancellationException) {
+                            throw annullata
+                        } catch (errore: Exception) {
+                            messaggio = errore.message ?: "Non riesco a leggere il testo di questo PDF."
+                        } finally {
+                            caricamento = false
+                        }
+                    }
+                },
+            ) { Text("Cerca") }
+        },
+        dismissButton = { TextButton(onChiudi) { Text("Chiudi") } },
     )
 }

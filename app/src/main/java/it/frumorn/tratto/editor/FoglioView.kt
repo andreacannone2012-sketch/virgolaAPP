@@ -30,6 +30,8 @@ import kotlin.math.min
  * scorrimento si ridisegna solo il nodo (costo quasi nullo), e il nodo si rifa' quando la pagina
  * cambia o quando lo zoom si ferma su una scala diversa.
  */
+data class VistaPaginaSalvata(val zoomRelativo: Float, val centroX: Float, val centroY: Float)
+
 class FoglioView(context: Context) : View(context) {
     var documento: Documento? = null
         set(v) { field = v; cache.clear(); requestLayout(); invalidate() }
@@ -37,6 +39,19 @@ class FoglioView(context: Context) : View(context) {
     
     /** Flag per disattivare temporaneamente il rendering del PDF durante la scrittura. */
     var disegnaPdf = true
+
+    /**
+     * Modalità livello annotazioni: la vista resta responsabile di input, tratti e oggetti, ma non
+     * disegna scrivania, carta, righe o PDF. Il livello PDF sottostante usa la stessa trasformazione.
+     * È disattivata per tutti gli editor normali.
+     */
+    var soloAnnotazioni = false
+        set(valore) {
+            if (field == valore) return
+            field = valore
+            cache.clear()
+            invalidate()
+        }
 
     /** Riquadro evidenziato (indice della pagina, rettangolo in unita' di pagina): «Riascolta la lezione». */
     var evidenziato: Pair<Int, RectF>? = null
@@ -54,8 +69,11 @@ class FoglioView(context: Context) : View(context) {
         set(v) {
             val prima = field
             field = v
-            if (ty == prima || ty == -0f) ty = v
-            if (soloPagina >= 0 && prima != v) adattaPagina() else limita()
+            if (soloPagina >= 0) {
+                // Un cambio di toolbar/insets sposta il foglio, ma non deve annullare lo zoom scelto.
+                ty += v - prima
+            } else if (ty == prima || ty == -0f) ty = v
+            limita()
             invalidate()
         }
 
@@ -73,6 +91,9 @@ class FoglioView(context: Context) : View(context) {
     var coloreScrivania = Color.rgb(217, 216, 206)
     var coloreRighe = Color.rgb(224, 221, 210)
     var coloreAccento = Color.rgb(255, 202, 38)
+
+    /** Gli Appunti nel pannello laterale usano carta piatta, senza ombra esterna. */
+    var mostraOmbraCarta = true
 
     /**
      * Pixel di cui il foglio e' tirato oltre la fine dell'ultima pagina: sotto compare una pagina
@@ -124,6 +145,16 @@ class FoglioView(context: Context) : View(context) {
     private val pRighe = Paint().apply { strokeWidth = 0f }
     private val pPunti = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val pBitmap = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val pCaricamentoPdf = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3f * densita
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val pTestoCaricamentoPdf = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = 12f * densita
+        typeface = runCatching { ResourcesCompat.getFont(context, R.font.manrope_semibold) }.getOrNull()
+    }
     private val rett = RectF()
     private val m = Matrix()
     private val pFantasma = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -167,29 +198,50 @@ class FoglioView(context: Context) : View(context) {
     }
 
     /** Scala che fa entrare la pagina in larghezza, con un piccolo margine. */
-    fun scalaAdatta(): Float {
-        if (width == 0) return 1f
-        val margine = if (width > height) 0.18f else 0.035f
-        return width * (1f - 2 * margine) / LARGHEZZA
+    fun scalaAdatta(larghezza: Int = width, altezza: Int = height): Float {
+        if (larghezza == 0) return 1f
+        val margine = if (larghezza > altezza) 0.18f else 0.035f
+        return larghezza * (1f - 2 * margine) / LARGHEZZA
     }
 
-    fun scalaMin() = scalaAdatta() * 0.5f
-    fun scalaMax() = scalaAdatta() * 5f
+    /** Fit effettivo del libro: tiene conto sia della larghezza sia dell'altezza visibile. */
+    private fun scalaAdattaPagina(larghezza: Int = width, altezza: Int = height): Float {
+        if (larghezza == 0 || altezza == 0) return scalaAdatta(larghezza, altezza)
+        val d = documento ?: return scalaAdatta(larghezza, altezza)
+        val p = d.pagine.getOrNull(soloPagina) ?: return scalaAdatta(larghezza, altezza)
+        val disponibile = (altezza - spazioSopra - spazioSotto).toFloat().coerceAtLeast(1f)
+        val largoUtile = if (dorso != 0) larghezza - margineDorso - 6 * densita else larghezza * 0.92f
+        val altezzaPagina = if (unito) {
+            val altra = compagno?.let { it.documento?.pagine?.getOrNull(it.soloPagina)?.pagina?.altezza } ?: p.pagina.altezza
+            max(p.pagina.altezza, altra)
+        } else p.pagina.altezza
+        return min(largoUtile / LARGHEZZA, disponibile / altezzaPagina).coerceAtLeast(0.001f)
+    }
+
+    fun scalaMin() = if (soloPagina >= 0) scalaAdattaPagina() else scalaAdatta() * 0.5f
+    fun scalaMax() = if (soloPagina >= 0) scalaAdattaPagina() * 5f else scalaAdatta() * 5f
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        if (oldw == 0) {
-            scala = scalaAdatta()
+        android.util.Log.d("TrattoAppunti", "onSizeChanged w=$w h=$h old=$oldw/$oldh soloPagina=$soloPagina dorso=$dorso doc=${documento != null}")
+        if (oldw == 0 || oldh == 0 || scala <= 0f) {
+            scala = if (soloPagina >= 0) scalaAdattaPagina(w, h) else scalaAdatta(w, h)
             tx = (w - LARGHEZZA * scala) / 2f
             ty = spazioSopra
-        } else {
-            // Mantiene il punto al centro dello schermo dopo una rotazione.
-            val cx = (oldw / 2f - tx) / scala
-            val cy = (oldh / 2f - ty) / scala
-            scala = scalaAdatta()
-            tx = w / 2f - cx * scala
-            ty = h / 2f - cy * scala
+            if (soloPagina >= 0) adattaPagina() else limita()
+            return
         }
-        if (soloPagina >= 0) adattaPagina() else limita()
+        // Mantiene sia il punto osservato sia il livello di zoom relativo al fit precedente.
+        val fitPrecedente = if (soloPagina >= 0) scalaAdattaPagina(oldw, oldh) else scalaAdatta(oldw, oldh)
+        val rapportoZoom = if (fitPrecedente > 0f) (scala / fitPrecedente).coerceAtLeast(1f) else 1f
+        val centroXPagina = (oldw / 2f - tx) / scala
+        val centroSchermoY = spazioSopra + (oldh - spazioSopra - spazioSotto) / 2f
+        val centroYPagina = (centroSchermoY - ty) / scala
+        val fitNuovo = if (soloPagina >= 0) scalaAdattaPagina(w, h) else scalaAdatta(w, h)
+        scala = (fitNuovo * rapportoZoom).coerceIn(scalaMin(), scalaMax())
+        tx = w / 2f - centroXPagina * scala
+        val nuovoCentroSchermoY = spazioSopra + (h - spazioSopra - spazioSotto) / 2f
+        ty = nuovoCentroSchermoY - centroYPagina * scala
+        limita()
     }
 
     fun trasla(dx: Float, dy: Float) {
@@ -295,6 +347,7 @@ class FoglioView(context: Context) : View(context) {
     }
 
     fun mostraSoloPagina(i: Int) {
+        android.util.Log.d("TrattoAppunti", "mostraSoloPagina i=$i w=$width h=$height dorso=$dorso doc=${documento != null}")
         soloPagina = i
         adattaPagina()
         invalidate(); alMovimento?.invoke()
@@ -334,6 +387,59 @@ class FoglioView(context: Context) : View(context) {
     fun vaiAPagina(i: Int) {
         ty = -cimaPagina(i) * scala + spazioSopra
         limita(); invalidate(); alMovimento?.invoke()
+    }
+
+    /** Salva zoom relativo al fit e punto centrale della pagina, per riprendere la lettura dopo un cambio schermata. */
+    fun salvaVistaPagina(): VistaPaginaSalvata? {
+        if (soloPagina < 0 || width == 0 || height == 0 || scala <= 0f) return null
+        val p = documento?.pagine?.getOrNull(soloPagina) ?: return null
+        val centroVisibileY = spazioSopra + (height - spazioSopra - spazioSotto) / 2f
+        val fit = scalaAdattaPagina().coerceAtLeast(0.001f)
+        return VistaPaginaSalvata(
+            zoomRelativo = (scala / fit).coerceIn(1f, 5f),
+            centroX = ((width / 2f - tx) / scala).coerceIn(0f, LARGHEZZA),
+            centroY = ((centroVisibileY - ty) / scala - cimaPagina(soloPagina)).coerceIn(0f, p.pagina.altezza),
+        )
+    }
+
+    /** Ripristina la stessa porzione della pagina, adattando il rapporto di zoom alla nuova finestra. */
+    fun ripristinaVistaPagina(i: Int, salvata: VistaPaginaSalvata) {
+        val d = documento ?: return
+        val p = d.pagine.getOrNull(i) ?: return
+        if (width == 0 || height == 0) return
+        soloPagina = i
+        val fit = scalaAdattaPagina().coerceAtLeast(0.001f)
+        scala = (fit * salvata.zoomRelativo).coerceIn(fit, fit * 5f)
+        tx = width / 2f - salvata.centroX.coerceIn(0f, LARGHEZZA) * scala
+        val centroVisibileY = spazioSopra + (height - spazioSopra - spazioSotto) / 2f
+        ty = centroVisibileY - (cimaPagina(i) + salvata.centroY.coerceIn(0f, p.pagina.altezza)) * scala
+        limita()
+        invalidate()
+        alMovimento?.invoke()
+        alleaMovimento()
+    }
+
+    /** Porta al centro della finestra il punto di destinazione di un link PDF, conservando lo zoom corrente. */
+    fun vaiAllaPosizione(i: Int, x: Float, y: Float) {
+        val d = documento ?: return
+        val p = d.pagine.getOrNull(i) ?: return
+        // Un link puo' puntare a un'altra pagina rispetto a quella attualmente mostrata nel lettore.
+        if (soloPagina >= 0 && soloPagina != i) {
+            soloPagina = i
+            adattaPagina()
+        }
+        if (width == 0 || height == 0) { vaiAPagina(i); return }
+        val px = x.coerceIn(0f, LARGHEZZA)
+        val py = y.coerceIn(0f, p.pagina.altezza)
+        val centroX = tx + px * scala
+        val centroY = ty + (cimaPagina(i) + py) * scala
+        val centroVisibileY = spazioSopra + (height - spazioSopra - spazioSotto) / 2f
+        tx += width / 2f - centroX
+        ty += centroVisibileY - centroY
+        limita()
+        invalidate()
+        alMovimento?.invoke()
+        alleaMovimento()
     }
 
     /** Impedisce di perdere di vista le pagine. */
@@ -489,7 +595,7 @@ class FoglioView(context: Context) : View(context) {
     }
 
     private fun disegnaTutto(canvas: Canvas) {
-        canvas.drawColor(coloreScrivania)
+        if (!soloAnnotazioni) canvas.drawColor(coloreScrivania)
         val d = documento ?: return
         val salvato = canvas.save()
         if (tirata > 0f) canvas.translate(0f, -tirata)
@@ -528,21 +634,26 @@ class FoglioView(context: Context) : View(context) {
             val colorCarta = if (p.pagina.colore != 0) p.pagina.colore else colorePagina
             pCarta.color = colorCarta
             pCartaPiatta.color = colorCarta
-            // L'ombra e' una sfocatura grande quanto la pagina, ridisegnata a ogni fotogramma: la si fa solo se un bordo si vede.
-            val margine = 16f * densita
-            val copre = rett.left < -margine && rett.top < -margine && rett.right > width + margine && rett.bottom > height + margine
-            canvas.drawRect(rett, if (copre) pCartaPiatta else pCarta)
+            if (!soloAnnotazioni) {
+                // L'ombra e' una sfocatura grande quanto la pagina, ridisegnata a ogni fotogramma: la si fa solo se un bordo si vede.
+                val margine = 16f * densita
+                val copre = rett.left < -margine && rett.top < -margine && rett.right > width + margine && rett.bottom > height + margine
+                canvas.drawRect(rett, if (copre || !mostraOmbraCarta) pCartaPiatta else pCarta)
+            }
 
             val s = canvas.save()
             canvas.clipRect(rett)
             val pdfPagina = p.pagina.pdfPagina
-            // Skip PDF rendering durante la scrittura per ridurre il lag
-            val bmp: Bitmap? = if (pdfPagina >= 0 && disegnaPdf) pdf?.immagine(pdfPagina, w.toInt()) else null
+            // Nel lettore nuovo il PDF è disegnato da un livello sottostante, non da questa vista.
+            val bmp: Bitmap? = if (!soloAnnotazioni && pdfPagina >= 0 && disegnaPdf) pdf?.immagine(pdfPagina, w.toInt()) else null
             // Righe e quadretti si registrano una volta sola nella cache della pagina (insieme ai tratti), invece di
             // ridisegnare centinaia di linee a ogni fotogramma di scorrimento e zoom.
-            val sfondoNellaCache = bmp == null && pdfPagina < 0 && p.caricata && canvas.isHardwareAccelerated
-            if (bmp != null) canvas.drawBitmap(bmp, null, rett, pBitmap)
-            else if (!sfondoNellaCache) disegnaSfondo(canvas, p.pagina.sfondo, sx, sy, p.pagina.altezza)
+            val sfondoNellaCache = !soloAnnotazioni && bmp == null && pdfPagina < 0 && p.caricata && canvas.isHardwareAccelerated
+            if (!soloAnnotazioni) {
+                if (bmp != null) canvas.drawBitmap(bmp, null, rett, pBitmap)
+                else if (!sfondoNellaCache) disegnaSfondo(canvas, p.pagina.sfondo, sx, sy, p.pagina.altezza)
+                if (pdfPagina >= 0 && disegnaPdf && bmp == null) disegnaCaricamentoPdf(canvas, rett)
+            }
 
             if (p.caricata) disegnaTratti(canvas, p, sx, sy, sfondoNellaCache)
             evidenziato?.let { (pi, r) ->
@@ -557,6 +668,24 @@ class FoglioView(context: Context) : View(context) {
             }
             canvas.restoreToCount(s)
         }
+    }
+
+    /** Indicatore temporaneo sul PDF finche' PdfRenderer non consegna la prima bitmap. */
+    private fun disegnaCaricamentoPdf(canvas: Canvas, pagina: RectF) {
+        val area = RectF(
+            max(pagina.left, 0f),
+            max(pagina.top, spazioSopra),
+            min(pagina.right, width.toFloat()),
+            min(pagina.bottom, (height - spazioSotto).toFloat()),
+        )
+        if (area.width() < 48f * densita || area.height() < 48f * densita) return
+        val cx = area.centerX()
+        val cy = area.centerY() - 8f * densita
+        val r = 14f * densita
+        pCaricamentoPdf.color = coloreAccento
+        pTestoCaricamentoPdf.color = Color.DKGRAY
+        canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -90f, 275f, false, pCaricamentoPdf)
+        canvas.drawText("Caricamento PDF…", cx, cy + r + 26f * densita, pTestoCaricamentoPdf)
     }
 
     /** La pagina tratteggiata che compare tirando oltre la fine della nota. */

@@ -33,6 +33,7 @@ class ArchivioOggettiTest {
         assertTrue(archivio.oggetti("aaaa", "p1").isEmpty())
     }
 
+
     @Test
     fun fileRovinatoValeComeVuoto() {
         File(nota, "pagine/p1.oggetti.json").writeText("{rotto")

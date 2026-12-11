@@ -124,7 +124,7 @@ class DriveBackup(context: Context) {
     private suspend fun collegato(r: AuthorizationResult): Risultato.Autorizzato {
         val token = r.accessToken ?: throw ErroreAccesso("Google non ha concesso l'accesso a Drive.", null, false)
         if (SCOPE_DRIVE_FILE !in r.grantedScopes) {
-            throw ErroreAccesso("Per il backup serve il permesso di vedere e gestire i file creati da Tratto su Google Drive.", null, false)
+            throw ErroreAccesso("Per il backup serve il permesso di vedere e gestire i file creati da Virgola su Google Drive.", null, false)
         }
         // L'email serve solo da mostrare: se non arriva la si prende al primo backup.
         val email = try {
@@ -290,7 +290,7 @@ class DriveBackup(context: Context) {
         val stato = withContext(Dispatchers.IO) { StatoDrive.leggi(fileStato) }
         controllaAccount(rest, stato)
         val cartella = cartella(rest, stato, crea = false)
-            ?: throw IOException("Su Google Drive non c'è nessun backup di Tratto per questo account.")
+            ?: throw IOException("Su Google Drive non c'è nessun backup di Virgola per questo account.")
         val remoti = rest.cerca("'$cartella' in parents and trashed = false")
         val lavoro = File(archivio.temporanei, "drive-ripristino-${System.nanoTime()}")
         try {
