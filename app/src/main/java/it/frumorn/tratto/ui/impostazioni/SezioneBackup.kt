@@ -32,10 +32,12 @@ import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.R
 import it.frumorn.tratto.backup.BackupLocale
 import it.frumorn.tratto.backup.ModoRipristino
+import it.frumorn.tratto.backup.TrasferimentoDati
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.StatoApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -47,6 +49,7 @@ fun SezioneBackup(stato: StatoApp) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var daRipristinare by remember { mutableStateOf<android.net.Uri?>(null) }
+    var cartellaDaImportare by remember { mutableStateOf<android.net.Uri?>(null) }
     var lavoro by remember { mutableStateOf<String?>(null) }
 
     fun avviso(t: String) = Toast.makeText(context, t, Toast.LENGTH_LONG).show()
@@ -63,6 +66,21 @@ fun SezioneBackup(stato: StatoApp) {
     }
     val apri = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> daRipristinare = uri }
 
+    val scegliCartellaExport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { cartella ->
+        if (cartella != null) scope.launch {
+            lavoro = "Preparo il trasferimento completo…"
+            runCatching {
+                withContext(Dispatchers.IO) { TrasferimentoDati.esporta(context, stato.archivio, cartella) }
+            }.onSuccess { esito ->
+                avviso("Trasferimento salvato: ${esito.nome} · ${esito.file} file")
+            }.onFailure { avviso("Trasferimento non riuscito: ${it.message}") }
+            lavoro = null
+        }
+    }
+    val scegliCartellaImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { cartella ->
+        cartellaDaImportare = cartella
+    }
+
     Text("Salva tutte le note in un unico file .tratto, da tenere dove vuoi (anche su Drive o sul PC).",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
@@ -73,10 +91,57 @@ fun SezioneBackup(stato: StatoApp) {
             Icona(R.drawable.ic_history, null, dimensione = 18.dp); Spacer(Modifier.width(8.dp)); Text("Ripristina da file")
         }
     }
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Per spostare Virgola su un'altra installazione, conserva una copia completa in una cartella scelta da te. Il pacchetto include note, libri, lezioni, file personali e impostazioni.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(
+            onClick = { scegliCartellaExport.launch(null) },
+            enabled = lavoro == null,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("TRASFERISCI TUTTI I DATI IN UNA CARTELLA PERSONALIZZATA") }
+        OutlinedButton(
+            onClick = { scegliCartellaImport.launch(null) },
+            enabled = lavoro == null,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Ripristina tutti i dati da una cartella") }
+    }
     lavoro?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.accentoTesto) }
 
     Spacer(Modifier.height(12.dp))
     SezioneCloud(stato, lavoro) { lavoro = it }
+
+    cartellaDaImportare?.let { cartella ->
+        AlertDialog(
+            onDismissRequest = { cartellaDaImportare = null },
+            title = { Text("Trasferire i dati in questa installazione?") },
+            text = {
+                Text("Virgola cercherà nella cartella il pacchetto completo più recente. Note, libri, lezioni, file personali e impostazioni verranno ripristinati e sostituiranno i dati omonimi già presenti. Le autorizzazioni Google e le cartelle collegate andranno riconfigurate. Al termine l'app si chiuderà: riaprila per caricare i dati.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    cartellaDaImportare = null
+                    scope.launch {
+                        lavoro = "Verifico e ripristino tutti i dati…"
+                        runCatching {
+                            withContext(Dispatchers.IO) { TrasferimentoDati.ripristina(context, stato.archivio, cartella) }
+                        }.onSuccess { (esito, riepilogo) ->
+                            avviso("Trasferimento completato: ${riepilogo.aggiunte} note ripristinate. Riapri Virgola.")
+                            lavoro = "Trasferimento completato. Riavvio in corso…"
+                            delay(1400)
+                            android.os.Process.killProcess(android.os.Process.myPid())
+                        }.onFailure {
+                            avviso(it.message ?: "Ripristino non riuscito")
+                            lavoro = null
+                        }
+                    }
+                }) { Text("Ripristina", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton({ cartellaDaImportare = null }) { Text("Annulla") } },
+        )
+    }
 
     daRipristinare?.let { uri ->
         AlertDialog(
