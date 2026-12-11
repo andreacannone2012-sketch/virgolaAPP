@@ -5,6 +5,7 @@ build/
 .kotlin/
 *.keystore
 *.jks
+firma.properties
 *.p12
 *.rej
 *.orig
