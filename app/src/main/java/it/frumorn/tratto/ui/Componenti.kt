@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.ui.theme.TrattoMotion
+import it.frumorn.tratto.ui.theme.DimensioniVirgola
 
 @Composable
 fun Icona(@DrawableRes res: Int, descrizione: String?, modifier: Modifier = Modifier, tinta: Color = LocalContentColor.current, dimensione: Dp = 24.dp) {
@@ -52,7 +53,7 @@ fun BottoneIcona(
     attivo: Boolean = true,
     selezionato: Boolean = false,
     forma: Shape = CircleShape,
-    dimensione: Dp = 48.dp,
+    dimensione: Dp = DimensioniVirgola.areaTattileMinima,
     /** Quando e' selezionato si colora col colore pieno dell'accento invece del contenitore. */
     intenso: Boolean = false,
     onClick: () -> Unit,
