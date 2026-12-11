@@ -11,6 +11,7 @@ on:
     branches:
       - main
       - feature/libri-2-0
+      - migration/nuovo-application-id
   workflow_dispatch:
 
 permissions:
