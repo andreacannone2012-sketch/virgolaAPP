@@ -8,7 +8,7 @@ Questo documento descrive lo stato della repository rispetto alla distribuzione.
 - Varianti Gradle: `completa` e `libera`.
 - Entrambe condividono l'identificativo definitivo `it.virgola.app`.
 - Il precedente identificativo `app.tratto.fork` resta quello delle installazioni esistenti: il nuovo package viene installato come app separata e non può aggiornare quella vecchia.
-- La CI deve eseguire test JVM e build debug di entrambe le varianti con il nuovo identificativo.
+- La CI esegue i test JVM e compila entrambe le varianti debug con il nuovo identificativo; l'ultima esecuzione verificata sul branch di migrazione è verde.
 - Gli APK CI sono artefatti temporanei di verifica, non release firmate per la distribuzione.
 - L'interfaccia attuale è in italiano.
 
