@@ -118,7 +118,7 @@ fun SezioneBackup(stato: StatoApp) {
             onDismissRequest = { cartellaDaImportare = null },
             title = { Text("Trasferire i dati in questa installazione?") },
             text = {
-                Text("Virgola cercherà nella cartella il pacchetto completo più recente. Note, libri, lezioni, file personali e impostazioni verranno ripristinati e sostituiranno i dati omonimi già presenti. Le autorizzazioni Google e le cartelle collegate andranno riconfigurate. Al termine l'app si chiuderà: riaprila per caricare i dati.")
+                Text("Virgola cercherà nella cartella il pacchetto completo più recente. ATTENZIONE: l'archivio attuale di note e libri sarà sostituito interamente da quello del pacchetto: questa operazione non è un'unione. I file personali e le impostazioni inclusi nel pacchetto sovrascriveranno quelli con lo stesso percorso; i file non inclusi non verranno rimossi. Prima di continuare, conserva un backup separato dei dati attuali. Le autorizzazioni Google e le cartelle collegate andranno riconfigurate. Al termine l'app si chiuderà: riaprila per caricare i dati.")
             },
             confirmButton = {
                 TextButton(onClick = {
