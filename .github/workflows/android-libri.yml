@@ -6,6 +6,7 @@ on:
       - feature/libri-2-0
       - fix/qualita-rendering-pdf-libro
       - migration/nuovo-application-id
+      - feature/trasferimento-completo-dati
   pull_request:
     branches:
       - main
