@@ -34,6 +34,7 @@ android {
     signingConfigs {
         if (firma != null) create("release") {
             storeFile = File(firma.getProperty("storeFile"))
+            storeType = firma.getProperty("storeType")
             storePassword = firma.getProperty("storePassword")
             keyAlias = firma.getProperty("keyAlias")
             keyPassword = firma.getProperty("keyPassword")
