@@ -6,5 +6,5 @@ cd "$(dirname "$0")/.."
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 ./gradlew :app:assembleCompletaRelease -q
 adb install -r app/build/outputs/apk/completa/release/app-completa-release.apk
-adb shell cmd package compile -m speed -f app.tratto.fork
+adb shell cmd package compile -m speed -f it.virgola.app
 echo "Virgola installata e precompilata."
