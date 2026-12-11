@@ -83,14 +83,14 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
             }
 
             Surface(
-                Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 22.dp),
+                Modifier.fillMaxWidth().padding(top = SpaziaturaVirgola.xl, bottom = SpaziaturaVirgola.xl),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.primaryContainer,
             ) {
                 Row(
-                    Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                    Modifier.padding(horizontal = SpaziaturaVirgola.xl, vertical = SpaziaturaVirgola.lg),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.lg),
                 ) {
                     Box(
                         Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(13.dp),
@@ -154,7 +154,7 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                             it.frumorn.tratto.editor.Caratteri.personali().map { f -> f.carattere }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.sm), verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.xs)) {
                             elenco.forEach { c ->
                                 FilterChip(
                                     selected = c == p.carattereTesto,
@@ -276,14 +276,14 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
 @Composable
 private fun Gruppo(nome: String, icona: Int, contenuto: @Composable () -> Unit) {
     Surface(
-        Modifier.fillMaxWidth().padding(bottom = 16.dp),
+        Modifier.fillMaxWidth().padding(bottom = SpaziaturaVirgola.lg),
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         tonalElevation = 1.dp,
     ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = SpaziaturaVirgola.xl, vertical = SpaziaturaVirgola.lg), verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.md)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                     Box(Modifier.padding(10.dp)) {
                         Icona(icona, null, tinta = MaterialTheme.colorScheme.onPrimaryContainer, dimensione = 22.dp)
@@ -298,7 +298,7 @@ private fun Gruppo(nome: String, icona: Int, contenuto: @Composable () -> Unit) 
 
 @Composable
 private fun Voce(titolo: String, sottotitolo: String?, controllo: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.sm)) {
         Text(titolo, style = MaterialTheme.typography.titleSmall)
         if (sottotitolo != null) Text(sottotitolo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         controllo()
@@ -307,8 +307,8 @@ private fun Voce(titolo: String, sottotitolo: String?, controllo: @Composable ()
 
 @Composable
 private fun VoceInterruttore(titolo: String, sottotitolo: String, valore: Boolean, onCambio: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.lg)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.xs)) {
             Text(titolo, style = MaterialTheme.typography.titleSmall)
             Text(sottotitolo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -331,8 +331,8 @@ private fun <T> Scelta(opzioni: List<Pair<T, String>>, corrente: T, onScelta: (T
     } else {
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.sm),
+            verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.xs),
         ) {
             opzioni.forEach { (v, nome) ->
                 FilterChip(
