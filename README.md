@@ -4,7 +4,7 @@
 
 Il progetto è in sviluppo attivo. Questa repository contiene il codice sorgente e il lavoro in corso; non rappresenta ancora una release stabile destinata alla distribuzione generale.
 
-[![Android CI](https://github.com/andreacannone2012-sketch/virgolaAPP/actions/workflows/android-libri.yml/badge.svg?branch=fix%2Fqualita-rendering-pdf-libro)](https://github.com/andreacannone2012-sketch/virgolaAPP/actions/workflows/android-libri.yml)
+[![Android CI](https://github.com/andreacannone2012-sketch/virgolaAPP/actions/workflows/android-libri.yml/badge.svg?branch=migration%2Fnuovo-application-id)](https://github.com/andreacannone2012-sketch/virgolaAPP/actions/workflows/android-libri.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Android](https://img.shields.io/badge/Android-14%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
@@ -45,7 +45,7 @@ Il progetto genera due varianti Android, con lo stesso identificativo applicazio
 | **Completa** | Include ML Kit Digital Ink, backup Google Drive, collegamento a Google Docs e funzioni Lezioni collegate al server configurato dall'utente. |
 | **Libera** | Esclude le librerie Google proprietarie. Offre il backup in una cartella scelta dall'utente e non include le funzioni che dipendono da ML Kit o Google Drive. |
 
-Le due varianti sono gestite dai product flavor Gradle `completa` e `libera`. Non sono due applicazioni con dati separati: condividono l'identificativo Android. Prima di passare da una variante firmata con una chiave diversa all'altra, esporta un backup e verifica la procedura di ripristino.
+Le due varianti sono gestite dai product flavor Gradle `completa` e `libera`. Condividono l'identificativo Android definitivo `it.virgola.app` e quindi gli stessi dati. La vecchia installazione `app.tratto.fork` resta un'app separata e non viene aggiornata automaticamente: per trasferire i dati usa la [procedura di migrazione](docs/TRASFERIMENTO_COMPLETO_DATI.md). Prima di cambiare variante o chiave di firma, esporta sempre un backup e verifica il ripristino.
 
 ## Dati e backup
 
