@@ -59,12 +59,18 @@ fun BottoneIcona(
     onClick: () -> Unit,
 ) {
     val interazione = remember { MutableInteractionSource() }
+    val sfondoSelezionato = if (intenso) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
     val sfondo by animateColorAsState(
-        if (selezionato) (if (intenso) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primaryContainer) else Color.Transparent,
+        if (selezionato) sfondoSelezionato else Color.Transparent,
         tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "sfondo",
     )
     val colore = when {
         !attivo -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+        selezionato && intenso -> MaterialTheme.colorScheme.onPrimary
         selezionato -> MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
