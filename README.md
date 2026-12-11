@@ -119,6 +119,8 @@ La funzione Lezioni della variante completa può usare un server configurato dal
 
 ## Documentazione tecnica
 
+- [Piano di lavoro e verifiche](docs/PIANO-LAVORO.md)
+
 - [Modalità Libro: utilizzo e comportamento](docs/LIBRO.md)
 - [Guida alla pubblicazione e checklist release](docs/PUBBLICAZIONE.md)
 - [Architettura di Libri 2.0](docs/LIBRI-2-0-ARCHITETTURA.md)
