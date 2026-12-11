@@ -6,24 +6,35 @@ Questo documento descrive lo stato della repository rispetto alla distribuzione.
 
 - Progetto Android in sviluppo attivo.
 - Varianti Gradle: `completa` e `libera`.
-- Entrambe condividono attualmente l'`applicationId` `app.tratto.fork`.
-- La CI esegue test JVM e build debug di entrambe le varianti.
+- Entrambe condividono l'identificativo definitivo `it.virgola.app`.
+- Il precedente identificativo `app.tratto.fork` resta quello delle installazioni esistenti: il nuovo package viene installato come app separata e non può aggiornare quella vecchia.
+- La CI deve eseguire test JVM e build debug di entrambe le varianti con il nuovo identificativo.
 - Gli APK CI sono artefatti temporanei di verifica, non release firmate per la distribuzione.
 - L'interfaccia attuale è in italiano.
 
+## Migrazione dell'identificativo
+
+Il cambio a `it.virgola.app` è intenzionale e crea una nuova installazione Android. Non disinstallare `app.tratto.fork` per installare questa versione: Android le considera due applicazioni distinte e i dati privati non vengono trasferiti automaticamente.
+
+Prima di considerare conclusa la migrazione:
+- [ ] Installare la nuova app mantenendo installata la vecchia.
+- [ ] Verificare un percorso affidabile per importare libri, appunti, lezioni, preferenze e allegati dal backup completo.
+- [ ] Verificare i dati importati direttamente sul dispositivo, inclusi PDF, annotazioni, segnalibri e impostazioni.
+- [ ] Conservare almeno una copia integra del backup originale.
+- [ ] Non rimuovere la vecchia app finché il ripristino non è stato verificato integralmente.
+
 ## Prima di pubblicare
 
-- [ ] Decidere nome definitivo del package. Qualunque modifica a `applicationId` richiede un piano di migrazione: non cambiarlo come semplice operazione di pulizia.
 - [ ] Definire store e canali di distribuzione per ciascun flavor.
 - [ ] Verificare minSdk, targetSdk, ABI, permessi, manifest e dipendenze transitive.
 - [ ] Verificare la variante libera: assenza di dipendenze Google proprietarie, permessi non necessari e componenti non liberi.
 - [ ] Configurare una chiave di firma di release conservata fuori dal repository e custodita con backup sicuro.
-- [ ] Definire versionCode/versionName e una politica di aggiornamento compatibile con le installazioni esistenti.
-- [ ] Eseguire test su dispositivi reali, inclusi tablet, penna, rotazione, split screen, ripristino backup e aggiornamento da versione precedente.
+- [ ] Definire versionCode/versionName e una politica di aggiornamento compatibile con le installazioni del nuovo package.
+- [ ] Eseguire test su dispositivi reali, inclusi tablet, penna, rotazione, split screen e ripristino backup.
 - [ ] Sostituire gli screenshot e la grafica ereditati da Tratto con materiale aggiornato e verificato di Virgola.
 - [ ] Controllare le schede Fastlane in italiano e inglese, i changelog e le traduzioni. La scheda inglese deve dichiarare che l'interfaccia dell'app è attualmente in italiano.
 - [ ] Verificare licenze, attribuzioni, privacy policy e dichiarazioni richieste dallo store.
-- [ ] Preparare una build release firmata e installarla come aggiornamento su una copia di test dei dati esistenti.
+- [ ] Preparare una build release firmata e installarla come aggiornamento su una copia di test dei dati importati.
 - [ ] Verificare esportazione e ripristino del backup prima di distribuire.
 
 ## Metadati e materiale ereditato
