@@ -442,19 +442,7 @@ private fun Intestazione(
                                     }
                                 }
                             }
-                            Box {
-                                BottoneIcona(R.drawable.ic_delete, "Elimina") { confermaElimina = true }
-                                DropdownMenu(confermaElimina, { confermaElimina = false }) {
-                                    Column(Modifier.width(280.dp).padding(12.dp)) {
-                                        Text(if (stato.filtro == Filtro.Cestino) "Eliminare per sempre?" else if (selezionate.size == 1) "Eliminare la nota?" else "Eliminare ${selezionate.size} note?", style = MaterialTheme.typography.titleSmall)
-                                        Text(if (stato.filtro == Filtro.Cestino) "Non potrai recuperarle senza un backup." else "Resteranno nel cestino per ${Cestino.GIORNI} giorni.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                            TextButton(onClick = { confermaElimina = false }) { Text("Annulla") }
-                                            TextButton(onClick = { confermaElimina = false; onElimina() }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
-                                        }
-                                    }
-                                }
-                            }
+                            BottoneIcona(R.drawable.ic_delete, "Elimina") { confermaElimina = true }
                         }
                     }
                 }
@@ -501,20 +489,13 @@ private fun Intestazione(
                     }
                     if (onModificaNotebook != null) BottoneIcona(R.drawable.ic_edit_note, "Modifica il notebook", onClick = onModificaNotebook)
                     // Nel cestino lo svuotamento e' una parola, non un'altra icona del cestino accanto alla linguetta.
-                    if (stato.filtro == Filtro.Cestino) Box {
-                        TextButton(onClick = { confermaSvuota = true }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
-                        DropdownMenu(confermaSvuota, { confermaSvuota = false }) {
-                            Column(Modifier.width(280.dp).padding(12.dp)) {
-                                Text("Svuotare il cestino?", style = MaterialTheme.typography.titleSmall)
-                                Text("Le note dentro si cancellano per sempre, a meno di avere un backup.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    TextButton(onClick = { confermaSvuota = false }) { Text("Annulla") }
-                                    TextButton(onClick = { confermaSvuota = false; onSvuota() }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
-                                }
-                            }
+                    if (stato.filtro == Filtro.Cestino) {
+                        TextButton(onClick = { confermaSvuota = true }, enabled = nCestino > 0) {
+                            Text("Svuota", color = MaterialTheme.colorScheme.error)
                         }
+                    } else {
+                        BottoneIcona(R.drawable.ic_picture_as_pdf, "Importa un PDF", onClick = onImporta)
                     }
-                    else BottoneIcona(R.drawable.ic_picture_as_pdf, "Importa un PDF", onClick = onImporta)
                     }
                     }
                     }
@@ -522,6 +503,52 @@ private fun Intestazione(
             }
         }
     }
+
+    if (confermaElimina) {
+        val nelCestino = stato.filtro == Filtro.Cestino
+        val titolo = when {
+            nelCestino -> "Eliminare per sempre?"
+            selezionate.size == 1 -> "Eliminare la nota?"
+            else -> "Eliminare ${selezionate.size} note?"
+        }
+        AlertDialog(
+            onDismissRequest = { confermaElimina = false },
+            title = { Text(titolo) },
+            text = {
+                Text(
+                    if (nelCestino) "Le note selezionate verranno eliminate definitivamente. Non potrai recuperarle senza un backup."
+                    else "Le note selezionate verranno spostate nel cestino e resteranno recuperabili per ${Cestino.GIORNI} giorni."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confermaElimina = false; onElimina() }) {
+                    Text("Elimina", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confermaElimina = false }) { Text("Annulla") }
+            },
+        )
+    }
+
+    if (confermaSvuota) {
+        AlertDialog(
+            onDismissRequest = { confermaSvuota = false },
+            title = { Text("Svuotare il cestino?") },
+            text = {
+                Text("Tutte le ${nCestino} note nel cestino verranno eliminate definitivamente. Questa operazione non si può annullare.")
+            },
+            confirmButton = {
+                TextButton(onClick = { confermaSvuota = false; onSvuota() }) {
+                    Text("Svuota", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confermaSvuota = false }) { Text("Annulla") }
+            },
+        )
+    }
+
 }
 
 /** Una sezione dell'app: la scelta attiva si espande in una pillola scura con l'etichetta (a molla), le altre restano compatte con la sola icona. */
