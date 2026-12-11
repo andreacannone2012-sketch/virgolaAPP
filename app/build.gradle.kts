@@ -16,7 +16,8 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "app.tratto.fork"
+        // Nuova identita' autonoma di Virgola: non aggiorna app.tratto.fork.
+        applicationId = "it.virgola.app"
         minSdk = 34
         targetSdk = 36
         versionCode = 2
@@ -49,10 +50,11 @@ android {
     }
     buildFeatures { compose = true }
 
-    // Due versioni con lo stesso applicationId. "completa" ha il riconoscimento della scrittura
-    // (ML Kit) e il backup su Google Drive (Play services), librerie non libere. "libera" e' solo
-    // software libero, per F-Droid: niente trascrizione ne' calcoli, backup automatico in una
-    // cartella scelta dall'utente. Il codice che cambia sta in src/completa e src/libera.
+    // Le varianti completa e libera condividono l'identificativo it.virgola.app.
+    // "completa" ha il riconoscimento della scrittura (ML Kit) e il backup su Google Drive,
+    // librerie non libere. "libera" e' solo software libero, per F-Droid: niente trascrizione
+    // ne' calcoli, backup automatico in una cartella scelta dall'utente.
+    // Il codice che cambia sta in src/completa e src/libera.
     flavorDimensions += "distribuzione"
     productFlavors {
         create("completa") {
