@@ -318,13 +318,29 @@ private fun VoceInterruttore(titolo: String, sottotitolo: String, valore: Boolea
 
 @Composable
 private fun <T> Scelta(opzioni: List<Pair<T, String>>, corrente: T, onScelta: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        opzioni.forEachIndexed { i, (v, nome) ->
-            SegmentedButton(
-                selected = v == corrente,
-                onClick = { onScelta(v) },
-                shape = SegmentedButtonDefaults.itemShape(i, opzioni.size),
-            ) { Text(nome, maxLines = 1) }
+    if (opzioni.size <= 3) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            opzioni.forEachIndexed { i, (v, nome) ->
+                SegmentedButton(
+                    selected = v == corrente,
+                    onClick = { onScelta(v) },
+                    shape = SegmentedButtonDefaults.itemShape(i, opzioni.size),
+                ) { Text(nome, maxLines = 1) }
+            }
+        }
+    } else {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            opzioni.forEach { (v, nome) ->
+                FilterChip(
+                    selected = v == corrente,
+                    onClick = { onScelta(v) },
+                    label = { Text(nome) },
+                )
+            }
         }
     }
 }
