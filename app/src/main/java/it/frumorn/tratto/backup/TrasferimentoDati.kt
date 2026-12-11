@@ -48,11 +48,12 @@ object TrasferimentoDati {
     fun esporta(context: Context, archivio: Archivio, cartella: Uri): Esito {
         val cr = context.contentResolver
         val temp = File(context.cacheDir, "migrazione-archivio-${System.nanoTime()}.${BackupLocale.ESTENSIONE}")
+        val nomePacchetto = nomeFile()
         var destinazione: Uri? = null
         try {
             FileOutputStream(temp).use { BackupLocale.esporta(archivio, it) }
             destinazione = DocumentsContract.createDocument(
-                cr, documentoCartella(cartella), MIME, nomeFile(),
+                cr, documentoCartella(cartella), MIME, nomePacchetto,
             ) ?: throw IOException("Non riesco a creare il file nella cartella scelta.")
             val elenco = JSONArray()
             var byteTotali = 0L
@@ -60,7 +61,7 @@ object TrasferimentoDati {
                 ZipOutputStream(raw.buffered(BUFFER)).use { zip ->
                     fun aggiungi(file: File, nome: String) {
                         if (!file.isFile) return
-                        val percorso = nome.replace('\\\\', '/')
+                        val percorso = nome.replace('\\', '/')
                         controllaPercorso(percorso)
                         val digest = MessageDigest.getInstance("SHA-256")
                         var dimensione = 0L
@@ -88,7 +89,7 @@ object TrasferimentoDati {
                     val radice = context.filesDir
                     radice.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(radice).invariantSeparatorsPath }.forEach { file ->
                         val relativo = file.relativeTo(radice).invariantSeparatorsPath
-                        if (!relativo.startsWith("tratto/") && relativo != "tratto" && !file.name.endsWith(".tmp")) {
+                        if (!relativo.startsWith("tratto/") && relativo != "tratto" && relativo.split('/').none { it.endsWith(".tmp") }) {
                             aggiungi(file, "files/$relativo")
                         }
                     }
@@ -111,7 +112,7 @@ object TrasferimentoDati {
                     zip.closeEntry()
                 }
             } ?: throw IOException("Non riesco ad aprire il file di destinazione.")
-            return Esito(nomeFile(), elenco.length(), byteTotali)
+            return Esito(nomePacchetto, elenco.length(), byteTotali)
         } catch (e: Throwable) {
             destinazione?.let { runCatching { DocumentsContract.deleteDocument(cr, it) } }
             throw e
@@ -192,8 +193,15 @@ object TrasferimentoDati {
             while (entry != null) {
                 val nome = entry.name
                 if (nome == MANIFEST) {
+                    if (manifest != null) throw BackupNonValido("Il pacchetto contiene manifest duplicati.")
                     val f = File(base, MANIFEST)
-                    FileOutputStream(f).use { zip.copyTo(it, BUFFER) }
+                    FileOutputStream(f).use { out ->
+                        while (true) {
+                            val n = zip.read(buffer)
+                            if (n < 0) break
+                            out.write(buffer, 0, n)
+                        }
+                    }
                     manifest = f
                 } else if (!entry.isDirectory) {
                     controllaPercorso(nome)
@@ -258,7 +266,7 @@ object TrasferimentoDati {
         DocumentsContract.buildDocumentUriUsingTree(cartella, DocumentsContract.getTreeDocumentId(cartella))
 
     private fun controllaPercorso(nome: String) {
-        if (nome.isBlank() || nome.startsWith("/") || '\\\\' in nome || '\u0000' in nome ||
+        if (nome.isBlank() || nome.startsWith("/") || '\\' in nome || '\u0000' in nome ||
             nome.split('/').any { it.isBlank() || it == "." || it == ".." } ||
             (nome.length > 1 && nome[1] == ':')) {
             throw BackupNonValido("Il pacchetto contiene un percorso non valido.")
