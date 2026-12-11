@@ -651,18 +651,34 @@ private fun Chip(testo: String, selezionato: Boolean, puntino: Color?, icona: In
 
 @Composable
 private fun Vuoto(stato: StatoApp) {
+    val titolo = when {
+        stato.ricerca.isNotBlank() -> "Nessun risultato"
+        stato.filtro == Filtro.Cestino -> "Il cestino è vuoto"
+        stato.filtro == Filtro.Libri -> "Nessun libro"
+        stato.filtro == Filtro.Preferite -> "Nessuna nota preferita"
+        else -> "Nessuna nota qui"
+    }
+    val suggerimento = when {
+        stato.ricerca.isNotBlank() -> "Prova a cercare un altro titolo o una parola contenuta nella nota."
+        stato.filtro == Filtro.Libri -> "Usa il pulsante di importazione in alto per aggiungere un PDF."
+        stato.filtro == Filtro.Preferite -> "Le note che contrassegni con la stella compariranno qui."
+        stato.filtro is Filtro.InCartella -> "Tocca «Nuova nota» per aggiungere una nota a questo notebook."
+        else -> "Tocca «Nuova nota» oppure premi due volte il tasto della penna tenendola vicina allo schermo."
+    }
     Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(128.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
             Icona(R.drawable.ic_draw, null, dimensione = 56.dp, tinta = MaterialTheme.colorScheme.onPrimaryContainer)
         }
         Spacer(Modifier.height(24.dp))
-        Text(if (stato.ricerca.isNotBlank()) "Nessun risultato" else if (stato.filtro == Filtro.Cestino) "Il cestino è vuoto" else if (stato.filtro == Filtro.Libri) "Nessun libro" else "Nessuna nota qui", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        if (stato.filtro != Filtro.Cestino) Text(
-            "Tocca «Nuova nota» oppure premi due volte il tasto della penna\ntenendola vicina allo schermo.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
+        Text(titolo, style = MaterialTheme.typography.headlineSmall)
+        if (stato.filtro != Filtro.Cestino) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                suggerimento,
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
     }
 }
 
