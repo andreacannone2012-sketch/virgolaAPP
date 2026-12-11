@@ -5,6 +5,7 @@ on:
     branches:
       - feature/libri-2-0
       - fix/qualita-rendering-pdf-libro
+      - migration/nuovo-application-id
   pull_request:
     branches:
       - main
