@@ -46,6 +46,8 @@ import it.frumorn.tratto.data.DoppioClic
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.lezione.Lezioni
 import it.frumorn.tratto.scrittura.Trascrittore
+import it.frumorn.tratto.ui.theme.DimensioniVirgola
+import it.frumorn.tratto.ui.theme.SpaziaturaVirgola
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
@@ -62,15 +64,15 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
     BackHandler(enabled = !incorporata) { stato.schermata = Schermata.Libreria }
 
     Column(
-        (if (incorporata) Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)
+        (if (incorporata) Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = SpaziaturaVirgola.xl, vertical = SpaziaturaVirgola.sm)
         else Modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 24.dp, vertical = 18.dp)),
+            .padding(horizontal = SpaziaturaVirgola.xl, vertical = SpaziaturaVirgola.lg)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+        Column(Modifier.widthIn(max = DimensioniVirgola.larghezzaImpostazioni).fillMaxWidth()) {
             if (!incorporata) Row(verticalAlignment = Alignment.CenterVertically) {
                 BottoneIcona(R.drawable.ic_arrow_back, "Torna alla libreria", onClick = { stato.schermata = Schermata.Libreria })
                 Spacer(Modifier.width(12.dp))
