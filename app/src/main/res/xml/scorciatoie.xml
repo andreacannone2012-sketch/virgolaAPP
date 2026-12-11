@@ -8,7 +8,7 @@
         android:shortcutLongLabel="@string/nuova_nota">
         <intent
             android:action="it.frumorn.tratto.NUOVA_NOTA"
-            android:targetPackage="app.tratto.fork"
+            android:targetPackage="it.virgola.app"
             android:targetClass="it.frumorn.tratto.MainActivity" />
     </shortcut>
 </shortcuts>
