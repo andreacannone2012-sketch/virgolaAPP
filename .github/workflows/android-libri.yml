@@ -1,16 +1,14 @@
-name: Android — Libri 2.0
+name: Android — Virgola
 
 on:
   push:
     branches:
-      - feature/libri-2-0
-      - fix/qualita-rendering-pdf-libro
+      - main
       - migration/nuovo-application-id
-      - feature/trasferimento-completo-dati
+      - feature/trasferimento-vecchia-app
   pull_request:
     branches:
       - main
-      - feature/libri-2-0
       - migration/nuovo-application-id
   workflow_dispatch:
 
@@ -65,7 +63,7 @@ jobs:
       - name: Upload APK versione libera
         uses: actions/upload-artifact@v4
         with:
-          name: virgola-libri-2-0-libera-debug
+          name: virgola-libera-debug
           path: app/build/outputs/apk/libera/debug/*.apk
           if-no-files-found: error
           retention-days: 7
@@ -73,7 +71,7 @@ jobs:
       - name: Upload APK versione completa
         uses: actions/upload-artifact@v4
         with:
-          name: virgola-libri-2-0-completa-debug
+          name: virgola-completa-debug
           path: app/build/outputs/apk/completa/debug/*.apk
           if-no-files-found: error
           retention-days: 7
