@@ -27,12 +27,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.ui.theme.TrattoMotion
-import it.frumorn.tratto.ui.theme.DimensioniVirgola
 
 @Composable
 fun Icona(@DrawableRes res: Int, descrizione: String?, modifier: Modifier = Modifier, tinta: Color = LocalContentColor.current, dimensione: Dp = 24.dp) {
@@ -55,24 +52,18 @@ fun BottoneIcona(
     attivo: Boolean = true,
     selezionato: Boolean = false,
     forma: Shape = CircleShape,
-    dimensione: Dp = DimensioniVirgola.areaTattileMinima,
+    dimensione: Dp = 48.dp,
     /** Quando e' selezionato si colora col colore pieno dell'accento invece del contenitore. */
     intenso: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interazione = remember { MutableInteractionSource() }
-    val sfondoSelezionato = if (intenso) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.primaryContainer
-    }
     val sfondo by animateColorAsState(
-        if (selezionato) sfondoSelezionato else Color.Transparent,
+        if (selezionato) (if (intenso) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primaryContainer) else Color.Transparent,
         tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "sfondo",
     )
     val colore = when {
         !attivo -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-        selezionato && intenso -> MaterialTheme.colorScheme.onPrimary
         selezionato -> MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
@@ -84,7 +75,6 @@ fun BottoneIcona(
             .size(dimensione)
             .premibile(interazione)
             .clip(forma)
-            .semantics { selected = selezionato }
             .background(sfondo)
             .clickable(interazione, ripple(), enabled = attivo, role = Role.Button, onClickLabel = descrizione, onClick = onClick),
         contentAlignment = Alignment.Center,

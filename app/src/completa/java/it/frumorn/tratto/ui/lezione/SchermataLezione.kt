@@ -611,74 +611,36 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
                 }
             }
             if (s.salvate.isEmpty()) {
-                Box(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        Modifier.widthIn(max = 480.dp).padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                Text("Nessuna lezione salvata ancora. Premi «Nuova lezione» e fai la tua prima domanda.", Modifier.padding(24.dp), style = etichetta.copy(fontSize = 20.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(320.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(s.salvate, key = { it.id }) { l ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(MaterialTheme.shapes.large)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { s.apri(l); onChiudi() }
+                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                            Box(Modifier.padding(20.dp)) {
-                                Icona(R.drawable.ic_auto_stories, null, dimensione = 40.dp, tinta = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Column(Modifier.weight(1f)) {
+                            Text(l.titolo, style = titoloMano, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (l.domanda.isNotBlank()) {
+                                Text(l.domanda, style = etichetta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
+                            Text(
+                                formato.format(Date(l.creata)) + if (l.note.isNotEmpty()) "  ·  nel notebook" else "",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        Spacer(Modifier.height(20.dp))
-                        Text("La prima lezione comincia qui", style = titoloMano.copy(fontSize = 25.sp), textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Avvia una nuova lezione: ritroverai qui le spiegazioni, gli appunti e le domande per il ripasso.",
-                            style = etichetta.copy(fontSize = 16.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(320.dp),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(s.salvate, key = { it.id }) { l ->
-                        Surface(
-                            onClick = { s.apri(l); onChiudi() },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                            tonalElevation = 1.dp,
-                        ) {
-                            Row(
-                                Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(l.titolo, style = titoloMano, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    if (l.domanda.isNotBlank()) {
-                                        Text(
-                                            l.domanda,
-                                            style = etichetta,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Text(
-                                        formato.format(Date(l.creata)) + if (l.note.isNotEmpty()) "  ·  nel notebook" else "",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.outline,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                BottoneIcona(R.drawable.ic_delete, "Elimina") { lezioneDaEliminare = l }
-                            }
-                        }
+                        BottoneIcona(R.drawable.ic_delete, "Elimina") { lezioneDaEliminare = l }
                     }
                 }
             }

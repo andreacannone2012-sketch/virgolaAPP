@@ -1,5 +1,3 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-
 package it.frumorn.tratto.ui.impostazioni
 
 import it.frumorn.tratto.ui.theme.accentoTesto
@@ -8,18 +6,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -33,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.R
 import it.frumorn.tratto.backup.BackupLocale
@@ -89,11 +83,7 @@ fun SezioneBackup(stato: StatoApp) {
 
     Text("Salva tutte le note in un unico file .tratto, da tenere dove vuoi (anche su Drive o sul PC).",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         Button(onClick = { esporta.launch(BackupLocale.nomeFile()) }, enabled = lavoro == null) {
             Icona(R.drawable.ic_backup, null, dimensione = 18.dp); Spacer(Modifier.width(8.dp)); Text("Esporta backup")
         }
@@ -111,22 +101,14 @@ fun SezioneBackup(stato: StatoApp) {
             onClick = { scegliCartellaExport.launch(null) },
             enabled = lavoro == null,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Trasferisci tutti i dati…") }
+        ) { Text("TRASFERISCI TUTTI I DATI IN UNA CARTELLA PERSONALIZZATA") }
         OutlinedButton(
             onClick = { scegliCartellaImport.launch(null) },
             enabled = lavoro == null,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Ripristina tutti i dati da una cartella") }
     }
-    lavoro?.let { messaggio ->
-        Column(
-            Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(messaggio, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.accentoTesto)
-        }
-    }
+    lavoro?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.accentoTesto) }
 
     Spacer(Modifier.height(12.dp))
     SezioneCloud(stato, lavoro) { lavoro = it }
@@ -195,15 +177,8 @@ fun SezioneBackup(stato: StatoApp) {
 /** Anche per [SezioneCloud] dei due flavor. */
 @Composable
 internal fun Interruttore(testo: String, valore: Boolean, onCambio: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().toggleable(
-            value = valore,
-            onValueChange = onCambio,
-            role = Role.Switch,
-        ).padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(testo, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(checked = valore, onCheckedChange = null)
+        Switch(valore, onCambio)
     }
 }

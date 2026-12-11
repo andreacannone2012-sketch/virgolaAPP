@@ -138,8 +138,6 @@ import it.frumorn.tratto.ui.premibile
 import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
 import it.frumorn.tratto.ui.theme.TrattoMotion
-import it.frumorn.tratto.ui.theme.DimensioniVirgola
-import it.frumorn.tratto.ui.theme.SpaziaturaVirgola
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -206,7 +204,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     BackHandler(enabled = sezione == 0 && selezionate.isEmpty() && stato.filtro !is Filtro.Tutte) { stato.filtro = Filtro.Tutte }
     BackHandler(enabled = selezionate.isNotEmpty()) { selezionate = emptySet() }
     // Il fondo della griglia lascia spazio sia al pulsante "Nuova nota" sia alla barra di navigazione di sistema.
-    val fondoGriglia = SpaziaturaVirgola.fondoLibreria + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val fondoGriglia = 120.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     // Ogni vista ha la sua chiave: cambiando sezione o filtro (Note, Preferite, Libri, Cestino, notebook) la vista scorre.
     val indiceFiltro = when (stato.filtro) {
@@ -257,9 +255,9 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
             state = statoGriglia,
             columns = GridCells.Adaptive(172.dp),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = SpaziaturaVirgola.xl, end = SpaziaturaVirgola.xl, top = SpaziaturaVirgola.lg, bottom = fondoGriglia),
-            horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.grigliaOrizzontale),
-            verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.grigliaVerticale),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = fondoGriglia),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             if (stato.filtro is Filtro.Tutte && stato.ricerca.isBlank()) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "titolo-notebook") { TitoloSezione("Notebook") }
@@ -323,7 +321,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         val interazione = remember { MutableInteractionSource() }
         AnimatedVisibility(
             visible = selezionate.isEmpty() && puoCreare,
-            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBars).padding(SpaziaturaVirgola.xl),
+            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBars).padding(28.dp),
             enter = scaleIn(spring(dampingRatio = 0.45f, stiffness = 300f), initialScale = 0.2f) + fadeIn(),
             exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) + fadeOut(),
         ) {
@@ -339,7 +337,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     .premibile(interazione)
                     .sharedBounds(rememberSharedContentState("nuova"), animazione, clipInOverlayDuringTransition = OverlayClip(MaterialTheme.shapes.extraLarge)),
             ) {
-                Row(Modifier.padding(horizontal = SpaziaturaVirgola.xl, vertical = SpaziaturaVirgola.lg), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = 28.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icona(R.drawable.ic_edit_note, null, dimensione = 26.dp)
                     Spacer(Modifier.width(12.dp))
                     Text("Nuova nota", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
@@ -412,7 +410,7 @@ private fun Intestazione(
         Filtro.Cestino -> "Cestino"
         is Filtro.InCartella -> cartelle.find { it.id == f.id }?.nome ?: "Notebook"
     }
-    Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = SpaziaturaVirgola.xl, end = SpaziaturaVirgola.xl, top = su, bottom = SpaziaturaVirgola.sm)) {
+    Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 24.dp, end = 24.dp, top = su, bottom = 8.dp)) {
         AnimatedContent(
             targetState = selezionate.isNotEmpty(),
             transitionSpec = {
@@ -422,7 +420,7 @@ private fun Intestazione(
             label = "intestazione",
         ) { inSelezione ->
             if (inSelezione) {
-                Box(Modifier.fillMaxWidth().height(DimensioniVirgola.intestazioneLibreria).padding(vertical = 10.dp)) {
+                Box(Modifier.fillMaxWidth().height(96.dp).padding(vertical = 10.dp)) {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.fillMaxSize()) {
                         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             BottoneIcona(R.drawable.ic_close, "Annulla selezione", onClick = onChiudiSelezione)
@@ -449,7 +447,7 @@ private fun Intestazione(
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().height(DimensioniVirgola.intestazioneLibreria), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (sezione == 0 && stato.filtro is Filtro.InCartella) {
                         BottoneIcona(R.drawable.ic_arrow_back, "Indietro") { stato.filtro = Filtro.Tutte }
                         Spacer(Modifier.width(8.dp))
@@ -651,34 +649,18 @@ private fun Chip(testo: String, selezionato: Boolean, puntino: Color?, icona: In
 
 @Composable
 private fun Vuoto(stato: StatoApp) {
-    val titolo = when {
-        stato.ricerca.isNotBlank() -> "Nessun risultato"
-        stato.filtro == Filtro.Cestino -> "Il cestino è vuoto"
-        stato.filtro == Filtro.Libri -> "Nessun libro"
-        stato.filtro == Filtro.Preferite -> "Nessuna nota preferita"
-        else -> "Nessuna nota qui"
-    }
-    val suggerimento = when {
-        stato.ricerca.isNotBlank() -> "Prova a cercare un altro titolo o una parola contenuta nella nota."
-        stato.filtro == Filtro.Libri -> "Usa il pulsante di importazione in alto per aggiungere un PDF."
-        stato.filtro == Filtro.Preferite -> "Le note che contrassegni con la stella compariranno qui."
-        stato.filtro is Filtro.InCartella -> "Tocca «Nuova nota» per aggiungere una nota a questo notebook."
-        else -> "Tocca «Nuova nota» oppure premi due volte il tasto della penna tenendola vicina allo schermo."
-    }
     Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(128.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
             Icona(R.drawable.ic_draw, null, dimensione = 56.dp, tinta = MaterialTheme.colorScheme.onPrimaryContainer)
         }
         Spacer(Modifier.height(24.dp))
-        Text(titolo, style = MaterialTheme.typography.headlineSmall)
-        if (stato.filtro != Filtro.Cestino) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                suggerimento,
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-        }
+        Text(if (stato.ricerca.isNotBlank()) "Nessun risultato" else if (stato.filtro == Filtro.Cestino) "Il cestino è vuoto" else if (stato.filtro == Filtro.Libri) "Nessun libro" else "Nessuna nota qui", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(8.dp))
+        if (stato.filtro != Filtro.Cestino) Text(
+            "Tocca «Nuova nota» oppure premi due volte il tasto della penna\ntenendola vicina allo schermo.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 

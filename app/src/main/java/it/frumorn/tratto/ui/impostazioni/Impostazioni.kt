@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
@@ -41,15 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.R
 import it.frumorn.tratto.data.DoppioClic
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.lezione.Lezioni
 import it.frumorn.tratto.scrittura.Trascrittore
-import it.frumorn.tratto.ui.theme.DimensioniVirgola
-import it.frumorn.tratto.ui.theme.SpaziaturaVirgola
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
@@ -66,15 +62,15 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
     BackHandler(enabled = !incorporata) { stato.schermata = Schermata.Libreria }
 
     Column(
-        (if (incorporata) Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = SpaziaturaVirgola.xl, vertical = SpaziaturaVirgola.sm)
+        (if (incorporata) Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)
         else Modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = SpaziaturaVirgola.xl, vertical = SpaziaturaVirgola.lg)),
+            .padding(horizontal = 24.dp, vertical = 18.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.widthIn(max = DimensioniVirgola.larghezzaImpostazioni).fillMaxWidth()) {
+        Column(Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
             if (!incorporata) Row(verticalAlignment = Alignment.CenterVertically) {
                 BottoneIcona(R.drawable.ic_arrow_back, "Torna alla libreria", onClick = { stato.schermata = Schermata.Libreria })
                 Spacer(Modifier.width(12.dp))
@@ -85,14 +81,14 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
             }
 
             Surface(
-                Modifier.fillMaxWidth().padding(top = SpaziaturaVirgola.xl, bottom = SpaziaturaVirgola.xl),
+                Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 22.dp),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.primaryContainer,
             ) {
                 Row(
-                    Modifier.padding(horizontal = SpaziaturaVirgola.xl, vertical = SpaziaturaVirgola.lg),
+                    Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.lg),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Box(
                         Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(13.dp),
@@ -156,7 +152,7 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                             it.frumorn.tratto.editor.Caratteri.personali().map { f -> f.carattere }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.sm), verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.xs)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             elenco.forEach { c ->
                                 FilterChip(
                                     selected = c == p.carattereTesto,
@@ -278,14 +274,14 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
 @Composable
 private fun Gruppo(nome: String, icona: Int, contenuto: @Composable () -> Unit) {
     Surface(
-        Modifier.fillMaxWidth().padding(bottom = SpaziaturaVirgola.lg),
+        Modifier.fillMaxWidth().padding(bottom = 16.dp),
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         tonalElevation = 1.dp,
     ) {
-        Column(Modifier.padding(horizontal = SpaziaturaVirgola.xl, vertical = SpaziaturaVirgola.lg), verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.md)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.md)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                     Box(Modifier.padding(10.dp)) {
                         Icona(icona, null, tinta = MaterialTheme.colorScheme.onPrimaryContainer, dimensione = 22.dp)
@@ -300,7 +296,7 @@ private fun Gruppo(nome: String, icona: Int, contenuto: @Composable () -> Unit) 
 
 @Composable
 private fun Voce(titolo: String, sottotitolo: String?, controllo: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.sm)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(titolo, style = MaterialTheme.typography.titleSmall)
         if (sottotitolo != null) Text(sottotitolo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         controllo()
@@ -309,48 +305,24 @@ private fun Voce(titolo: String, sottotitolo: String?, controllo: @Composable ()
 
 @Composable
 private fun VoceInterruttore(titolo: String, sottotitolo: String, valore: Boolean, onCambio: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().toggleable(
-            value = valore,
-            onValueChange = onCambio,
-            role = Role.Switch,
-        ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.lg),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.xs)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(titolo, style = MaterialTheme.typography.titleSmall)
             Text(sottotitolo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = valore, onCheckedChange = null, enabled = true)
+        Switch(checked = valore, onCheckedChange = onCambio)
     }
 }
 
 @Composable
 private fun <T> Scelta(opzioni: List<Pair<T, String>>, corrente: T, onScelta: (T) -> Unit) {
-    if (opzioni.size <= 3) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            opzioni.forEachIndexed { i, (v, nome) ->
-                SegmentedButton(
-                    selected = v == corrente,
-                    onClick = { onScelta(v) },
-                    shape = SegmentedButtonDefaults.itemShape(i, opzioni.size),
-                ) { Text(nome, maxLines = 1) }
-            }
-        }
-    } else {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.sm),
-            verticalArrangement = Arrangement.spacedBy(SpaziaturaVirgola.xs),
-        ) {
-            opzioni.forEach { (v, nome) ->
-                FilterChip(
-                    selected = v == corrente,
-                    onClick = { onScelta(v) },
-                    label = { Text(nome) },
-                )
-            }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        opzioni.forEachIndexed { i, (v, nome) ->
+            SegmentedButton(
+                selected = v == corrente,
+                onClick = { onScelta(v) },
+                shape = SegmentedButtonDefaults.itemShape(i, opzioni.size),
+            ) { Text(nome, maxLines = 1) }
         }
     }
 }
