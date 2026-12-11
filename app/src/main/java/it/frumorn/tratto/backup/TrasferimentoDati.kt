@@ -133,7 +133,7 @@ object TrasferimentoDati {
         val lavoro = File(context.cacheDir, "migrazione-ripristino-${System.nanoTime()}")
         if (!lavoro.mkdirs()) throw IOException("Impossibile preparare il ripristino.")
         try {
-            val fileManifest = estraiEVerifica(cr, sorgente, lavoro)
+            val fileManifest = estraiEVerifica(cr, sorgente.first, lavoro)
             val manifest = try { JSONObject(fileManifest.readText()) } catch (e: Exception) {
                 throw BackupNonValido("Il pacchetto di migrazione è danneggiato.", e)
             }
