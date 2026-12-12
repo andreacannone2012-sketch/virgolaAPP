@@ -5,6 +5,7 @@ on:
     branches:
       - feature/libri-2-0
       - fix/qualita-rendering-pdf-libro
+      - integration/lumen-learn-engine
   pull_request:
     branches:
       - main
