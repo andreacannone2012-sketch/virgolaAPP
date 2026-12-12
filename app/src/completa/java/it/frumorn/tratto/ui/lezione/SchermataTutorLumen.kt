@@ -364,35 +364,35 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                     }
                                                     is AzioneLumen.Scheda -> {
                                                         schede.add(SchedaLumenUi(a.stepId, a.titolo, a.markdown))
-                                                        ackDaInviare = a.stepId
+                                                        if (a.richiedeConferma) ackDaInviare = a.stepId
                                                     }
                                                     is AzioneLumen.Grafico -> {
                                                         schede.add(SchedaLumenUi(a.stepId, a.titolo, "Diagramma\n${a.mermaid}"))
-                                                        ackDaInviare = a.stepId
+                                                        if (a.richiedeConferma) ackDaInviare = a.stepId
                                                     }
                                                     is AzioneLumen.Domanda -> {
                                                         domanda = DomandaLumenUi(a.stepId, a.testo, a.opzioni.map { it.testo })
                                                         rispostaSelezionata = -1
                                                     }
-                                                    is AzioneLumen.NuovaPagina -> { schede.add(SchedaLumenUi(a.stepId, a.titolo, "")); ackDaInviare = a.stepId }
+                                                    is AzioneLumen.NuovaPagina -> { schede.add(SchedaLumenUi(a.stepId, a.titolo, "")); if (a.richiedeConferma) ackDaInviare = a.stepId }
                                                     is AzioneLumen.Illustrazione -> {
                                                         schede.add(SchedaLumenUi(a.stepId, a.didascalia.ifBlank { "Illustrazione" }, a.urlImmagine ?: "Illustrazione disponibile sul server"))
-                                                        ackDaInviare = a.stepId
+                                                        if (a.richiedeConferma) ackDaInviare = a.stepId
                                                     }
                                                     is AzioneLumen.WidgetInPreparazione -> {
                                                         schede.add(SchedaLumenUi(a.stepId, "Attività interattiva in preparazione", a.anteprima))
-                                                        ackDaInviare = a.stepId
+                                                        if (a.richiedeConferma) ackDaInviare = a.stepId
                                                     }
                                                     is AzioneLumen.WidgetGenerato -> {
                                                         schede.add(SchedaLumenUi(a.stepId, a.titolo, "Contenuto interattivo ricevuto. Per sicurezza il codice HTML non viene eseguito nell'app."))
-                                                        ackDaInviare = a.stepId
+                                                        if (a.richiedeConferma) ackDaInviare = a.stepId
                                                     }
                                                     is AzioneLumen.Decorazione -> noteStato.add("Evidenziazione: ${a.frammento}")
-                                                    is AzioneLumen.NuovaColonna -> ackDaInviare = a.stepId
-                                                    is AzioneLumen.WidgetFallito -> { noteStato.add("Attività non disponibile: ${a.motivo}"); ackDaInviare = a.stepId }
-                                                    is AzioneLumen.Riconoscimento -> { noteStato.add("${a.concetto}: ${a.descrizione}"); ackDaInviare = a.stepId }
-                                                    is AzioneLumen.FinePasso -> ackDaInviare = a.stepId
-                                                    is AzioneLumen.Sconosciuta -> { noteStato.add("Azione non ancora supportata: ${a.tipo}"); ackDaInviare = a.stepId }
+                                                    is AzioneLumen.NuovaColonna -> if (a.richiedeConferma) ackDaInviare = a.stepId
+                                                    is AzioneLumen.WidgetFallito -> { noteStato.add("Attività non disponibile: ${a.motivo}"); if (a.richiedeConferma) ackDaInviare = a.stepId }
+                                                    is AzioneLumen.Riconoscimento -> { noteStato.add("${a.concetto}: ${a.descrizione}"); if (a.richiedeConferma) ackDaInviare = a.stepId }
+                                                    is AzioneLumen.FinePasso -> if (a.richiedeConferma) ackDaInviare = a.stepId
+                                                    is AzioneLumen.Sconosciuta -> { noteStato.add("Azione non ancora supportata: ${a.tipo}"); if (a.richiedeConferma) ackDaInviare = a.stepId }
                                                     }
                                                 }
                                                 is MessaggioLumen.Errore -> { errore = messaggio.messaggio; if (messaggio.fatale) stato = "La sessione si è fermata." }
