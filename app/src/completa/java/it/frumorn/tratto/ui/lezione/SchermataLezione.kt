@@ -448,7 +448,7 @@ private fun BloccoUi(v: BloccoVisibile, c: Caratteri, attivo: Boolean) {
     fun etichetta(dim: Int) = TextStyle(fontFamily = c.etichette, fontSize = dim.sp, lineHeight = (dim * 1.25f).sp)
 
     when (b.tipo) {
-        "title" -> {
+        TipoBlocco.TITOLO -> {
             val sotto by animateFloatAsState(if (finito) 1f else 0f, tween(500), label = "sottolineatura")
             Box(
                 Modifier.padding(bottom = 10.dp)
@@ -461,8 +461,8 @@ private fun BloccoUi(v: BloccoVisibile, c: Caratteri, attivo: Boolean) {
                     .padding(bottom = 8.dp),
             ) { Text(formatta(principale + cursore), color = inchiostro, style = mano(46)) }
         }
-        "def", "ex", "list", "map" -> BloccoRicco(b, n, attivo, c)
-        "box" -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        TipoBlocco.DEFINIZIONE, TipoBlocco.ESEMPIO, TipoBlocco.ELENCO, TipoBlocco.MAPPA -> BloccoRicco(b, n, attivo, c)
+        TipoBlocco.RIGUADRO -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (b.freccia) Icona(R.drawable.ic_keyboard_arrow_down, null, tinta = inchiostro, dimensione = 28.dp)
             Box(
                 Modifier.padding(vertical = 4.dp)
@@ -470,14 +470,14 @@ private fun BloccoUi(v: BloccoVisibile, c: Caratteri, attivo: Boolean) {
                     .padding(horizontal = 22.dp, vertical = 12.dp),
             ) { Text(formatta(principale + cursore), color = inchiostro, textAlign = TextAlign.Center, style = etichetta(24)) }
         }
-        "hl" -> Text(
+        TipoBlocco.EVIDENZIATO -> Text(
             formatta(principale + cursore), color = MaterialTheme.colorScheme.onPrimaryContainer, style = mano(36),
             modifier = Modifier.padding(vertical = 6.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp),
         )
         else -> Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 formatta(principale + if (n <= b.testo.length) cursore else ""), color = colore,
-                style = mano(if (b.tipo == "small") 26 else 34), modifier = Modifier.weight(1f, fill = false),
+                style = mano(if (b.tipo == TipoBlocco.PICCOLO) 26 else 34), modifier = Modifier.weight(1f, fill = false),
             )
             if (b.nota != null && finito) {
                 Icona(R.drawable.ic_arrow_back, null, Modifier.padding(horizontal = 8.dp), tinta = inchiostro.copy(alpha = 0.8f), dimensione = 26.dp)

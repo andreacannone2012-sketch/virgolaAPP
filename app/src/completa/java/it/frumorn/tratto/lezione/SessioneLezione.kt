@@ -5,8 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import it.frumorn.tratto.scrittura.Trascrittore
@@ -14,26 +12,19 @@ import it.frumorn.tratto.ui.StatoApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import it.frumorn.tratto.data.NotaInfo
 import it.frumorn.tratto.editor.Anteprima
 import it.frumorn.tratto.editor.Documento
 
-/** Un blocco della lavagna e quanti caratteri ne sono gia' stati scritti. */
-class BloccoVisibile(val blocco: Blocco) {
-    var scritti by mutableIntStateOf(0)
-}
-
 /**
  * Tutto lo stato della schermata Lezione: la domanda parte (scritta o a mano), il server risponde,
  * poi per ogni passo la voce legge una frase mentre i blocchi si scrivono sulla lavagna.
+ * I ruoli sono separati: riproduzione, voce, penna e quiz si parlano da qui.
  */
 class SessioneLezione(private val contesto: Context, private val stato: StatoApp) {
     private val app = contesto.applicationContext
@@ -41,19 +32,20 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     private val archivio = ArchivioLezioni(app, stato.archivio.radice)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val visibili = mutableStateListOf<BloccoVisibile>()
+    private val voce = VoceLezione(app)
+    private val riproduzione = RiproduzionePassi(voce, scope, { velocita }, { muto })
+    private val gestioneQuiz by lazy { GestioneQuiz(scope, { prefs.indirizzo }, { lezione }, { errore = it }) }
+
+    val visibili get() = riproduzione.visibili
     var lezione by mutableStateOf<Lezione?>(null)
         private set
     var attesa by mutableStateOf<String?>(null)
         private set
     var errore by mutableStateOf<String?>(null)
         private set
-    var inEsecuzione by mutableStateOf(false)
-        private set
-    var inPausa by mutableStateOf(false)
-        private set
-    var parlando by mutableStateOf(false)
-        private set
+    val inEsecuzione get() = riproduzione.inEsecuzione
+    val inPausa get() = riproduzione.inPausa
+    val parlando get() = voce.parlando
     var velocita by mutableFloatStateOf(prefs.velocita)
         private set
     var muto by mutableStateOf(prefs.muto)
@@ -65,16 +57,11 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     var pad by mutableStateOf(creaPad())
         private set
 
-    // ---- ripasso, aggiunte, PDF
-    var quiz by mutableStateOf<StatoQuiz?>(null)
-        private set
-    var quizInCaricamento by mutableStateOf(false)
-        private set
+    val quiz: StatoQuiz? get() = gestioneQuiz.quiz
+    val quizInCaricamento get() = gestioneQuiz.inCaricamento
     /** Un messaggio breve e non d'errore (per esempio "PDF salvato"). */
     var info by mutableStateOf<String?>(null)
         private set
-    /** L'ultimo passo letto: e' quello che "Non ho capito" fa rispiegare. */
-    private var passoCorrente: Passo? = null
 
     // ---- notebook: dove mettere la lezione
     val cartelle get() = stato.archivio.cartelle
@@ -89,26 +76,24 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     private val giaChiesto = HashSet<String>()
 
     // ---- penna sopra la lavagna
-    var penna by mutableStateOf(false)
-        private set
-    var colorePenna by mutableIntStateOf(0xFFD32F2F.toInt())
-        private set
-    var evidenziatore by mutableStateOf(false)
-        private set
-    val annotazioni = mutableStateListOf<Annotazione>()
+    private val pennaGestione = GestionePenna { annotazioni -> salvaAnnotazioni(annotazioni) }
+    val annotazioni get() = pennaGestione.annotazioni
+    val colorePenna get() = pennaGestione.colorePenna
+    val evidenziatore get() = pennaGestione.evidenziatore
+    val penna: Boolean get() = pennaGestione.penna
     val disegnaConDita: Boolean get() = stato.preferenze.disegnaConDita
 
-    fun alternaPenna() { if (inEsecuzione) return; penna = !penna }
-    fun scegliColore(c: Int) { colorePenna = c; evidenziatore = false }
-    fun alternaEvidenziatore() { evidenziatore = !evidenziatore }
-    fun aggiungiAnnotazione(a: Annotazione) { annotazioni += a; salvaAnnotazioni() }
-    fun annullaAnnotazione() { if (annotazioni.isNotEmpty()) { annotazioni.removeAt(annotazioni.lastIndex); salvaAnnotazioni() } }
-    fun cancellaAnnotazioni() { if (annotazioni.isNotEmpty()) { annotazioni.clear(); salvaAnnotazioni() } }
+    fun alternaPenna() { if (!inEsecuzione) pennaGestione.alterna() }
+    fun scegliColore(c: Int) = pennaGestione.scegliColore(c)
+    fun alternaEvidenziatore() = pennaGestione.alternaEvidenziatore()
+    fun aggiungiAnnotazione(a: Annotazione) = pennaGestione.aggiungi(a)
+    fun annullaAnnotazione() = pennaGestione.annulla()
+    fun cancellaAnnotazioni() = pennaGestione.cancella()
 
     /** Salva i tratti con la lezione e, se la lezione e' gia' in un notebook, li aggiorna anche nella nota. */
-    private fun salvaAnnotazioni() {
+    private fun salvaAnnotazioni(tratti: List<Annotazione>) {
         val l = lezione ?: return
-        val aggiornata = l.copy(annotazioni = annotazioni.toList())
+        val aggiornata = l.copy(annotazioni = tratti)
         lezione = aggiornata
         val nota = collocata
         scope.launch {
@@ -120,31 +105,8 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         }
     }
 
-    /** Se la voce non parte, qui c'e' il motivo: la lavagna lo mostra invece di restare muta. */
-    var avvisoVoce by mutableStateOf<String?>(null)
-        private set
-
-    @Volatile private var saltare = false
-    private var lavoro: Job? = null
-    private var richiesta: Job? = null
-    private var voceJob: Job? = null
-    private var neurale: VoceNeurale? = null
-    private var android: VoceAndroid? = null
-    private var voceAttiva: Voce? = null
-
-    private fun creaPad() = PadScrittura(contesto, stato.archivio, stato.preferenze)
-
-    val voceNeuraleInstallata: Boolean get() = VoceNeurale.pronta(app)
-
-    private fun scegliVoce(): Voce {
-        val v: Voce = if (VoceNeurale.pronta(app)) {
-            neurale ?: VoceNeurale(app).also { neurale = it }
-        } else {
-            android ?: VoceAndroid(app).also { android = it }
-        }
-        voceAttiva = v
-        return v
-    }
+    val avvisoVoce: String? get() = voce.avviso
+    val voceNeuraleInstallata: Boolean get() = voce.neuraleInstallata
 
     // ---- controlli
 
@@ -158,14 +120,10 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     fun alternaMuto() {
         muto = !muto
         prefs.impostaMuto(muto)
-        if (muto) voceJob?.cancel()
+        if (muto) riproduzione.fermaVoce()
     }
 
-    fun alternaPausa() {
-        if (!inEsecuzione) return
-        inPausa = !inPausa
-        if (inPausa) voceAttiva?.pausa() else voceAttiva?.riprendi()
-    }
+    fun alternaPausa() = riproduzione.alternaPausa()
 
     // ---- domande
 
@@ -184,14 +142,14 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         val base = if (aggiungi) lezione else null
         if (aggiungi && base == null) return
         richiesta?.cancel()
-        interrompi()
+        riproduzione.interrompi()
         errore = null
         info = null
-        quiz = null
+        gestioneQuiz.chiudi()
         spunti = emptyList()
         attesa = if (aggiungi) (ATTESE[modo] ?: "Preparo una spiegazione più semplice…") else "Preparo la lezione…"
-        penna = false
-        if (!aggiungi) { visibili.clear(); lezione = null; collocata = null; avvisoVoce = null; annotazioni.clear() }
+        pennaGestione.alternaPennaSpenta()
+        if (!aggiungi) { visibili.clear(); lezione = null; collocata = null; voce.azzeraAvviso(); pennaGestione.azzera() }
         val testoDomanda = d.ifEmpty { "Spiegami questo esercizio." }
         val canale = Channel<Passo>(Channel.UNLIMITED)
         val nuovi = ArrayList<Passo>()
@@ -238,7 +196,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
 
     /** "Non ho capito": rispiega l'ultimo passo in modo piu' semplice, accodandolo alla lavagna. */
     fun nonHoCapito() {
-        val p = passoCorrente ?: lezione?.passi?.lastOrNull() ?: return
+        val p = riproduzione.passoCorrente ?: lezione?.passi?.lastOrNull() ?: return
         val testo = (listOf(p.dire) + p.blocchi.flatMap { it.segmenti }).filter { it.isNotBlank() }.joinToString(" ").take(600)
         chiedi("Non ho capito questo passaggio: «$testo». Rispiegalo in modo più semplice, con un esempio concreto.", aggiungi = true)
     }
@@ -251,12 +209,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     }
 
     /** Salta: completa subito il passo che si sta scrivendo e passa al successivo. */
-    fun saltaPasso() {
-        if (!inEsecuzione) return
-        saltare = true
-        inPausa = false
-        voceJob?.cancel()
-    }
+    fun saltaPasso() = riproduzione.salta()
 
     /** Condivide il testo della lezione (messaggi, mail, appunti...). */
     fun condividi() {
@@ -285,29 +238,15 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     // ---- quiz di ripasso
 
     fun avviaQuiz() {
-        val l = lezione ?: return
-        if (quizInCaricamento || inEsecuzione) return
         val indirizzo = prefs.indirizzo
         if (indirizzo.isBlank()) { errore = "Imposta l'indirizzo del server in Impostazioni › Lezioni."; return }
-        quizInCaricamento = true
-        errore = null
-        scope.launch {
-            runCatching { ClienteLezioni.quiz(indirizzo, l) }
-                .onSuccess { quiz = StatoQuiz(it) }
-                .onFailure { e -> errore = "Non sono riuscito a preparare il quiz: ${e.message ?: e.javaClass.simpleName}" }
-            quizInCaricamento = false
-        }
+        if (inEsecuzione) return
+        gestioneQuiz.avvia()
     }
 
-    fun rispondi(i: Int) {
-        val q = quiz ?: return
-        if (q.scelta != null || q.finito) return
-        q.scelta = i
-        if (i == q.domande[q.indice].giusta) q.punti++
-    }
-
-    fun avanti() { quiz?.let { it.indice++; it.scelta = null } }
-    fun chiudiQuiz() { quiz = null }
+    fun rispondi(i: Int) = gestioneQuiz.rispondi(i)
+    fun avanti() = gestioneQuiz.avanti()
+    fun chiudiQuiz() = gestioneQuiz.chiudi()
 
     // ---- PDF
 
@@ -355,23 +294,19 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     // ---- riproduzione
 
     private fun interrompi() {
-        lavoro?.cancel()
-        voceJob?.cancel()
-        lavoro = null
-        inEsecuzione = false
-        inPausa = false
-        parlando = false
+        richiesta?.cancel()
+        riproduzione.interrompi()
     }
 
     private fun avvia(l: Lezione) {
         interrompi()
         visibili.clear()
         spunti = emptyList()
-        quiz = null
+        gestioneQuiz.chiudi()
         info = null
         lezione = l
-        annotazioni.clear(); annotazioni.addAll(l.annotazioni); penna = false
-        avvisoVoce = null
+        pennaGestione.carica(l.annotazioni); pennaGestione.alternaPennaSpenta()
+        voce.azzeraAvviso()
         if (collocata?.titolo != l.titolo) collocata = null
         val c = Channel<Passo>(Channel.UNLIMITED)
         l.passi.forEach { c.trySend(it) }
@@ -380,74 +315,14 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     }
 
     /** Legge i passi man mano che arrivano: la voce dice la frase mentre i blocchi si scrivono. */
-    private fun avviaRiproduzione(canale: ReceiveChannel<Passo>) {
-        inEsecuzione = true
-        inPausa = false
-        lavoro = scope.launch {
-            var voce = scegliVoce()
-            for (p in canale) {
-                passoCorrente = p
-                saltare = false
-                voceJob = launch {
-                    if (!muto && p.dire.isNotBlank()) {
-                        parlando = true
-                        try {
-                            try {
-                                voce.parla(p.dire, velocita)
-                                segnalaVoce(voce)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (t: Throwable) {
-                                // La voce neurale e' rotta: si annota il motivo e si ripiega su quella di Android.
-                                if (voce !is VoceNeurale) throw t
-                                VoceNeurale.ultimoErrore = "${t.javaClass.simpleName}: ${t.message}"
-                                voce = android ?: VoceAndroid(app).also { android = it }
-                                voceAttiva = voce
-                                avvisoVoce = "La voce neurale non parte (${VoceNeurale.ultimoErrore}). Uso quella di Android."
-                                voce.parla(p.dire, velocita)
-                                segnalaVoce(voce)
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            // Un errore della voce non deve fermare la lezione: si scrive e si va avanti.
-                            avvisoVoce = "La voce non riesce a parlare: ${t.javaClass.simpleName}: ${t.message}"
-                        } finally { parlando = false }
-                    }
-                }
-                val scrittura = launch {
-                    for (b in p.blocchi) {
-                        val v = BloccoVisibile(b)
-                        visibili.add(v)
-                        for (i in 1..b.lunghezza) {
-                            if (saltare) { v.scritti = b.lunghezza; break }
-                            while (inPausa) delay(100)
-                            v.scritti = i
-                            delay((if (b.tipo == "title") 55L else if (b.composto) 16L else 42L).scaled())
-                        }
-                        if (!saltare) delay(250L.scaled())
-                    }
-                }
-                voceJob?.join()
-                scrittura.join()
-            }
-            inEsecuzione = false
+    private fun avviaRiproduzione(canale: Channel<Passo>) {
+        riproduzione.avvia(canale) {
             lezione?.let { l ->
                 spunti = l.spunti
                 // Finita la lezione, una volta sola per lezione, si chiede dove metterla.
                 if (giaChiesto.add(l.id)) chiediDove = true
             }
         }
-    }
-
-    /** Dopo una frase: se la voce ha avuto un problema, lo si annota per mostrarlo. */
-    private fun segnalaVoce(voce: Voce) {
-        val problema = when (voce) {
-            is VoceNeurale -> VoceNeurale.ultimoErrore?.let { "La voce neurale ha un problema: $it" }
-            is VoceAndroid -> voce.problema
-            else -> null
-        }
-        if (problema != null) avvisoVoce = problema
     }
 
     // ---- notebook
@@ -512,8 +387,6 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         )
     }
 
-    private fun Long.scaled(): Long = (this / velocita).toLong().coerceAtLeast(5L)
-
     /** Rilegge con la voce la lezione che e' sulla lavagna. */
     fun rileggi() { lezione?.let { avvia(it) } }
 
@@ -523,16 +396,16 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     fun apri(l: Lezione) {
         richiesta?.cancel()
         attesa = null
-        interrompi()
+        riproduzione.interrompi()
         errore = null
-        quiz = null
+        gestioneQuiz.chiudi()
         info = null
-        passoCorrente = null
+        riproduzione.dimenticaPasso()
         visibili.clear()
         lezione = l
-        annotazioni.clear(); annotazioni.addAll(l.annotazioni); penna = false
+        pennaGestione.carica(l.annotazioni); pennaGestione.alternaPennaSpenta()
         collocata = null
-        avvisoVoce = null
+        voce.azzeraAvviso()
         for (p in l.passi) for (b in p.blocchi) visibili.add(BloccoVisibile(b).also { it.scritti = b.lunghezza })
         spunti = l.spunti
     }
@@ -541,25 +414,24 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
 
     /** Lavagna vuota per una lezione nuova (senza toccare quelle salvate). */
     fun svuota() {
-        richiesta?.cancel(); attesa = null; interrompi()
-        errore = null; quiz = null; info = null; passoCorrente = null
-        visibili.clear(); lezione = null; collocata = null; avvisoVoce = null; spunti = emptyList()
-        annotazioni.clear(); penna = false
+        richiesta?.cancel(); attesa = null; riproduzione.interrompi()
+        errore = null; gestioneQuiz.chiudi(); info = null; riproduzione.dimenticaPasso()
+        visibili.clear(); lezione = null; collocata = null; voce.azzeraAvviso(); spunti = emptyList()
+        pennaGestione.azzera()
     }
 
     fun elimina(l: Lezione) {
         scope.launch {
             archivio.elimina(l.id)
-            if (lezione?.id == l.id) { richiesta?.cancel(); attesa = null; interrompi(); visibili.clear(); lezione = null; spunti = emptyList() }
+            if (lezione?.id == l.id) { richiesta?.cancel(); attesa = null; riproduzione.interrompi(); visibili.clear(); lezione = null; spunti = emptyList() }
             salvate = archivio.elenco()
         }
     }
 
     fun chiudi() {
         richiesta?.cancel()
-        interrompi()
+        riproduzione.interrompi()
         scope.cancel()
-        neurale?.chiudi()
-        android?.chiudi()
+        voce.chiudi()
     }
 }

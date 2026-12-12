@@ -11,6 +11,7 @@ import java.io.File
  */
 class ArchivioLezioni(context: Context, radice: File) {
     private val cartella = File(radice, "lezioni").apply { mkdirs() }
+    private val indice = IndiceNotaLezione(File(cartella, NOME_INDICE))
 
     init {
         // Dove stavano prima (files/lezioni): si spostano qui una volta sola.
@@ -25,7 +26,7 @@ class ArchivioLezioni(context: Context, radice: File) {
     }
 
     suspend fun elenco(): List<Lezione> = withContext(Dispatchers.IO) {
-        cartella.listFiles { f -> f.extension == "json" }.orEmpty()
+        cartella.listFiles { f -> f.extension == "json" && f.name != NOME_INDICE }.orEmpty()
             .mapNotNull { f -> runCatching { Lezione.daJson(f.readText()) }.getOrNull() }
             .sortedByDescending { it.creata }
     }
@@ -36,22 +37,49 @@ class ArchivioLezioni(context: Context, radice: File) {
 
     /** L'id della lezione da cui e' nata la nota [notaId], se c'e' ancora. */
     suspend fun idPerNota(notaId: String): String? = withContext(Dispatchers.IO) {
+        indice.lezioneDi(notaId)?.takeIf { File(cartella, "$it.json").isFile }
+            ?: cercaScansionando(notaId)
+    }
+
+    /** Le lezioni piu' vecchie non sono nell'indice: una scansione lo ricostruisce. */
+    private fun cercaScansionando(notaId: String): String? {
         // Prima un controllo sul testo grezzo: solo le lezioni che nominano la nota vengono interpretate.
         val chiave = "\"$notaId\""
-        cartella.listFiles { f -> f.extension == "json" }.orEmpty().firstNotNullOfOrNull { f ->
+        val trovate = HashMap<String, String>()
+        val trovata = cartella.listFiles { f -> f.extension == "json" && f.name != NOME_INDICE }.orEmpty()
+            .firstNotNullOfOrNull { f ->
+                runCatching {
+                    val testo = f.readText()
+                    if (chiave !in testo) null else Lezione.daJson(testo).takeIf { notaId in it.note }?.id
+                }.getOrNull()
+            }
+        // Col senso del tiro: mentre guardiamo, registriamo tutti i collegamenti che incontriamo.
+        cartella.listFiles { f -> f.extension == "json" && f.name != NOME_INDICE }.orEmpty().forEach { f ->
             runCatching {
                 val testo = f.readText()
-                if (chiave !in testo) null else Lezione.daJson(testo).takeIf { notaId in it.note }?.id
-            }.getOrNull()
+                val l = Lezione.daJson(testo)
+                l.note.forEach { n -> trovate[n] = l.id }
+            }
         }
+        if (trovate.isNotEmpty()) indice.aggiungiTutte(trovate)
+        return trovata
     }
 
     suspend fun salva(l: Lezione) = withContext(Dispatchers.IO) {
         val temp = File(cartella, "${l.id}.tmp")
         temp.writeText(l.toJson())
         temp.renameTo(File(cartella, "${l.id}.json"))
+        if (l.note.isNotEmpty()) indice.aggiungiTutte(l.note.associateWith { l.id })
         Unit
     }
 
-    suspend fun elimina(id: String) = withContext(Dispatchers.IO) { File(cartella, "$id.json").delete() }
+    suspend fun elimina(id: String) = withContext(Dispatchers.IO) {
+        File(cartella, "$id.json").delete()
+        indice.eliminaLezione(id)
+        Unit
+    }
+
+    private companion object {
+        const val NOME_INDICE = "indice-note.json"
+    }
 }
