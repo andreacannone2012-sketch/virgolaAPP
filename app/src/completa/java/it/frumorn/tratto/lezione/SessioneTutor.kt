@@ -253,7 +253,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
                             lezione = Lezione(
                                 id = base?.id ?: lezione?.id ?: Lezione.nuovoId(),
                                 titolo = titolo.ifBlank { "Lezione" },
-                                domanda = base?.domanda ?: testo,
+                                domanda = base?.domanda ?: testo.ifBlank { "Spiegazione da foto" },
                                 creata = base?.creata ?: System.currentTimeMillis(),
                                 passi = (base?.passi.orEmpty() + nuoviPassi).toList(),
                                 spunti = spuntiFinali,
@@ -294,11 +294,13 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
                 }
                 throw e
             } catch (e: Throwable) {
-                errore = e.message ?: "Non sono riuscito a completare la spiegazione."
-                val parziale = lezione
-                if (parziale != null && parziale.passi.isNotEmpty()) {
-                    runCatching { withContext(Dispatchers.IO) { archivio.salva(parziale) } }
-                    ricaricaElenco()
+                if (numeroRichiesta == generazioneRichiesta) {
+                    errore = e.message ?: "Non sono riuscito a completare la spiegazione."
+                    val parziale = lezione
+                    if (parziale != null && parziale.passi.isNotEmpty()) {
+                        runCatching { withContext(Dispatchers.IO) { archivio.salva(parziale) } }
+                        ricaricaElenco()
+                    }
                 }
             } finally {
                 if (numeroRichiesta == generazioneRichiesta) inCaricamento = false
