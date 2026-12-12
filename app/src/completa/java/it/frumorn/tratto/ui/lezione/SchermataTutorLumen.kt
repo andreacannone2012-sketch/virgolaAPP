@@ -67,7 +67,7 @@ import java.util.Locale
 
 private data class CorsoLumenUi(val id: String, val titolo: String, val descrizione: String)
 private data class SessioneLumenUi(val id: String, val titolo: String, val obiettivo: String)
-private data class SchedaLumenUi(val stepId: Int, val titolo: String, val markdown: String)
+private data class SchedaLumenUi(val stepId: Int, val titolo: String, val markdown: String, val gateStepId: Int? = null, val revealed: Boolean = true)
 private data class DomandaLumenUi(val stepId: Int, val testo: String, val opzioni: List<String>)
 
 /**
@@ -108,6 +108,15 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
     var rispostaSelezionata by remember { mutableIntStateOf(-1) }
     val schede = remember { mutableStateListOf<SchedaLumenUi>() }
     val noteStato = remember { mutableStateListOf<String>() }
+
+    fun rivelaSchede(stepId: Int) {
+        schede.indices.forEach { index ->
+            val scheda = schede[index]
+            if (!scheda.revealed && scheda.gateStepId == stepId) {
+                schede[index] = scheda.copy(revealed = true)
+            }
+        }
+    }
 
     fun rilasciaPlayer() {
         runCatching { player?.stop() }
@@ -332,6 +341,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                     is AzioneLumen.SegmentoVoce -> {
                                                         activeMarks = a.allineamento.sortedBy { it.inizioMs }
                                                         if (a.url.isNullOrBlank() || a.saltato) {
+                                                            rivelaSchede(a.stepId)
                                                             sottotitolo = testoVoce
                                                             scope.launch { delay(a.durataMs.coerceIn(250, 15000).toLong()); live.confermaAzione(a.stepId) }
                                                         } else {
@@ -340,6 +350,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                             player = media
                                                             media.setOnPreparedListener {
                                                                 durata = it.duration.takeIf { d -> d > 0 } ?: a.durataMs
+                                                                rivelaSchede(a.stepId)
                                                                 if (velocita != 1f) runCatching { it.setPlaybackParams(android.media.PlaybackParams().setSpeed(velocita)) }
                                                                 inRiproduzione = true
                                                                 it.start()
@@ -353,6 +364,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                             media.setOnErrorListener { mp, _, _ ->
                                                                 inRiproduzione = false
                                                                 errore = "Audio non riproducibile: controllo il collegamento al server."
+                                                                rivelaSchede(a.stepId)
                                                                 live.confermaAzione(a.stepId)
                                                                 runCatching { mp.release() }
                                                                 player = null
@@ -360,19 +372,20 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                             }
                                                             val url = ClienteLumen.urlAsset(endpoint, a.url)
                                                             runCatching { media.setDataSource(url); media.prepareAsync() }
-                                                                .onFailure {
+                                                                 .onFailure {
                                                                     errore = it.message
+                                                                    rivelaSchede(a.stepId)
                                                                     live.confermaAzione(a.stepId)
                                                                     rilasciaPlayer()
                                                                 }
                                                         }
                                                     }
                                                     is AzioneLumen.Scheda -> {
-                                                        schede.add(SchedaLumenUi(a.stepId, a.titolo, a.markdown))
+                                                        schede.add(SchedaLumenUi(a.stepId, a.titolo, a.markdown, a.gate, a.gate == null))
                                                         if (a.richiedeConferma) ackDaInviare = a.stepId
                                                     }
                                                     is AzioneLumen.Grafico -> {
-                                                        schede.add(SchedaLumenUi(a.stepId, a.titolo, "Diagramma\n${a.mermaid}"))
+                                                        schede.add(SchedaLumenUi(a.stepId, a.titolo, "Diagramma\n${a.mermaid}", a.gate, a.gate == null))
                                                         if (a.richiedeConferma) ackDaInviare = a.stepId
                                                     }
                                                     is AzioneLumen.Domanda -> {
@@ -381,7 +394,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                     }
                                                     is AzioneLumen.NuovaPagina -> { schede.add(SchedaLumenUi(a.stepId, a.titolo, "")); if (a.richiedeConferma) ackDaInviare = a.stepId }
                                                     is AzioneLumen.Illustrazione -> {
-                                                        schede.add(SchedaLumenUi(a.stepId, a.didascalia.ifBlank { "Illustrazione" }, a.urlImmagine ?: "Illustrazione disponibile sul server"))
+                                                        schede.add(SchedaLumenUi(a.stepId, a.didascalia.ifBlank { "Illustrazione" }, a.urlImmagine ?: a.svg ?: "Illustrazione disponibile sul server", a.gate, a.gate == null))
                                                         if (a.richiedeConferma) ackDaInviare = a.stepId
                                                     }
                                                     is AzioneLumen.WidgetInPreparazione -> {
@@ -548,11 +561,15 @@ private fun LavagnaLumen(schede: List<SchedaLumenUi>, modifier: Modifier = Modif
             items(schede, key = { it.stepId }) { scheda ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(scheda.titolo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        if (scheda.markdown.startsWith("Diagramma\n")) {
-                            DiagrammaMermaid(scheda.markdown.substringAfter("Diagramma\n"))
+                        if (!scheda.revealed) {
+                            Text("Il tutor mostrerà questo contenuto al momento giusto.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
-                            Text(scheda.markdown, style = MaterialTheme.typography.bodyLarge)
+                            Text(scheda.titolo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            if (scheda.markdown.startsWith("Diagramma\n")) {
+                                DiagrammaMermaid(scheda.markdown.substringAfter("Diagramma\n"))
+                            } else {
+                                Text(scheda.markdown, style = MaterialTheme.typography.bodyLarge)
+                            }
                         }
                     }
                 }
