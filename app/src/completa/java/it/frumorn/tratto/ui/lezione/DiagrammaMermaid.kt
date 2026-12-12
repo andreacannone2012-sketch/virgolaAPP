@@ -42,15 +42,18 @@ internal object ParserDiagrammaMermaid {
             val rettangolo = match.groupValues[2]
             val decisione = match.groupValues[3]
             val tondo = match.groupValues[4]
+            val labelEsplicita = sequenceOf(rettangolo, decisione, tondo).firstOrNull { it.isNotBlank() }
+            val precedente = nodi[id]
+            // Un riferimento successivo al solo ID (es. B --> C) non deve cancellare
+            // la forma e l'etichetta già dichiarate in B{Decisione}.
+            if (labelEsplicita.isNullOrBlank() && precedente != null) return id
             val forma = when {
                 decisione.isNotBlank() -> FormaNodo.DECISIONE
                 tondo.isNotBlank() -> FormaNodo.TONDO
                 else -> FormaNodo.RETTANGOLO
             }
-            val label = sequenceOf(rettangolo, decisione, tondo).firstOrNull { it.isNotBlank() } ?: id
-            val precedente = nodi[id]
+            val label = labelEsplicita ?: id
             nodi[id] = NodoDiagramma(id, label.trim().replace("<br/>", " ").replace("<br>", " "), forma)
-            if (precedente != null && label.isBlank()) nodi[id] = precedente
             return id
         }
 
