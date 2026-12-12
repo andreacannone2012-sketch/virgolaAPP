@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -324,9 +325,9 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                 is MessaggioLumen.Azione -> {
                                                     ultimoStepId = messaggio.valore.stepId
                                                     when (val a = messaggio.valore) {
-                                                    is AzioneLumen.Narrazione -> { testoVoce = a.testo; sottotitolo = a.testo }
+                                                    is AzioneLumen.Narrazione -> { activeMarks = emptyList(); testoVoce = a.testo; sottotitolo = a.testo }
                                                     is AzioneLumen.SegmentoVoce -> {
-                                                        activeMarks = a.allineamento
+                                                        activeMarks = a.allineamento.sortedBy { it.inizioMs }
                                                         if (a.url.isNullOrBlank() || a.saltato) {
                                                             sottotitolo = testoVoce
                                                             scope.launch { delay(a.durataMs.coerceIn(250, 15000).toLong()); live.confermaAzione(a.stepId) }
@@ -335,7 +336,8 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                             val media = MediaPlayer()
                                                             player = media
                                                             media.setOnPreparedListener {
-                                                                durata = it.duration.coerceAtLeast(a.durataMs)
+                                                                durata = it.duration.takeIf { d -> d > 0 } ?: a.durataMs
+                                                                if (velocita != 1f) runCatching { it.playbackParams = android.media.PlaybackParams().setSpeed(velocita) }
                                                                 inRiproduzione = true
                                                                 it.start()
                                                             }
@@ -448,50 +450,48 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                 )
                 Text("Voce · ${String.format(Locale.ITALY, "%d:%02d", posizione / 60000, (posizione / 1000) % 60)} / ${String.format(Locale.ITALY, "%d:%02d", durata / 60000, (durata / 1000) % 60)}", style = MaterialTheme.typography.labelSmall)
             }
-            Surface(
-                Modifier.weight(1f).fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                LazyColumn(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (schede.isEmpty()) item { Text("La lavagna si sta preparando…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    items(schede, key = { it.stepId }) { scheda ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(scheda.titolo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(scheda.markdown, style = MaterialTheme.typography.bodyLarge)
-                            }
-                        }
-                    }
-                }
-            }
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Spiegazione del tutor", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Text(sottotitolo.ifBlank { testoVoce.ifBlank { "In attesa della spiegazione…" } }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                }
-            }
-            domanda?.let { q ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(q.testo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        q.opzioni.forEachIndexed { index, opzione ->
-                            OutlinedButton(onClick = { rispostaSelezionata = index }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (rispostaSelezionata == index) "✓  $opzione" else opzione)
-                            }
-                        }
-                        Button(
-                            onClick = {
-                                val qCorrente = domanda ?: return@Button
-                                sessioneLive?.rispondi(qCorrente.stepId, indice = rispostaSelezionata)
-                                domanda = null
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val layoutTablet = maxWidth >= 840.dp
+                if (layoutTablet) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LavagnaLumen(schede, Modifier.weight(1.7f).fillMaxHeight())
+                        PannelloTutorLumen(
+                            sottotitolo = sottotitolo.ifBlank { testoVoce },
+                            domanda = domanda,
+                            rispostaSelezionata = rispostaSelezionata,
+                            onSelezionaRisposta = { rispostaSelezionata = it },
+                            onConfermaRisposta = {
+                                val qCorrente = domanda
+                                if (qCorrente != null && rispostaSelezionata >= 0) {
+                                    sessioneLive?.rispondi(qCorrente.stepId, indice = rispostaSelezionata)
+                                    domanda = null
+                                }
                             },
-                            enabled = rispostaSelezionata >= 0,
-                        ) { Text("Conferma risposta") }
+                            ultimaNota = noteStato.lastOrNull(),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LavagnaLumen(schede, Modifier.weight(1f).fillMaxWidth())
+                        PannelloTutorLumen(
+                            sottotitolo = sottotitolo.ifBlank { testoVoce },
+                            domanda = domanda,
+                            rispostaSelezionata = rispostaSelezionata,
+                            onSelezionaRisposta = { rispostaSelezionata = it },
+                            onConfermaRisposta = {
+                                val qCorrente = domanda
+                                if (qCorrente != null && rispostaSelezionata >= 0) {
+                                    sessioneLive?.rispondi(qCorrente.stepId, indice = rispostaSelezionata)
+                                    domanda = null
+                                }
+                            },
+                            ultimaNota = noteStato.lastOrNull(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
-            if (noteStato.isNotEmpty()) Text(noteStato.last(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = {
                     if (inRiproduzione) { runCatching { player?.pause() }; inRiproduzione = false; sessioneLive?.pausa() }
@@ -522,6 +522,64 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                 ) { Text("Invia") }
             }
         }
+    }
+}
+
+
+@Composable
+private fun LavagnaLumen(schede: List<SchedaLumenUi>, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        LazyColumn(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (schede.isEmpty()) item {
+                Text("La lavagna si sta preparando…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(schede, key = { it.stepId }) { scheda ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(scheda.titolo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (scheda.markdown.startsWith("Diagramma\n")) {
+                            DiagrammaMermaid(scheda.markdown.substringAfter("Diagramma\n"))
+                        } else {
+                            Text(scheda.markdown, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PannelloTutorLumen(
+    sottotitolo: String,
+    domanda: DomandaLumenUi?,
+    rispostaSelezionata: Int,
+    onSelezionaRisposta: (Int) -> Unit,
+    onConfermaRisposta: () -> Unit,
+    ultimaNota: String?,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Spiegazione del tutor", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(sottotitolo.ifBlank { "In attesa della spiegazione…" }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+        }
+        domanda?.let { q ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(q.testo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    q.opzioni.forEachIndexed { index, opzione ->
+                        OutlinedButton(onClick = { onSelezionaRisposta(index) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (rispostaSelezionata == index) "✓  $opzione" else opzione)
+                        }
+                    }
+                    Button(onClick = onConfermaRisposta, enabled = rispostaSelezionata >= 0) { Text("Conferma risposta") }
+                }
+            }
+        }
+        ultimaNota?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
