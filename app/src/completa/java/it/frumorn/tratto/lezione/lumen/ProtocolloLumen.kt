@@ -127,7 +127,7 @@ sealed interface AzioneLumen {
     ) : AzioneLumen
 
     data class WidgetFallito(override val stepId: Int, val uid: Int, val motivo: String) : AzioneLumen
-    data class Riconoscimento(val stepId: Int, val concetto: String, val descrizione: String) : AzioneLumen
+    data class Riconoscimento(override val stepId: Int, val concetto: String, val descrizione: String) : AzioneLumen
     data class FinePasso(override val stepId: Int) : AzioneLumen
     data class Sconosciuta(override val stepId: Int, val tipo: String, val originale: JSONObject) : AzioneLumen
 }
