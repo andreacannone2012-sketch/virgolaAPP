@@ -68,6 +68,9 @@ data class Blocco(
 /** Una frase da dire ad alta voce e, nello stesso momento, i blocchi da scrivere. */
 data class Passo(val dire: String, val blocchi: List<Blocco>)
 
+/** Un messaggio della conversazione associata alla lezione. Ruoli: "user" e "assistant". */
+data class ScambioLezione(val ruolo: String, val testo: String)
+
 data class Lezione(
     val id: String,
     val titolo: String,
@@ -79,6 +82,8 @@ data class Lezione(
     val note: List<String> = emptyList(),
     /** I tratti di penna scritti sopra la lavagna. */
     val annotazioni: List<Annotazione> = emptyList(),
+    /** Conversazione completa: opzionale per mantenere leggibili i vecchi JSON. */
+    val conversazione: List<ScambioLezione> = emptyList(),
 ) {
     /** Tutto il testo della lezione, per chiedere al server un quiz di ripasso. */
     fun testoCompleto(): String = passi.joinToString("\n") { p ->
@@ -115,6 +120,7 @@ data class Lezione(
             .put("id", id).put("title", titolo).put("domanda", domanda).put("creata", creata)
             .put("steps", passiJson).put("followups", JSONArray(spunti)).put("note", JSONArray(note))
             .put("ann", JSONArray().also { a -> annotazioni.forEach { a.put(it.toJson()) } })
+            .put("chat", JSONArray().also { a -> conversazione.forEach { a.put(JSONObject().put("role", it.ruolo).put("text", it.testo)) } })
             .toString()
     }
 
@@ -212,6 +218,15 @@ data class Lezione(
                 spunti = spunti.take(3),
                 note = o.optJSONArray("note")?.let { a -> (0 until a.length()).map { a.optString(it, "") }.filter { it.isNotBlank() } }.orEmpty(),
                 annotazioni = o.optJSONArray("ann")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Annotazione::daJson) } }.orEmpty(),
+                conversazione = o.optJSONArray("chat")?.let { a ->
+                    (0 until a.length()).mapNotNull { i ->
+                        a.optJSONObject(i)?.let { msg ->
+                            val ruolo = msg.optString("role", "")
+                            val testo = msg.optString("text", "")
+                            if (ruolo.isNotBlank() && testo.isNotBlank()) ScambioLezione(ruolo, testo) else null
+                        }
+                    }
+                }.orEmpty(),
             )
         }
     }
