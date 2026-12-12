@@ -51,7 +51,7 @@ object ClienteLezioni {
      * La lezione a flusso: un evento per ogni passo, appena e' pronto. Con [immagine] (data URL JPEG) il server
      * spiega l'esercizio fotografato; con [aggiungi] chiede 2-4 passi da aggiungere a una lezione gia' in corso.
      */
-    fun flusso(indirizzo: String, domanda: String, argomento: String, immagine: String?, aggiungi: Boolean, modo: String = ""): Flow<Evento> = flow {
+    fun flusso(indirizzo: String, domanda: String, argomento: String, immagine: String?, aggiungi: Boolean, modo: String = "", cronologia: List<ScambioLezione> = emptyList()): Flow<Evento> = flow {
         val conn = URL(normalizza(indirizzo) + "/api/lesson-stream").openConnection() as HttpURLConnection
         // Annullando la richiesta la connessione si chiude subito: la lettura bloccata sulla riga successiva si sblocca.
         val alAnnullo = currentCoroutineContext()[Job]?.invokeOnCompletion { conn.disconnect() }
@@ -63,6 +63,9 @@ object ClienteLezioni {
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             val corpo = JSONObject().put("q", domanda).put("ctx", argomento).put("append", aggiungi)
             if (modo.isNotEmpty()) corpo.put("modo", modo)
+            if (cronologia.isNotEmpty()) corpo.put("history", org.json.JSONArray().also { a ->
+                cronologia.takeLast(12).forEach { m -> a.put(JSONObject().put("role", m.ruolo).put("text", m.testo)) }
+            })
             if (immagine != null) corpo.put("image", immagine)
             conn.outputStream.use { it.write(corpo.toString().toByteArray(Charsets.UTF_8)) }
             val codice = conn.responseCode
