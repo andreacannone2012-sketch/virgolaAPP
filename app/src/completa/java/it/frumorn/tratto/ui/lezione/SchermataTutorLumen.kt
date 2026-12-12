@@ -569,7 +569,7 @@ private fun LavagnaLumen(schede: List<SchedaLumenUi>, modifier: Modifier = Modif
                                 !scheda.svg.isNullOrBlank() -> IllustrazioneSvgLumen(scheda.svg)
                                 !scheda.imageUrl.isNullOrBlank() -> ImmagineRemotaLumen(scheda.imageUrl)
                                 scheda.markdown.startsWith("Diagramma\n") -> DiagrammaMermaid(scheda.markdown.substringAfter("Diagramma\n"))
-                                else -> Text(scheda.markdown, style = MaterialTheme.typography.bodyLarge)
+                                else -> MarkdownLumen(scheda.markdown)
                             }
                         }
                     }
