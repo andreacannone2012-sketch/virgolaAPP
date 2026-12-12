@@ -116,7 +116,12 @@ class ClienteLumen(
 
         fun urlHttp(indirizzo: String): String {
             val base = indirizzo.trim().trimEnd('/')
-            val conSchema = if (base.startsWith("http://") || base.startsWith("https://")) base else "http://$base"
+            val conSchema = when {
+                base.startsWith("https://") || base.startsWith("http://") -> base
+                base.startsWith("wss://") -> "https://" + base.removePrefix("wss://")
+                base.startsWith("ws://") -> "http://" + base.removePrefix("ws://")
+                else -> "http://$base"
+            }
             return conSchema.trimEnd('/')
         }
 
