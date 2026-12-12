@@ -83,4 +83,16 @@ class ProtocolloLumenTest {
         assertTrue(connected.llmDisponibile)
         assertEquals("edge", connected.motoreVoce)
     }
+
+    @Test
+    fun costruisceUrlHttpEWebSocketAncheConHostVpn() {
+        assertEquals("http://zima.local", ClienteLumen.urlHttp("zima.local"))
+        assertEquals("https://nas.example.test/base", ClienteLumen.urlHttp("https://nas.example.test/base/"))
+        assertEquals("ws://192.168.1.207:8000/api/v1/whiteboard/ws",
+            ClienteLumen.urlWebSocket("192.168.1.207:8000"))
+        assertEquals("wss://nas.example.test/lumen/api/v1/whiteboard/ws",
+            ClienteLumen.urlWebSocket("https://nas.example.test/lumen"))
+        assertEquals("wss://nas.example.test/api/v1/whiteboard/ws",
+            ClienteLumen.urlWebSocket("wss://nas.example.test"))
+    }
 }
