@@ -41,6 +41,10 @@ sealed interface MessaggioLumen {
 /** Azioni didattiche inviate dal runtime. Gli ID sono conservati per gli ACK. */
 sealed interface AzioneLumen {
     val stepId: Int
+    /** Il runtime attende action_step_complete dopo queste azioni. */
+    val richiedeConferma: Boolean
+        get() = this is SegmentoVoce || this is Scheda || this is Grafico ||
+            this is Illustrazione || this is WidgetGenerato || this is NuovaPagina
 
     data class Narrazione(override val stepId: Int, val testo: String) : AzioneLumen
     data class SegmentoVoce(
