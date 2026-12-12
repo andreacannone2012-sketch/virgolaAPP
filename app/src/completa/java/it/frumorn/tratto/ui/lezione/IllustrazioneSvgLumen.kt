@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import com.caverock.androidsvg.SVG
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withContext
 
 private data class StatoSvgLumen(val immagine: ImageBitmap? = null, val completato: Boolean = false)
 
@@ -94,7 +93,8 @@ internal fun ImmagineRemotaLumen(url: String, modifier: Modifier = Modifier) {
                 }
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                val sample = maxOf(1, maxOf(bounds.outWidth / 2048, bounds.outHeight / 2048))
+                var sample = 1
+                while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
                 val bitmap = BitmapFactory.decodeByteArray(
                     bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample },
                 ) ?: error("Formato immagine non supportato")
