@@ -15,3 +15,4 @@ docs/research/img/
 .claude/
 docs/research/privato/
 __pycache__/
+.env
