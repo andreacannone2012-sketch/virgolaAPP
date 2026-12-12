@@ -2,6 +2,9 @@ package it.frumorn.tratto.ui.lezione
 
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
+import java.net.URL
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +22,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.caverock.androidsvg.SVG
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withContext
 
 private data class StatoSvgLumen(val immagine: ImageBitmap? = null, val completato: Boolean = false)
@@ -53,6 +57,63 @@ internal fun IllustrazioneSvgLumen(svg: String, modifier: Modifier = Modifier) {
             )
             stato.completato -> Text(
                 "Illustrazione non disponibile",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> CircularProgressIndicator()
+        }
+    }
+}
+
+
+/** Carica immagini raster restituite dal server con limiti di tempo e dimensione. */
+@Composable
+internal fun ImmagineRemotaLumen(url: String, modifier: Modifier = Modifier) {
+    val stato = produceState(StatoSvgLumen(), url) {
+        val immagine = withContext(Dispatchers.IO) {
+            runCatching {
+                val parsed = URL(url)
+                require(parsed.protocol == "https" || parsed.protocol == "http") { "Protocollo immagine non valido" }
+                val connection = parsed.openConnection().apply {
+                    connectTimeout = 8_000
+                    readTimeout = 15_000
+                    useCaches = true
+                }
+                val bytes = connection.getInputStream().use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8 * 1024)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 12 * 1024 * 1024) { "Immagine troppo grande" }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                val sample = maxOf(1, maxOf(bounds.outWidth / 2048, bounds.outHeight / 2048))
+                val bitmap = BitmapFactory.decodeByteArray(
+                    bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample },
+                ) ?: error("Formato immagine non supportato")
+                bitmap.asImageBitmap()
+            }.getOrNull()
+        }
+        value = StatoSvgLumen(immagine, completato = true)
+    }.value
+
+    Box(modifier.fillMaxWidth().heightIn(min = 96.dp, max = 360.dp), contentAlignment = Alignment.Center) {
+        when {
+            stato.immagine != null -> Image(
+                bitmap = stato.immagine,
+                contentDescription = "Illustrazione della lezione",
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                contentScale = ContentScale.Fit,
+            )
+            stato.completato -> Text(
+                "Immagine non disponibile",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
