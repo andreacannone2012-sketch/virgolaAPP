@@ -284,7 +284,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
                 val finale = Lezione(
                     id = precedente?.id ?: lezione?.id ?: Lezione.nuovoId(),
                     titolo = titolo.ifBlank { "Lezione" },
-                    domanda = precedente?.domanda ?: testo,
+                    domanda = precedente?.domanda ?: testo.ifBlank { "Spiegazione da foto" },
                     creata = precedente?.creata ?: System.currentTimeMillis(),
                     passi = tutti,
                     spunti = spuntiFinali,
