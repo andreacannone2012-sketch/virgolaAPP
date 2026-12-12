@@ -366,7 +366,7 @@ private fun RecentiTutor(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -388,7 +388,7 @@ private fun WorkspaceTutor(
     onPdf: (String) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-        val largo = maxWidth >= 900.dp
+        val largo = maxWidth >= 760.dp && maxHeight >= 500.dp
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Surface(
                 Modifier.fillMaxWidth(),
