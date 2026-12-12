@@ -20,6 +20,9 @@ import java.util.concurrent.TimeUnit
 class ClienteLumen(
     private val http: OkHttpClient = clientPredefinito,
 ) {
+    private val websocketClient = http.newBuilder()
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
     interface Ascoltatore {
         fun connesso()
         fun messaggio(messaggio: MessaggioLumen)
@@ -39,7 +42,7 @@ class ClienteLumen(
             builder.addHeader("Cookie", "lumen_learner=$learnerId")
         }
         val richiesta = builder.build()
-        val socket = http.newWebSocket(richiesta, object : WebSocketListener() {
+        val socket = websocketClient.newWebSocket(richiesta, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 ascoltatore.connesso()
             }
@@ -127,7 +130,6 @@ class ClienteLumen(
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
-            .callTimeout(60, TimeUnit.SECONDS)
             .pingInterval(25, TimeUnit.SECONDS)
             .build()
 
