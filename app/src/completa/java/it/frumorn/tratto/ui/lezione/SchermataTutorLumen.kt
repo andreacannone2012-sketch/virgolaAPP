@@ -424,11 +424,11 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                         val media = MediaPlayer()
                                                         player = media
                                                         media.setOnPreparedListener { inRiproduzione = true; it.start() }
-                                                        media.setOnCompletionListener { inRiproduzione = false; runCatching { it.release() }; player = null; live.riprendiDopoInterruzione() }
-                                                        media.setOnErrorListener { mp, _, _ -> runCatching { mp.release() }; player = null; live.riprendiDopoInterruzione(); true }
+                                                        media.setOnCompletionListener { inRiproduzione = false; runCatching { it.release() }; player = null }
+                                                        media.setOnErrorListener { mp, _, _ -> runCatching { mp.release() }; player = null; true }
                                                         runCatching { media.setDataSource(ClienteLumen.urlAsset(endpoint, url)); media.prepareAsync() }
-                                                            .onFailure { live.riprendiDopoInterruzione(); rilasciaPlayer() }
-                                                    } else live.riprendiDopoInterruzione()
+                                                             .onFailure { rilasciaPlayer() }
+                                                    } else Unit
                                                 }
                                                 is MessaggioLumen.InterruzioneConclusa -> live.riprendiDopoInterruzione()
                                                 is MessaggioLumen.InterruzionePronta -> stato = "Puoi fare una domanda al tutor."
