@@ -58,13 +58,14 @@ internal object ParserDiagrammaMermaid {
             .filter { it.isNotBlank() && !it.startsWith("flowchart", true) && !it.startsWith("graph ", true) }
             .forEach { line ->
                 if (line.contains("-->") || line.contains("---")) {
-                    val parts = Regex("""\s*(?:-->|---)\s*""").split(line)
+                    val edgeLabel = Regex("""\|([^|]+)\|""").find(line)?.groupValues?.get(1)?.trim()
+                    val withoutLabel = line.replace(Regex("""\|[^|]*\|"""), " ")
+                    val parts = Regex("""\s*(?:-->|---)\s*""").split(withoutLabel)
                     if (parts.size >= 2) {
                         val ids = parts.mapNotNull { part ->
                             val match = token.find(part) ?: return@mapNotNull null
                             registra(match)
                         }
-                        val edgeLabel = Regex("""\|([^|]+)\|""").find(line)?.groupValues?.get(1)?.trim()
                         ids.zipWithNext().forEach { (from, to) ->
                             collegamenti += CollegamentoDiagramma(from, to, edgeLabel)
                         }
@@ -113,14 +114,23 @@ internal fun DiagrammaMermaid(sorgente: String, modifier: Modifier = Modifier) {
             modello.collegamenti.forEach { edge ->
                 val from = center(edge.da)
                 val to = center(edge.a)
-                val start = Offset(from.x, from.y + if (to.y >= from.y) nodeHeight * scale / 2 else -nodeHeight * scale / 2)
-                val end = Offset(to.x, to.y - if (to.y >= from.y) nodeHeight * scale / 2 else -nodeHeight * scale / 2)
+                val horizontal = kotlin.math.abs(to.x - from.x) > kotlin.math.abs(to.y - from.y)
+                val forward = if (horizontal) to.x >= from.x else to.y >= from.y
+                val sign = if (forward) 1f else -1f
+                val start = if (horizontal) Offset(from.x + sign * nodeWidth * scale / 2, from.y)
+                    else Offset(from.x, from.y + sign * nodeHeight * scale / 2)
+                val end = if (horizontal) Offset(to.x - sign * nodeWidth * scale / 2, to.y)
+                    else Offset(to.x, to.y - sign * nodeHeight * scale / 2)
                 drawLine(scheme.outline, start, end, strokeWidth = 1.6f)
-                val direction = if (end.y >= start.y) 1f else -1f
                 val arrow = Path().apply {
                     moveTo(end.x, end.y)
-                    lineTo(end.x - 5f, end.y - direction * 8f)
-                    lineTo(end.x + 5f, end.y - direction * 8f)
+                    if (horizontal) {
+                        lineTo(end.x - sign * 8f, end.y - 5f)
+                        lineTo(end.x - sign * 8f, end.y + 5f)
+                    } else {
+                        lineTo(end.x - 5f, end.y - sign * 8f)
+                        lineTo(end.x + 5f, end.y - sign * 8f)
+                    }
                     close()
                 }
                 drawPath(arrow, scheme.outline)
