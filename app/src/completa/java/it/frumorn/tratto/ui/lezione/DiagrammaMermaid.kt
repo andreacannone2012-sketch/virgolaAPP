@@ -145,20 +145,38 @@ internal fun DiagrammaMermaid(sorgente: String, modifier: Modifier = Modifier) {
                 val top = p.y * scale
                 val width = nodeWidth * scale
                 val height = nodeHeight * scale
-                val radius = if (node.forma == FormaNodo.DECISIONE) 5f else 13f
-                drawRoundRect(
-                    color = scheme.primaryContainer,
-                    topLeft = Offset(left, top),
-                    size = Size(width, height),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
-                )
-                drawRoundRect(
-                    color = scheme.outlineVariant,
-                    topLeft = Offset(left, top),
-                    size = Size(width, height),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
-                    style = Stroke(width = 1.2f),
-                )
+                when (node.forma) {
+                    FormaNodo.DECISIONE -> {
+                        val diamond = Path().apply {
+                            moveTo(left + width / 2f, top)
+                            lineTo(left + width, top + height / 2f)
+                            lineTo(left + width / 2f, top + height)
+                            lineTo(left, top + height / 2f)
+                            close()
+                        }
+                        drawPath(diamond, scheme.primaryContainer)
+                        drawPath(diamond, scheme.outlineVariant, style = Stroke(width = 1.2f))
+                    }
+                    FormaNodo.TONDO -> {
+                        drawOval(scheme.primaryContainer, topLeft = Offset(left, top), size = Size(width, height))
+                        drawOval(scheme.outlineVariant, topLeft = Offset(left, top), size = Size(width, height), style = Stroke(width = 1.2f))
+                    }
+                    FormaNodo.RETTANGOLO -> {
+                        drawRoundRect(
+                            color = scheme.primaryContainer,
+                            topLeft = Offset(left, top),
+                            size = Size(width, height),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(13f, 13f),
+                        )
+                        drawRoundRect(
+                            color = scheme.outlineVariant,
+                            topLeft = Offset(left, top),
+                            size = Size(width, height),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(13f, 13f),
+                            style = Stroke(width = 1.2f),
+                        )
+                    }
+                }
                 val label = textMeasurer.measure(
                     node.etichetta,
                     style = style,
