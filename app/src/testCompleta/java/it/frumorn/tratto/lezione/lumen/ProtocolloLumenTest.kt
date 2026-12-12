@@ -107,4 +107,16 @@ class ProtocolloLumenTest {
             ClienteLumen.urlAsset("https://nas.example.test/lumen", "https://cdn.example.test/audio.mp3"),
         )
     }
+
+    @Test
+    fun distingueLeAzioniCheRichiedonoAckDalRuntime() {
+        val audio = ParserLumen.leggi(
+            """{"type":"tts_segment","step_id":1,"duration_ms":1000}"""
+        ) as MessaggioLumen.Azione
+        val speak = ParserLumen.leggi(
+            """{"type":"speak","step_id":1,"spoken_text":"Inizio"}"""
+        ) as MessaggioLumen.Azione
+        assertTrue(audio.valore.richiedeConferma)
+        assertFalse(speak.valore.richiedeConferma)
+    }
 }
