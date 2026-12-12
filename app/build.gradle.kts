@@ -100,6 +100,7 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.androidx.work.runtime.ktx)
     "completaImplementation"(libs.okhttp)
+    "completaImplementation"(libs.androidsvg)
 
     // Solo nella versione completa: librerie Google non libere.
     "completaImplementation"(libs.mlkit.digital.ink)
