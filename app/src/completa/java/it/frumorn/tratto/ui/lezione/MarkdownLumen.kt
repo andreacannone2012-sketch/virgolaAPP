@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -24,12 +25,12 @@ internal fun MarkdownLumen(contenuto: String) {
                 val trim = riga.trim()
                 when {
                     trim.startsWith("```") -> bloccoCodice = !bloccoCodice
-                    bloccoCodice -> pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0x14000000))) {
+                    bloccoCodice -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0x14000000))) {
                         append(riga)
                     }
-                    trim.startsWith("### ") -> pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 16.sp)) { append(trim.removePrefix("### ")) }
-                    trim.startsWith("## ") -> pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 18.sp)) { append(trim.removePrefix("## ")) }
-                    trim.startsWith("# ") -> pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 21.sp)) { append(trim.removePrefix("# ")) }
+                    trim.startsWith("### ") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 16.sp)) { append(trim.removePrefix("### ")) }
+                    trim.startsWith("## ") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 18.sp)) { append(trim.removePrefix("## ")) }
+                    trim.startsWith("# ") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 21.sp)) { append(trim.removePrefix("# ")) }
                     trim.startsWith("- ") || trim.startsWith("* ") -> {
                         append("• ")
                         appendInlineMarkdown(trim.drop(2))
@@ -37,11 +38,11 @@ internal fun MarkdownLumen(contenuto: String) {
                     Regex("""^\d+\.\s+""").containsMatchIn(trim) -> {
                         val match = Regex("""^(\d+\.\s+)(.*)$""").find(trim)
                         if (match != null) {
-                            pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(match.groupValues[1]) }
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(match.groupValues[1]) }
                             appendInlineMarkdown(match.groupValues[2])
                         } else append(trim)
                     }
-                    trim.startsWith("> ") -> pushStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) {
+                    trim.startsWith("> ") -> withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) {
                         append(trim.removePrefix("> "))
                     }
                     else -> appendInlineMarkdown(riga)
@@ -60,8 +61,8 @@ private fun androidx.compose.ui.text.AnnotatedString.Builder.appendInlineMarkdow
         if (match.range.first > cursor) append(testo.substring(cursor, match.range.first))
         val contenuto = match.groupValues.drop(1).firstOrNull { it.isNotEmpty() }.orEmpty()
         when {
-            match.value.startsWith("~~") -> pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(contenuto) }
-            else -> pushStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(contenuto) }
+            match.value.startsWith("~~") -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(contenuto) }
+            else -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(contenuto) }
         }
         cursor = match.range.last + 1
     }
