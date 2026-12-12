@@ -132,6 +132,11 @@ import java.util.Date
  */
 @Composable
 fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
+    var usaLumen by rememberSaveable { mutableStateOf(false) }
+    if (usaLumen) {
+        SchermataTutorLumen(onEsci = { usaLumen = false })
+        return
+    }
     val contesto = LocalContext.current
     val s = remember { SessioneLezione(contesto, stato) }
     DisposableEffect(s) { onDispose { s.chiudi() } }
@@ -169,7 +174,7 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
             else Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
         ) {
             val barra: @Composable () -> Unit = {
-                BarraLezione(s, onElenco = { vaiAElenco() }, onIndietro = { stato.schermata = Schermata.Libreria }, conIndietro = !incorporata)
+                BarraLezione(s, onElenco = { vaiAElenco() }, onIndietro = { stato.schermata = Schermata.Libreria }, onLumen = { usaLumen = true }, conIndietro = !incorporata)
             }
             if (maxWidth >= 680.dp && maxHeight >= 420.dp) {
                 // Tablet: la lezione a sinistra, le domande e la scrittura a destra.
@@ -201,7 +206,7 @@ private fun etichettaVelocita(v: Float): String {
 }
 
 @Composable
-private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: () -> Unit, conIndietro: Boolean = true) {
+private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: () -> Unit, onLumen: () -> Unit, conIndietro: Boolean = true) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (conIndietro) BottoneIcona(R.drawable.ic_arrow_back, "Indietro", onClick = onIndietro)
         val c = rememberCaratteri()
@@ -212,6 +217,7 @@ private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: (
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = 8.dp),
         )
+        TextButton(onClick = onLumen) { Text("Tutor Lumen") }
         Onde(s.parlando && !s.inPausa)
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 1.dp) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
