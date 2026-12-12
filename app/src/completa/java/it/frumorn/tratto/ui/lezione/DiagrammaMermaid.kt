@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -101,7 +102,7 @@ internal fun DiagrammaMermaid(sorgente: String, modifier: Modifier = Modifier) {
     val byId = nodes.associateBy { it.id }
 
     Box(modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        Canvas(Modifier.height((canvasHeight / 1.65f).coerceAtLeast(150f).dp).then(Modifier)) {
+        Canvas(Modifier.width(canvasWidth.dp).height(canvasHeight.dp)) {
             val sx = size.width / canvasWidth
             val sy = size.height / canvasHeight
             val scale = min(sx, sy)
