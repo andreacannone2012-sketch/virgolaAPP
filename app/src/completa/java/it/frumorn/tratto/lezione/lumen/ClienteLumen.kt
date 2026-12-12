@@ -27,9 +27,18 @@ class ClienteLumen(
         fun chiuso(codice: Int, motivo: String)
     }
 
-    fun apriSessione(indirizzo: String, ascoltatore: Ascoltatore): Connessione {
+    fun apriSessione(
+        indirizzo: String,
+        ascoltatore: Ascoltatore,
+        learnerId: String? = null,
+    ): Connessione {
         val url = urlWebSocket(indirizzo)
-        val richiesta = Request.Builder().url(url).build()
+        val builder = Request.Builder().url(url)
+        // Il runtime usa questo cookie per associare le evidenze allo stesso studente tra riconnessioni.
+        if (learnerId != null && learnerId.matches(Regex("[a-fA-F0-9]{32}"))) {
+            builder.addHeader("Cookie", "lumen_learner=$learnerId")
+        }
+        val richiesta = builder.build()
         val socket = http.newWebSocket(richiesta, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 ascoltatore.connesso()
@@ -58,6 +67,13 @@ class ClienteLumen(
         fun invia(comando: ComandoLumen): Boolean = socket.send(comando.json().toString())
         fun chiudi() { socket.close(1000, "Sessione terminata") }
         fun interrompi() { socket.cancel() }
+    }
+
+    /** Risolve gli URL /live relativi senza perdere un eventuale prefisso del reverse proxy. */
+    fun urlAsset(indirizzo: String, percorso: String): String {
+        if (percorso.startsWith("https://") || percorso.startsWith("http://")) return percorso
+        val base = urlHttp(indirizzo).trimEnd('/') + "/"
+        return java.net.URI(base).resolve(percorso.removePrefix("/")).toString()
     }
 
     suspend fun elencoCorsi(indirizzo: String): JSONObject =
@@ -109,8 +125,9 @@ class ClienteLumen(
     companion object {
         private val clientPredefinito = OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.MILLISECONDS) // WebSocket: connessione persistente
+            .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(60, TimeUnit.SECONDS)
             .pingInterval(25, TimeUnit.SECONDS)
             .build()
 
