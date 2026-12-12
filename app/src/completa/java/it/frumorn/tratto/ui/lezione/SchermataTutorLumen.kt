@@ -53,6 +53,7 @@ import it.frumorn.tratto.lezione.PreferenzeLezioni
 import it.frumorn.tratto.lezione.lumen.AzioneLumen
 import it.frumorn.tratto.lezione.lumen.ClienteLumen
 import it.frumorn.tratto.lezione.lumen.MessaggioLumen
+import it.frumorn.tratto.lezione.lumen.PuntoAllineamento
 import it.frumorn.tratto.lezione.lumen.SessioneLumen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -96,6 +97,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
     var posizione by remember { mutableIntStateOf(0) }
     var durata by remember { mutableIntStateOf(0) }
     var ackDaInviare by remember { mutableIntStateOf(-1) }
+    var activeMarks by remember { mutableStateOf<List<PuntoAllineamento>>(emptyList()) }
     var domanda by remember { mutableStateOf<DomandaLumenUi?>(null) }
     var rispostaSelezionata by remember { mutableIntStateOf(-1) }
     val schede = remember { mutableStateListOf<SchedaLumenUi>() }
@@ -146,7 +148,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                 val nome = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "materiale.pdf"
                 val file = File(context.cacheDir, "lumen_${System.currentTimeMillis()}_${nome.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
-                context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use(input::copyTo) }
+                context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
                     ?: error("Impossibile leggere il file selezionato")
                 stato = "Importo il materiale…"
                 val ingest = client.importaFile(endpoint, file, nome.substringBeforeLast('.'))
@@ -320,6 +322,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                 is MessaggioLumen.Azione -> when (val a = messaggio.valore) {
                                                     is AzioneLumen.Narrazione -> { testoVoce = a.testo; sottotitolo = a.testo }
                                                     is AzioneLumen.SegmentoVoce -> {
+                                                        activeMarks = a.allineamento
                                                         if (a.url.isNullOrBlank() || a.saltato) {
                                                             sottotitolo = testoVoce
                                                             scope.launch { delay(a.durataMs.coerceIn(250, 15000).toLong()); live.confermaAzione(a.stepId) }
