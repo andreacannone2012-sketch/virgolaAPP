@@ -99,6 +99,7 @@ dependencies {
     implementation(libs.pdfbox.android) { exclude(group = "org.bouncycastle") }
     implementation(libs.zxing.core)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.okhttp)
 
     // Solo nella versione completa: librerie Google non libere.
     "completaImplementation"(libs.mlkit.digital.ink)
