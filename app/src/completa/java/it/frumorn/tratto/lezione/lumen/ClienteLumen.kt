@@ -78,13 +78,6 @@ class ClienteLumen(
         fun interrompi() { socket.cancel() }
     }
 
-    /** Risolve gli URL /live relativi senza perdere un eventuale prefisso del reverse proxy. */
-    fun urlAsset(indirizzo: String, percorso: String): String {
-        if (percorso.startsWith("https://") || percorso.startsWith("http://")) return percorso
-        val base = urlHttp(indirizzo).trimEnd('/') + "/"
-        return java.net.URI(base).resolve(percorso.removePrefix("/")).toString()
-    }
-
     suspend fun elencoCorsi(indirizzo: String): JSONObject =
         getJson(indirizzo, "/api/v1/courses")
 
@@ -241,6 +234,13 @@ class ClienteLumen(
                 else -> httpUrl
             }
             return wsUrl.trimEnd('/') + "/api/v1/whiteboard/ws"
+        }
+
+        /** Risolve gli URL /live relativi senza perdere un eventuale prefisso del reverse proxy. */
+        fun urlAsset(indirizzo: String, percorso: String): String {
+            if (percorso.startsWith("https://") || percorso.startsWith("http://")) return percorso
+            val base = urlHttp(indirizzo).trimEnd('/') + "/"
+            return java.net.URI(base).resolve(percorso.removePrefix("/")).toString()
         }
     }
 }
