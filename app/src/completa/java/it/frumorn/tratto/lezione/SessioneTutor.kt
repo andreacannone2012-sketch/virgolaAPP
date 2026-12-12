@@ -21,6 +21,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** I tre modi di imparare: cambiano il comportamento del tutor, non soltanto l'etichetta della schermata. */
 enum class ModalitaTutor(val titolo: String, val descrizione: String, val istruzione: String) {
@@ -58,6 +60,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
     private val app = contesto.applicationContext
     private val preferenze = PreferenzeLezioni.di(app)
     private val archivio = ArchivioLezioni(app, stato.archivio.radice)
+    private val mutexArchivio = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var voceNeurale: VoceNeurale? = if (VoceNeurale.pronta(app)) VoceNeurale(app) else null
     private var voceAndroid: VoceAndroid? = null
@@ -137,6 +140,12 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
         )
     }
 
+    private suspend fun salvaLezione(lezione: Lezione) {
+        mutexArchivio.withLock {
+            withContext(Dispatchers.IO) { archivio.salva(lezione) }
+        }
+    }
+
     private fun annullaRichiestaConSalvataggio() {
         val parziale = lezione
         generazioneRichiesta++
@@ -144,7 +153,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
         inCaricamento = false
         if (parziale != null && parziale.passi.isNotEmpty()) {
             scope.launch {
-                runCatching { withContext(Dispatchers.IO) { archivio.salva(parziale) } }
+                runCatching { salvaLezione(parziale) }
                 ricaricaElenco()
             }
         }
@@ -285,12 +294,12 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
                 )
                 lezione = finale
                 spunti = finale.spunti
-                withContext(Dispatchers.IO) { archivio.salva(finale) }
+                salvaLezione(finale)
                 ricaricaElenco()
             } catch (e: CancellationException) {
                 val parziale = lezione
                 if (numeroRichiesta == generazioneRichiesta && parziale != null && parziale.passi.isNotEmpty()) {
-                    withContext(NonCancellable + Dispatchers.IO) { runCatching { archivio.salva(parziale) } }
+                    withContext(NonCancellable) { runCatching { salvaLezione(parziale) } }
                 }
                 throw e
             } catch (e: Throwable) {
@@ -298,7 +307,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
                     errore = e.message ?: "Non sono riuscito a completare la spiegazione."
                     val parziale = lezione
                     if (parziale != null && parziale.passi.isNotEmpty()) {
-                        runCatching { withContext(Dispatchers.IO) { archivio.salva(parziale) } }
+                        runCatching { salvaLezione(parziale) }
                         ricaricaElenco()
                     }
                 }
@@ -423,7 +432,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
                         Documento(stato.archivio, info).also { it.apri() }.let { Anteprima.crea(stato.archivio, it, null) }
                     }
                     val aggiornata = l.copy(note = (l.note + info.id).distinct())
-                    archivio.salva(aggiornata)
+                    salvaLezione(aggiornata)
                     info to aggiornata
                 }
             }.onSuccess { (info, aggiornata) ->
