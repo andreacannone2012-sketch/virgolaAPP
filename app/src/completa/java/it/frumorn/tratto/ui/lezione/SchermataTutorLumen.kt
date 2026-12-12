@@ -339,7 +339,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                             player = media
                                                             media.setOnPreparedListener {
                                                                 durata = it.duration.takeIf { d -> d > 0 } ?: a.durataMs
-                                                                if (velocita != 1f) runCatching { it.playbackParams = android.media.PlaybackParams().setSpeed(velocita) }
+                                                                if (velocita != 1f) runCatching { it.setPlaybackParams(android.media.PlaybackParams().setSpeed(velocita)) }
                                                                 inRiproduzione = true
                                                                 it.start()
                                                             }
