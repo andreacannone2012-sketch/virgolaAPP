@@ -67,7 +67,7 @@ import java.util.Locale
 
 private data class CorsoLumenUi(val id: String, val titolo: String, val descrizione: String)
 private data class SessioneLumenUi(val id: String, val titolo: String, val obiettivo: String)
-private data class SchedaLumenUi(val stepId: Int, val titolo: String, val markdown: String, val gateStepId: Int? = null, val revealed: Boolean = true)
+private data class SchedaLumenUi(val stepId: Int, val titolo: String, val markdown: String, val gateStepId: Int? = null, val revealed: Boolean = true, val svg: String? = null)
 private data class DomandaLumenUi(val stepId: Int, val testo: String, val opzioni: List<String>)
 
 /**
@@ -394,7 +394,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                     }
                                                     is AzioneLumen.NuovaPagina -> { schede.add(SchedaLumenUi(a.stepId, a.titolo, "")); if (a.richiedeConferma) ackDaInviare = a.stepId }
                                                     is AzioneLumen.Illustrazione -> {
-                                                        schede.add(SchedaLumenUi(a.stepId, a.didascalia.ifBlank { "Illustrazione" }, a.urlImmagine ?: a.svg ?: "Illustrazione disponibile sul server", a.gate, a.gate == null))
+                                                        schede.add(SchedaLumenUi(a.stepId, a.didascalia.ifBlank { "Illustrazione" }, a.urlImmagine ?: "Illustrazione disponibile sul server", a.gate, a.gate == null, a.svg))
                                                         if (a.richiedeConferma) ackDaInviare = a.stepId
                                                     }
                                                     is AzioneLumen.WidgetInPreparazione -> {
@@ -565,10 +565,10 @@ private fun LavagnaLumen(schede: List<SchedaLumenUi>, modifier: Modifier = Modif
                             Text("Il tutor mostrerà questo contenuto al momento giusto.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
                             Text(scheda.titolo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            if (scheda.markdown.startsWith("Diagramma\n")) {
-                                DiagrammaMermaid(scheda.markdown.substringAfter("Diagramma\n"))
-                            } else {
-                                Text(scheda.markdown, style = MaterialTheme.typography.bodyLarge)
+                            when {
+                                !scheda.svg.isNullOrBlank() -> IllustrazioneSvgLumen(scheda.svg)
+                                scheda.markdown.startsWith("Diagramma\n") -> DiagrammaMermaid(scheda.markdown.substringAfter("Diagramma\n"))
+                                else -> Text(scheda.markdown, style = MaterialTheme.typography.bodyLarge)
                             }
                         }
                     }
