@@ -112,7 +112,9 @@ class ClienteLumen(
             "pdf" -> "application/pdf"
             "md", "markdown" -> "text/markdown"
             "txt" -> "text/plain"
-            else -> "application/octet-stream"
+            else -> throw IllegalArgumentException(
+                "Lumen Learn importa PDF, Markdown e TXT; DOCX e PPTX richiedono un convertitore dedicato."
+            )
         }.toMediaType()
         val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("file", file.name, file.asRequestBody(mime))
