@@ -92,6 +92,8 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
     var testoVoce by remember { mutableStateOf("") }
     var sottotitolo by remember { mutableStateOf("") }
     var velocita by remember { mutableStateOf(1f) }
+    var domandaLibera by remember { mutableStateOf("") }
+    var ultimoStepId by remember { mutableIntStateOf(-1) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var inRiproduzione by remember { mutableStateOf(false) }
     var posizione by remember { mutableIntStateOf(0) }
@@ -319,7 +321,9 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                 is MessaggioLumen.SessionePronta -> { titoloLezione = messaggio.titolo; stato = messaggio.obiettivo }
                                                 is MessaggioLumen.Stato -> { stato = messaggio.dettaglio.ifBlank { messaggio.stato } }
                                                 is MessaggioLumen.Livello -> { noteStato.add("Percorso: ${messaggio.livello} · ${messaggio.motivo}") }
-                                                is MessaggioLumen.Azione -> when (val a = messaggio.valore) {
+                                                is MessaggioLumen.Azione -> {
+                                                    ultimoStepId = messaggio.valore.stepId
+                                                    when (val a = messaggio.valore) {
                                                     is AzioneLumen.Narrazione -> { testoVoce = a.testo; sottotitolo = a.testo }
                                                     is AzioneLumen.SegmentoVoce -> {
                                                         activeMarks = a.allineamento
@@ -389,6 +393,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                                                     is AzioneLumen.Riconoscimento -> { noteStato.add("${a.concetto}: ${a.descrizione}"); ackDaInviare = a.stepId }
                                                     is AzioneLumen.FinePasso -> ackDaInviare = a.stepId
                                                     is AzioneLumen.Sconosciuta -> { noteStato.add("Azione non ancora supportata: ${a.tipo}"); ackDaInviare = a.stepId }
+                                                    }
                                                 }
                                                 is MessaggioLumen.Errore -> { errore = messaggio.messaggio; if (messaggio.fatale) stato = "La sessione si è fermata." }
                                                 is MessaggioLumen.RispostaConclusa -> stato = "Lezione completata."
@@ -487,12 +492,34 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                 }
             }
             if (noteStato.isNotEmpty()) Text(noteStato.last(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = {
                     if (inRiproduzione) { runCatching { player?.pause() }; inRiproduzione = false; sessioneLive?.pausa() }
                     else { runCatching { player?.start() }; inRiproduzione = player != null; sessioneLive?.riprendi() }
                 }) { Text(if (inRiproduzione) "Pausa" else "Riprendi") }
-                OutlinedButton(onClick = { sessioneLive?.interrompi(null); stato = "Puoi interrompere il tutor e fare una domanda." }) { Text("Fai una domanda") }
+                OutlinedButton(onClick = {
+                    velocita = when (velocita) { 0.8f -> 1f; 1f -> 1.2f; 1.2f -> 1.5f; else -> 0.8f }
+                    runCatching { player?.setPlaybackParams(android.media.PlaybackParams().setSpeed(velocita)) }
+                    sessioneLive?.impostaVelocita(velocita)
+                }) { Text("${velocita}×") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = domandaLibera,
+                    onValueChange = { domandaLibera = it },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Interrompi e chiedi qualcosa…") },
+                    singleLine = true,
+                )
+                Button(
+                    enabled = domandaLibera.isNotBlank() && ultimoStepId >= 0,
+                    onClick = {
+                        sessioneLive?.interrompi(ultimoStepId, posizione)
+                        sessioneLive?.domandaInterruzione(domandaLibera.trim())
+                        domandaLibera = ""
+                        stato = "Il tutor sta rispondendo alla tua domanda…"
+                    },
+                ) { Text("Invia") }
             }
         }
     }
