@@ -2,12 +2,18 @@ package it.frumorn.tratto.lezione.lumen
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -97,6 +103,62 @@ class ClienteLumen(
             "/api/v1/courses/${segmento(corsoId)}/sessions/${segmento(sessioneId)}/exercises",
         )
 
+    /** Ingestione di testo incollato (Markdown o testo semplice). */
+    suspend fun importaTesto(indirizzo: String, contenuto: String, titolo: String? = null): JSONObject {
+        val form = FormBody.Builder()
+            .add("content", contenuto)
+            .apply { if (!titolo.isNullOrBlank()) add("title", titolo) }
+            .build()
+        return postBody(indirizzo, "/api/v1/ingest", form)
+    }
+
+    /** Ingestione di un PDF/Markdown locale; il server conserva sezioni, pagine e figure estratte. */
+    suspend fun importaFile(indirizzo: String, file: File, titolo: String? = null): JSONObject {
+        require(file.isFile && file.canRead()) { "File non leggibile" }
+        val mime = when (file.extension.lowercase()) {
+            "pdf" -> "application/pdf"
+            "md", "markdown" -> "text/markdown"
+            "txt" -> "text/plain"
+            else -> "application/octet-stream"
+        }.toMediaType()
+        val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", file.name, file.asRequestBody(mime))
+            .apply { if (!titolo.isNullOrBlank()) addFormDataPart("title", titolo) }
+            .build()
+        return postBody(indirizzo, "/api/v1/ingest", multipart)
+    }
+
+    /** Avvia la pianificazione didattica: restituisce subito job_id. */
+    suspend fun pianifica(indirizzo: String, docKey: String, modo: String = "auto"): JSONObject =
+        postJson(indirizzo, "/api/v1/plan", JSONObject().put("doc_key", docKey).put("mode", modo))
+
+    /** Compila il piano revisionato in un corso con script, audio, esercizi e sessioni. */
+    suspend fun costruisciCorso(
+        indirizzo: String,
+        docKey: String,
+        piano: JSONObject,
+        modo: String = "auto",
+    ): JSONObject = postJson(
+        indirizzo,
+        "/api/v1/build",
+        JSONObject().put("doc_key", docKey).put("plan", piano).put("mode", modo),
+    )
+
+    /** Percorso rapido testo → corso completo. Per PDF usare importaFile + pianifica + costruisciCorso. */
+    suspend fun generaCorsoTesto(
+        indirizzo: String,
+        contenuto: String,
+        titolo: String? = null,
+        modo: String = "auto",
+    ): JSONObject = postJson(
+        indirizzo,
+        "/api/v1/generate_course",
+        JSONObject().put("content", contenuto).put("mode", modo).putOpt("title", titolo),
+    )
+
+    suspend fun statoJob(indirizzo: String, jobId: String): JSONObject =
+        getJson(indirizzo, "/api/v1/jobs/${segmento(jobId)}")
+
     private suspend fun getJson(indirizzo: String, percorso: String): JSONObject =
         withContext(Dispatchers.IO) {
             val url = urlHttp(indirizzo) + percorso
@@ -113,6 +175,33 @@ class ClienteLumen(
                 }
             }
         }
+
+    private suspend fun postJson(indirizzo: String, percorso: String, json: JSONObject): JSONObject =
+        postBody(
+            indirizzo,
+            percorso,
+            json.toString().toRequestBody("application/json; charset=utf-8".toMediaType()),
+        )
+
+    private suspend fun postBody(
+        indirizzo: String,
+        percorso: String,
+        body: okhttp3.RequestBody,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val richiesta = Request.Builder()
+            .url(urlHttp(indirizzo) + percorso)
+            .post(body)
+            .build()
+        http.newCall(richiesta).execute().use { risposta ->
+            val testo = risposta.body?.string().orEmpty()
+            if (!risposta.isSuccessful) throw IOException(erroreServer(testo, risposta.code))
+            try {
+                JSONObject(testo)
+            } catch (e: Exception) {
+                throw IOException("Il server Lumen ha restituito JSON non valido", e)
+            }
+        }
+    }
 
     private fun erroreServer(body: String, codice: Int): String =
         runCatching {
