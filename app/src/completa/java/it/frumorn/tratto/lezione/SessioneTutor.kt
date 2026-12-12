@@ -86,7 +86,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
         private set
     var info by mutableStateOf<String?>(null)
         private set
-    var audioAttivo by mutableStateOf(true)
+    var audioAttivo by mutableStateOf(!preferenze.muto)
         private set
     var quiz by mutableStateOf<StatoQuiz?>(null)
         private set
@@ -104,7 +104,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
             return
         }
         try {
-            neurale.parla(frase, 1f)
+            neurale.parla(frase, preferenze.velocita)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -324,6 +324,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
 
     fun alternaAudio() {
         audioAttivo = !audioAttivo
+        preferenze.impostaMuto(!audioAttivo)
         if (!audioAttivo) fermaVoceInCoda()
     }
 
