@@ -30,13 +30,13 @@ class Ripasso(@Suppress("UNUSED_PARAMETER") contesto: Context, radice: File) {
         val fronte: String
         val retro: String
         when {
-            b.tipo == "def" && b.testo.isNotBlank() && !b.corpo.isNullOrBlank() -> { fronte = b.testo; retro = b.corpo }
-            b.tipo == "list" && b.testo.isNotBlank() && b.voci.size >= 2 -> { fronte = b.testo; retro = b.voci.joinToString("\n") { "•  $it" } }
-            b.tipo == "map" && b.testo.isNotBlank() && b.nodi.isNotEmpty() -> { fronte = b.testo; retro = b.nodi.joinToString("\n") { "•  ${it.testo}" } }
+            b.tipo == TipoBlocco.DEFINIZIONE && b.testo.isNotBlank() && !b.corpo.isNullOrBlank() -> { fronte = b.testo; retro = b.corpo }
+            b.tipo == TipoBlocco.ELENCO && b.testo.isNotBlank() && b.voci.size >= 2 -> { fronte = b.testo; retro = b.voci.joinToString("\n") { "•  $it" } }
+            b.tipo == TipoBlocco.MAPPA && b.testo.isNotBlank() && b.nodi.isNotEmpty() -> { fronte = b.testo; retro = b.nodi.joinToString("\n") { "•  ${it.testo}" } }
             else -> return@mapNotNull null
         }
         val sigla = (b.tipo + "|" + b.testo + "|" + retro).hashCode().toUInt().toString(16)
-        Carta("${l.id}:$sigla", l.titolo, fronte, retro, b.esempio?.takeIf { it.isNotBlank() && b.tipo == "def" })
+        Carta("${l.id}:$sigla", l.titolo, fronte, retro, b.esempio?.takeIf { it.isNotBlank() && b.tipo == TipoBlocco.DEFINIZIONE })
     }
 
     private fun leggi(): MutableMap<String, Pair<Int, Long>> {

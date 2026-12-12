@@ -37,6 +37,7 @@ import it.frumorn.tratto.ui.theme.VirgolaGiallo
 import it.frumorn.tratto.ui.theme.accentoTesto
 import it.frumorn.tratto.lezione.Blocco
 import it.frumorn.tratto.lezione.NodoMappa
+import it.frumorn.tratto.lezione.TipoBlocco
 
 /**
  * I blocchi "ricchi" della lavagna: def (definizione con esempio), ex (esempio), list (riepilogo) e
@@ -113,7 +114,7 @@ internal fun BloccoRicco(b: Blocco, scritti: Int, attivo: Boolean, c: Caratteri)
     }
 
     when (b.tipo) {
-        "def" -> {
+        TipoBlocco.DEFINIZIONE -> {
             val termine = t.prossimo(b.testo)
             val corpo = t.prossimo(b.corpo.orEmpty())
             val esempio = t.prossimo(b.esempio.orEmpty())
@@ -123,11 +124,11 @@ internal fun BloccoRicco(b: Blocco, scritti: Int, attivo: Boolean, c: Caratteri)
                 if (esempio.raggiunta) Esempio(esempio.testo, Modifier.padding(top = 10.dp))
             }
         }
-        "ex" -> {
+        TipoBlocco.ESEMPIO -> {
             val corpo = t.prossimo(b.corpo.orEmpty())
             Esempio(corpo.testo, Modifier.padding(vertical = 8.dp))
         }
-        "list" -> {
+        TipoBlocco.ELENCO -> {
             val titolo = t.prossimo(b.testo)
             val voci = b.voci.map { t.prossimo(it) }
             Scheda {
@@ -140,7 +141,7 @@ internal fun BloccoRicco(b: Blocco, scritti: Int, attivo: Boolean, c: Caratteri)
                 }
             }
         }
-        "map" -> if (scritti > 0) MappaZoom(b, inchiostro, accento)
+        TipoBlocco.MAPPA -> if (scritti > 0) MappaZoom(b, inchiostro, accento)
     }
 }
 

@@ -19,29 +19,29 @@ sealed interface Evento {
     data class Fine(val titolo: String, val spunti: List<String>) : Evento
 }
 
-/** Parla con il server delle lezioni (quello sul NAS): /api/lesson e /api/health. */
+/** Parla con il server delle lezioni (quello sul NAS): /api/lesson-stream, /api/quiz, /api/health. */
 object ClienteLezioni {
     fun normalizza(indirizzo: String): String {
         val s = indirizzo.trim().trimEnd('/')
         return if (s.startsWith("http://") || s.startsWith("https://")) s else "http://$s"
     }
 
-    suspend fun chiedi(indirizzo: String, domanda: String, argomentoPrecedente: String): Lezione =
+    /** Una POST con corpo JSON: torna il testo della risposta, o un errore con il motivo del server. */
+    private suspend fun posta(indirizzo: String, percorso: String, corpo: JSONObject, timeoutLettura: Int): String =
         withContext(Dispatchers.IO) {
-            val conn = URL(normalizza(indirizzo) + "/api/lesson").openConnection() as HttpURLConnection
+            val conn = URL(normalizza(indirizzo) + percorso).openConnection() as HttpURLConnection
             try {
                 conn.requestMethod = "POST"
                 conn.connectTimeout = 10_000
-                conn.readTimeout = 100_000
+                conn.readTimeout = timeoutLettura
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                val corpo = JSONObject().put("q", domanda).put("ctx", argomentoPrecedente).toString()
-                conn.outputStream.use { it.write(corpo.toByteArray(Charsets.UTF_8)) }
+                conn.outputStream.use { it.write(corpo.toString().toByteArray(Charsets.UTF_8)) }
                 val codice = conn.responseCode
                 val testo = (if (codice in 200..299) conn.inputStream else conn.errorStream)
                     ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 if (codice !in 200..299) throw IOException(erroreDa(testo, codice))
-                Lezione.daJson(testo, domanda)
+                testo
             } finally {
                 conn.disconnect()
             }
@@ -97,25 +97,13 @@ object ClienteLezioni {
     }.flowOn(Dispatchers.IO)
 
     /** Un quiz di ripasso sulla lezione. */
-    suspend fun quiz(indirizzo: String, l: Lezione): List<DomandaQuiz> = withContext(Dispatchers.IO) {
-        val conn = URL(normalizza(indirizzo) + "/api/quiz").openConnection() as HttpURLConnection
-        try {
-            conn.requestMethod = "POST"
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 60_000
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            val corpo = JSONObject().put("titolo", l.titolo).put("testo", l.testoCompleto()).toString()
-            conn.outputStream.use { it.write(corpo.toByteArray(Charsets.UTF_8)) }
-            val codice = conn.responseCode
-            val testo = (if (codice in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (codice !in 200..299) throw IOException(erroreDa(testo, codice))
-            DomandaQuiz.elencoDa(testo)
-        } finally {
-            conn.disconnect()
-        }
-    }
+    suspend fun quiz(indirizzo: String, l: Lezione): List<DomandaQuiz> =
+        DomandaQuiz.elencoDa(
+            posta(
+                indirizzo, "/api/quiz",
+                JSONObject().put("titolo", l.titolo).put("testo", l.testoCompleto()), 60_000,
+            ),
+        )
 
     /** Controllo rapido per le impostazioni: il server risponde e Gemini e' raggiungibile? */
     suspend fun prova(indirizzo: String): String = withContext(Dispatchers.IO) {

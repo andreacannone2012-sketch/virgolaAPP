@@ -49,10 +49,10 @@ data class Blocco(
      */
     val segmenti: List<String> by lazy {
         when (tipo) {
-            "def" -> listOf(testo, corpo.orEmpty(), esempio.orEmpty())
-            "ex" -> listOf(corpo.orEmpty())
-            "list" -> listOf(testo) + voci
-            "map" -> listOf(testo) + nodi.flatMap { it.segmenti() }
+            TipoBlocco.DEFINIZIONE -> listOf(testo, corpo.orEmpty(), esempio.orEmpty())
+            TipoBlocco.ESEMPIO -> listOf(corpo.orEmpty())
+            TipoBlocco.ELENCO -> listOf(testo) + voci
+            TipoBlocco.MAPPA -> listOf(testo) + nodi.flatMap { it.segmenti() }
             else -> listOf(testo)
         }
     }
@@ -61,8 +61,21 @@ data class Blocco(
         get() = if (composto) segmenti.sumOf { it.length } else testo.length + (nota?.length ?: 0)
 
     companion object {
-        val TIPI_COMPOSTI = setOf("def", "ex", "map", "list")
+        val TIPI_COMPOSTI = setOf(TipoBlocco.DEFINIZIONE, TipoBlocco.ESEMPIO, TipoBlocco.MAPPA, TipoBlocco.ELENCO)
     }
+}
+
+/** I tipi di blocco della lavagna: un solo posto, gli stessi nomi del JSON sul disco. */
+object TipoBlocco {
+    const val TITOLO = "title"
+    const val TESTO = "text"
+    const val PICCOLO = "small"
+    const val RIGUADRO = "box"
+    const val EVIDENZIATO = "hl"
+    const val DEFINIZIONE = "def"
+    const val ESEMPIO = "ex"
+    const val MAPPA = "map"
+    const val ELENCO = "list"
 }
 
 /** Una frase da dire ad alta voce e, nello stesso momento, i blocchi da scrivere. */
@@ -92,13 +105,13 @@ data class Lezione(
             for (b in p.blocchi) {
                 val o = JSONObject().put("t", b.tipo)
                 when (b.tipo) {
-                    "def" -> {
+                    TipoBlocco.DEFINIZIONE -> {
                         o.put("text", b.testo).put("body", b.corpo.orEmpty())
                         b.esempio?.let { o.put("ex", it) }
                     }
-                    "ex" -> o.put("body", b.corpo.orEmpty())
-                    "list" -> o.put("text", b.testo).put("items", JSONArray(b.voci))
-                    "map" -> o.put("text", b.testo)
+                    TipoBlocco.ESEMPIO -> o.put("body", b.corpo.orEmpty())
+                    TipoBlocco.ELENCO -> o.put("text", b.testo).put("items", JSONArray(b.voci))
+                    TipoBlocco.MAPPA -> o.put("text", b.testo)
                         .put("nodes", JSONArray().also { a -> b.nodi.forEach { a.put(it.toJson()) } })
                     else -> {
                         o.put("text", b.testo)
@@ -147,27 +160,27 @@ data class Lezione(
 
         /** Legge un blocco della risposta del server. Null se e' vuoto e non c'e' niente da scrivere. */
         private fun bloccoDa(b: JSONObject): Blocco? {
-            val tipo = b.optString("t", "text")
+            val tipo = b.optString("t", TipoBlocco.TESTO)
             return when (tipo) {
-                "def" -> {
+                TipoBlocco.DEFINIZIONE -> {
                     val termine = testoDi(b, "text")
                     val corpo = testoDi(b, "body")
                     val esempio = testoDi(b, "ex")
                     if (termine.isEmpty() && corpo.isEmpty()) null
                     else Blocco(tipo, termine, corpo = corpo, esempio = esempio.ifEmpty { null })
                 }
-                "ex" -> {
+                TipoBlocco.ESEMPIO -> {
                     val corpo = testoDi(b, "body").ifEmpty { testoDi(b, "text") }
                     if (corpo.isEmpty()) null else Blocco(tipo, "", corpo = corpo)
                 }
-                "list" -> {
+                TipoBlocco.ELENCO -> {
                     val voci = ArrayList<String>()
                     b.optJSONArray("items")?.let { a ->
                         for (i in 0 until a.length()) a.optString(i, "").trim().takeIf { it.isNotEmpty() }?.let { voci += it }
                     }
                     if (voci.isEmpty()) null else Blocco(tipo, testoDi(b, "text"), voci = voci)
                 }
-                "map" -> {
+                TipoBlocco.MAPPA -> {
                     val nodi = nodiDa(b.optJSONArray("nodes"))
                     val centro = testoDi(b, "text")
                     if (nodi.isEmpty() && centro.isEmpty()) null else Blocco(tipo, centro, nodi = nodi)
