@@ -60,7 +60,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
     private val archivio = ArchivioLezioni(app, stato.archivio.radice)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var voceNeurale: VoceNeurale? = if (VoceNeurale.pronta(app)) VoceNeurale(app) else null
-    private val voceAndroid = VoceAndroid(app)
+    private var voceAndroid: VoceAndroid? = null
     private val codaVoce = Channel<String>(Channel.UNLIMITED)
     private var lavoroVoce: Job? = avviaCodaVoce()
     private var voceCorrente: Job? = null
@@ -97,7 +97,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
     private suspend fun parla(frase: String) {
         val neurale = voceNeurale
         if (neurale == null) {
-            voceAndroid.parla(frase, 1f)
+            (voceAndroid ?: VoceAndroid(app).also { voceAndroid = it }).parla(frase, 1f)
             return
         }
         try {
@@ -107,7 +107,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
         } catch (_: Throwable) {
             runCatching { neurale.chiudi() }
             voceNeurale = null
-            voceAndroid.parla(frase, 1f)
+            (voceAndroid ?: VoceAndroid(app).also { voceAndroid = it }).parla(frase, 1f)
         }
     }
 
@@ -128,6 +128,13 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
         voceCorrente?.cancel()
         voceCorrente = null
         while (codaVoce.tryReceive().isSuccess) { }
+    }
+
+    private fun conversazioneSalvata(): List<ScambioLezione> = messaggi.map { messaggio ->
+        ScambioLezione(
+            ruolo = if (messaggio.ruolo == RuoloMessaggio.UTENTE) "user" else "assistant",
+            testo = messaggio.testo,
+        )
     }
 
     private fun annullaRichiestaConSalvataggio() {
@@ -197,8 +204,9 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
         messaggi += MessaggioTutor(
             id = System.nanoTime().toString(),
             ruolo = RuoloMessaggio.UTENTE,
-            testo = testo.ifBlank { "Puoi spiegarmi questa foto?" } + if (foto != null) "\nFoto allegata" else "",
+            testo = testo.ifBlank { "Puoi spiegarmi questa foto?" } + if (foto != null || immaginePronta != null) "\nFoto allegata" else "",
         )
+        if (base != null) lezione = base.copy(conversazione = conversazioneSalvata())
         inCaricamento = true
         val numeroRichiesta = ++generazioneRichiesta
 
@@ -251,6 +259,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
                                 spunti = spuntiFinali,
                                 note = base?.note.orEmpty(),
                                 annotazioni = base?.annotazioni.orEmpty(),
+                                conversazione = conversazioneSalvata(),
                             )
                         }
                         is Evento.Fine -> {
@@ -272,6 +281,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
                     spunti = spuntiFinali,
                     note = precedente?.note.orEmpty(),
                     annotazioni = precedente?.annotazioni.orEmpty(),
+                    conversazione = conversazioneSalvata(),
                 )
                 lezione = finale
                 spunti = finale.spunti
@@ -328,10 +338,17 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
         passi.clear()
         passi.addAll(l.passi)
         messaggi.clear()
-        if (l.domanda.isNotBlank()) messaggi += MessaggioTutor(System.nanoTime().toString(), RuoloMessaggio.UTENTE, l.domanda)
-        l.passi.forEach { p ->
-            val t = p.dire.ifBlank { p.blocchi.flatMap { it.segmenti }.filter { it.isNotBlank() }.joinToString(" ") }
-            if (t.isNotBlank()) messaggi += MessaggioTutor(System.nanoTime().toString(), RuoloMessaggio.TUTOR, t)
+        if (l.conversazione.isNotEmpty()) {
+            l.conversazione.forEachIndexed { index, messaggio ->
+                val ruolo = if (messaggio.ruolo == "user") RuoloMessaggio.UTENTE else RuoloMessaggio.TUTOR
+                messaggi += MessaggioTutor("storico-$index", ruolo, messaggio.testo)
+            }
+        } else {
+            if (l.domanda.isNotBlank()) messaggi += MessaggioTutor(System.nanoTime().toString(), RuoloMessaggio.UTENTE, l.domanda)
+            l.passi.forEach { p ->
+                val t = p.dire.ifBlank { p.blocchi.flatMap { it.segmenti }.filter { it.isNotBlank() }.joinToString(" ") }
+                if (t.isNotBlank()) messaggi += MessaggioTutor(System.nanoTime().toString(), RuoloMessaggio.TUTOR, t)
+            }
         }
         spunti = l.spunti
         errore = null
@@ -441,7 +458,7 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
         codaVoce.close()
         lavoroVoce?.cancel()
         runCatching { voceNeurale?.chiudi() }
-        voceAndroid.chiudi()
+        runCatching { voceAndroid?.chiudi() }
         scope.cancel()
     }
 }
