@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -99,6 +100,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
     var inRiproduzione by remember { mutableStateOf(false) }
     var posizione by remember { mutableIntStateOf(0) }
     var durata by remember { mutableIntStateOf(0) }
+    var seekingAudio by remember { mutableStateOf(false) }
     var ackDaInviare by remember { mutableIntStateOf(-1) }
     var activeMarks by remember { mutableStateOf<List<PuntoAllineamento>>(emptyList()) }
     var domanda by remember { mutableStateOf<DomandaLumenUi?>(null) }
@@ -183,7 +185,7 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
     LaunchedEffect(player) {
         while (player != null) {
             val p = player
-            if (p != null && inRiproduzione) {
+            if (p != null && inRiproduzione && !seekingAudio) {
                 posizione = runCatching { p.currentPosition }.getOrDefault(posizione)
                 val marks = activeMarks
                 if (marks.isNotEmpty()) {
@@ -444,8 +446,17 @@ fun SchermataTutorLumen(onEsci: () -> Unit) {
                 }) { Text("Esci dalla lezione") }
             }
             if (inRiproduzione || durata > 0) {
-                LinearProgressIndicator(
-                    progress = { if (durata > 0) (posizione.toFloat() / durata).coerceIn(0f, 1f) else 0f },
+                Slider(
+                    value = if (durata > 0) (posizione.toFloat() / durata).coerceIn(0f, 1f) else 0f,
+                    onValueChange = { frazione ->
+                        seekingAudio = true
+                        posizione = (frazione * durata).toInt().coerceIn(0, durata)
+                    },
+                    onValueChangeFinished = {
+                        runCatching { player?.seekTo(posizione) }
+                        seekingAudio = false
+                    },
+                    enabled = durata > 0 && player != null,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text("Voce · ${String.format(Locale.ITALY, "%d:%02d", posizione / 60000, (posizione / 1000) % 60)} / ${String.format(Locale.ITALY, "%d:%02d", durata / 60000, (durata / 1000) % 60)}", style = MaterialTheme.typography.labelSmall)
