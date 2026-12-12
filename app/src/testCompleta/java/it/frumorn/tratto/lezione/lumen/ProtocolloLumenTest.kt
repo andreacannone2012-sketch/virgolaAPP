@@ -95,4 +95,16 @@ class ProtocolloLumenTest {
         assertEquals("wss://nas.example.test/api/v1/whiteboard/ws",
             ClienteLumen.urlWebSocket("wss://nas.example.test"))
     }
+
+    @Test
+    fun risolveAudioRelativoConPrefissoDelReverseProxy() {
+        assertEquals(
+            "https://nas.example.test/lumen/live/step-1.mp3",
+            ClienteLumen.urlAsset("https://nas.example.test/lumen", "/live/step-1.mp3"),
+        )
+        assertEquals(
+            "https://cdn.example.test/audio.mp3",
+            ClienteLumen.urlAsset("https://nas.example.test/lumen", "https://cdn.example.test/audio.mp3"),
+        )
+    }
 }
