@@ -453,6 +453,8 @@ private fun WorkspaceTutor(
 @Composable
 private fun LavagnaTutor(tutor: SessioneTutor, modifier: Modifier = Modifier) {
     val lista = rememberLazyListState()
+    // MaterialTheme è @Composable: risolviamo il colore prima di entrare nel DrawScope.
+    val colorePuntini = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
     LaunchedEffect(tutor.lezione?.id, tutor.passi.size) {
         if (tutor.passi.isNotEmpty()) lista.animateScrollToItem(tutor.passi.lastIndex)
     }
@@ -481,7 +483,7 @@ private fun LavagnaTutor(tutor: SessioneTutor, modifier: Modifier = Modifier) {
                         while (y < size.height) {
                             var x = passo / 2f
                             while (x < size.width) {
-                                drawCircle(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f), r, Offset(x, y))
+                                drawCircle(colorePuntini, r, Offset(x, y))
                                 x += passo
                             }
                             y += passo
