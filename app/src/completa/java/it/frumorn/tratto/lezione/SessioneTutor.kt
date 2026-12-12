@@ -222,28 +222,20 @@ class SessioneTutor(private val contesto: Context, private val stato: StatoApp) 
         richiesta = scope.launch {
             try {
                 val immagine = immaginePronta ?: foto?.let { withContext(Dispatchers.IO) { ImmagineEsercizio.daUri(app, it) } }
-                val istruzione = if (base == null) {
-                    "${modalita.istruzione}\n\nRichiesta dello studente: ${testo.ifBlank { "Spiega l'esercizio mostrato nella foto." }}"
-                } else {
-                    "${modalita.istruzione}\n\nContinua la sessione rispettando il percorso scelto. Richiesta dello studente: $testo"
-                }
-                val contestoPrecedente = buildString {
-                    base?.testoCompleto()?.takeIf { it.isNotBlank() }?.let { append(it).append("\n\n") }
-                    messaggi.dropLast(1).takeLast(8).forEach { m ->
-                        append(if (m.ruolo == RuoloMessaggio.UTENTE) "Studente: " else "Tutor: ")
-                        append(m.testo).append('\n')
-                    }
-                }.take(12_000)
+                val contestoPrecedente = base?.testoCompleto().orEmpty().take(8_000)
+                val cronologia = conversazioneSalvata().takeLast(12)
 
                 var titolo = base?.titolo.orEmpty()
                 var spuntiFinali = emptyList<String>()
                 val nuoviPassi = ArrayList<Passo>()
                 ClienteLezioni.flusso(
                     indirizzo = indirizzo,
-                    domanda = istruzione,
+                    domanda = testo,
                     argomento = contestoPrecedente,
                     immagine = immagine,
                     aggiungi = base != null,
+                    modo = modalita.name,
+                    cronologia = cronologia,
                 ).collect { evento ->
                     when (evento) {
                         is Evento.Titolo -> {
