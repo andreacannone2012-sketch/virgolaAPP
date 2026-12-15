@@ -208,7 +208,7 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                 ) { p.impostaLuceStabile(it) }
             }
 
-            Gruppo("Nota rapida", R.drawable.ic_edit_note) { SezioneNotaRapida() }
+            Gruppo("Nota rapida", R.drawable.ic_draw) { SezioneNotaRapida() }
 
             Gruppo("Pagine", R.drawable.ic_view_agenda_filled) {
                 Voce("Pagina delle note nuove", "Scegli il foglio da usare quando crei una nota") {
