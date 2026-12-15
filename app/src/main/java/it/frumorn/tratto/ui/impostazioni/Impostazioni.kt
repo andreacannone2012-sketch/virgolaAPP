@@ -62,7 +62,7 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
     BackHandler(enabled = !incorporata) { stato.schermata = Schermata.Libreria }
 
     Column(
-        (if (incorporata) Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)
+        (if (incorporata) Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)
         else Modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
@@ -81,7 +81,7 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
             }
 
             Surface(
-                Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 22.dp),
+                Modifier.fillMaxWidth().padding(top = if (incorporata) 16.dp else 22.dp, bottom = 22.dp),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.primaryContainer,
             ) {
@@ -91,7 +91,7 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Box(
-                        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(13.dp),
+                        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)).padding(13.dp),
                     ) {
                         Icona(R.drawable.ic_settings, null, tinta = MaterialTheme.colorScheme.onPrimaryContainer, dimensione = 26.dp)
                     }
@@ -208,7 +208,7 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                 ) { p.impostaLuceStabile(it) }
             }
 
-            Gruppo("Nota rapida", R.drawable.ic_edit_note) { SezioneNotaRapida() }
+            Gruppo("Nota rapida", R.drawable.ic_draw) { SezioneNotaRapida() }
 
             Gruppo("Pagine", R.drawable.ic_view_agenda_filled) {
                 Voce("Pagina delle note nuove", "Scegli il foglio da usare quando crei una nota") {
