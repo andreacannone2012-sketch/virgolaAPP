@@ -24,7 +24,7 @@ export default function App() {
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [readingStateLoaded, setReadingStateLoaded] = useState(false);
   const [activePage, setActivePage] = useState(0);
-  const [layout, setLayout] = useState<"single" | "double">("single");
+  const [layout, setLayout] = useState<"auto" | "single" | "double">("auto");
   const [zoom, setZoom] = useState(1);
   const [pageUnitWidth, setPageUnitWidth] = useState(595);
   const [stageWidth, setStageWidth] = useState(900);
@@ -106,7 +106,7 @@ export default function App() {
     fetch(`/api/books/${selectedBook.id}/reading-state`)
       .then(async (response) => {
         if (!response.ok) throw new Error("Impossibile caricare la posizione di lettura");
-        return await response.json() as { page_index: number; zoom: number; layout: "single" | "double" };
+        return await response.json() as { page_index: number; zoom: number; layout: "auto" | "single" | "double" };
       })
       .then((state) => {
         if (!disposed) {
@@ -158,15 +158,17 @@ export default function App() {
     return () => window.clearTimeout(timeout);
   }, [selectedBook?.id, pdf, readingStateLoaded, activePage, zoom, layout]);
 
+  const isDoubleLayout = layout === "double" || (layout === "auto" && stageWidth >= pageUnitWidth * 2 + 64);
+
   const visiblePages = useMemo(() => {
     if (!numPages) return [];
-    if (layout === "single" || activePage === 0) return [activePage];
+    if (!isDoubleLayout || activePage === 0) return [activePage];
     const first = activePage % 2 === 1 ? activePage : activePage - 1;
     return [first, first + 1].filter((pageIndex) => pageIndex < numPages);
-  }, [activePage, layout, numPages]);
+  }, [activePage, isDoubleLayout, numPages]);
 
-  const doubleSpread = layout === "double" && activePage > 0;
-  const canGoNext = layout === "double"
+  const doubleSpread = isDoubleLayout && activePage > 0;
+  const canGoNext = isDoubleLayout
     ? (activePage === 0 ? numPages > 1 : activePage + 2 < numPages)
     : activePage < numPages - 1;
   const fitScale = Math.min(
@@ -177,7 +179,7 @@ export default function App() {
 
   const normalizePage = (pageIndex: number) => {
     const bounded = Math.min(Math.max(0, pageIndex), Math.max(0, numPages - 1));
-    if (layout === "double" && bounded > 0) return bounded % 2 === 1 ? bounded : bounded - 1;
+    if (isDoubleLayout && bounded > 0) return bounded % 2 === 1 ? bounded : bounded - 1;
     return bounded;
   };
 
@@ -187,13 +189,13 @@ export default function App() {
   };
 
   const goNext = () => {
-    if (activePage === 0 && layout === "double") goToPage(1);
-    else goToPage(activePage + (layout === "double" ? 2 : 1));
+    if (activePage === 0 && isDoubleLayout) goToPage(1);
+    else goToPage(activePage + (isDoubleLayout ? 2 : 1));
   };
 
   const goPrevious = () => {
-    if (layout === "double" && activePage <= 1) goToPage(0);
-    else goToPage(activePage - (layout === "double" ? 2 : 1));
+    if (isDoubleLayout && activePage <= 1) goToPage(0);
+    else goToPage(activePage - (isDoubleLayout ? 2 : 1));
   };
 
   const handleUpload = async (file?: File) => {
@@ -391,6 +393,7 @@ export default function App() {
                   />
                   {searchCount !== null && <small>{searchCount}</small>}
                 </div>
+                <button className={layout === "auto" ? "layout-button active" : "layout-button"} onClick={() => setLayout("auto")} title="Layout automatico">A</button>
                 <button className={layout === "single" ? "layout-button active" : "layout-button"} onClick={() => setLayout("single")} title="Pagina singola">▯</button>
                 <button className={layout === "double" ? "layout-button active" : "layout-button"} onClick={() => { setLayout("double"); setActivePage((page) => page === 0 ? 0 : page % 2 === 1 ? page : page - 1); }} title="Doppia pagina">▯▯</button>
               </div>
