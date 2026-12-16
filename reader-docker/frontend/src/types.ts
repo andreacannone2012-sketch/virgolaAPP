@@ -42,4 +42,4 @@ export type Annotation = {
   user_confirmed: boolean;
 };
 
-export type ReaderTool = "hand" | "pen" | "highlighter" | "text" | "eraser";
+export type ReaderTool = "hand" | "link" | "pen" | "highlighter" | "text" | "eraser";
