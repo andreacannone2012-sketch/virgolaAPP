@@ -77,6 +77,14 @@ def initialize_database() -> None:
             CREATE INDEX IF NOT EXISTS idx_books_added_at
                 ON books(added_at DESC);
 
+            CREATE TABLE IF NOT EXISTS reading_state (
+                book_id TEXT PRIMARY KEY REFERENCES books(id),
+                page_index INTEGER NOT NULL DEFAULT 0 CHECK(page_index >= 0),
+                zoom REAL NOT NULL DEFAULT 1.0 CHECK(zoom >= 0.4 AND zoom <= 4.0),
+                layout TEXT NOT NULL DEFAULT 'single' CHECK(layout IN ('single', 'double')),
+                updated_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS annotations (
                 id TEXT PRIMARY KEY,
                 book_id TEXT NOT NULL REFERENCES books(id),
