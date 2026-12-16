@@ -167,6 +167,12 @@ export default function App() {
     return [first, first + 1].filter((pageIndex) => pageIndex < numPages);
   }, [activePage, isDoubleLayout, numPages]);
 
+  useEffect(() => {
+    if (isDoubleLayout && activePage > 0 && activePage % 2 === 0) {
+      setActivePage(activePage - 1);
+    }
+  }, [isDoubleLayout, activePage]);
+
   const doubleSpread = isDoubleLayout && activePage > 0;
   const canGoNext = isDoubleLayout
     ? (activePage === 0 ? numPages > 1 : activePage + 2 < numPages)
