@@ -91,9 +91,9 @@ export default function PdfPage({
 
     const viewport = page.getViewport({ scale: zoom });
     const requestedScale = Math.max(window.devicePixelRatio || 1, 1.25);
-    const scaleBySide = MAX_RENDER_SIDE / Math.max(viewport.width, viewport.height);
+    const scaleByWidth = MAX_RENDER_SIDE / viewport.width;
     const scaleByMemory = Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height));
-    const outputScale = Math.max(0.5, Math.min(requestedScale, scaleBySide, scaleByMemory));
+    const outputScale = Math.max(0.1, Math.min(requestedScale, scaleByWidth, scaleByMemory));
     const pixelWidth = Math.max(1, Math.ceil(viewport.width * outputScale));
     const pixelHeight = Math.max(1, Math.ceil(viewport.height * outputScale));
     const cacheKey = [bookId, pageIndex, pixelWidth, pixelHeight].join(":");
