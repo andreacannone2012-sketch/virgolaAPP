@@ -424,7 +424,16 @@ export default function App() {
                 <button onClick={goNext} disabled={!numPages || !canGoNext} title="Pagina successiva">›</button>
               </div>
 
-              <div className="reader-stage" ref={stageRef}>
+              <div
+                className="reader-stage"
+                ref={stageRef}
+                onWheel={(event) => {
+                  if (!event.ctrlKey && !event.metaKey) return;
+                  event.preventDefault();
+                  const factor = Math.exp(-event.deltaY * 0.002);
+                  setZoom((current) => Math.min(4, Math.max(0.4, current * factor)));
+                }}
+              >
                 {loading && <div className="stage-message"><span className="spinner" /> Apertura del libro…</div>}
                 {pdf && (
                   <div className={doubleSpread ? "page-spread double" : "page-spread"}>
