@@ -84,7 +84,15 @@ export default function App() {
     setActivePage(0);
     setZoom(1);
 
-    const task = getDocument({ url: `/api/books/${selectedBook.id}/file` });
+    const task = getDocument({
+      url: `/api/books/${selectedBook.id}/file`,
+      cMapUrl: "/pdfjs/cmaps/",
+      cMapPacked: true,
+      standardFontDataUrl: "/pdfjs/standard_fonts/",
+      wasmUrl: "/pdfjs/wasm/",
+      iccUrl: "/pdfjs/iccs/",
+      useWorkerFetch: true,
+    });
     loadingTaskRef.current = task;
     task.promise.then(async (loadedPdf) => {
       if (disposed) {
