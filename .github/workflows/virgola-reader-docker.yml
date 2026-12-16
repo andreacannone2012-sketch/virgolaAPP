@@ -1,0 +1,51 @@
+name: Virgola Reader checks
+
+on:
+  push:
+    branches:
+      - feature/virgola-reader-docker
+    paths:
+      - "reader-docker/**"
+      - ".github/workflows/virgola-reader-docker.yml"
+  pull_request:
+    paths:
+      - "reader-docker/**"
+      - ".github/workflows/virgola-reader-docker.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: reader-docker/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: reader-docker/frontend/package.json
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: reader-docker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r backend/requirements.txt
+      - run: python -m compileall -q backend/app
+      - name: Initialise an empty local database
+        env:
+          DATA_DIR: /tmp/virgola-reader-check
+        run: |
+          PYTHONPATH=backend python -c "from app.storage import initialize_database; initialize_database()"
+          PYTHONPATH=backend python -c "from app.main import app; print(app.title)"
