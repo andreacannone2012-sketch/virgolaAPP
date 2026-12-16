@@ -34,6 +34,12 @@ def startup() -> None:
     local_device_id()
 
 
+class ReadingStateWrite(BaseModel):
+    page_index: int = Field(ge=0)
+    zoom: float = Field(ge=0.4, le=4.0)
+    layout: Literal["single", "double"]
+
+
 class AnnotationWrite(BaseModel):
     page_index: int = Field(ge=0)
     kind: Literal["ink", "highlight", "text", "image"]
@@ -166,6 +172,45 @@ def book_file(book_id: str) -> FileResponse:
         media_type="application/pdf",
         headers={"Content-Disposition": f"inline; filename*=UTF-8''{safe_name}"},
     )
+
+
+@app.get("/api/books/{book_id}/reading-state")
+def get_reading_state(book_id: str) -> dict[str, Any]:
+    require_book(book_id)
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT page_index, zoom, layout, updated_at FROM reading_state WHERE book_id = ?",
+            (book_id,),
+        ).fetchone()
+    if row is None:
+        return {"book_id": book_id, "page_index": 0, "zoom": 1.0, "layout": "single", "updated_at": None}
+    return {"book_id": book_id, **dict(row)}
+
+
+@app.put("/api/books/{book_id}/reading-state")
+def save_reading_state(book_id: str, data: ReadingStateWrite) -> dict[str, Any]:
+    require_book(book_id)
+    timestamp = now_iso()
+    with connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO reading_state (book_id, page_index, zoom, layout, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(book_id) DO UPDATE SET
+                page_index = excluded.page_index,
+                zoom = excluded.zoom,
+                layout = excluded.layout,
+                updated_at = excluded.updated_at
+            """,
+            (book_id, data.page_index, data.zoom, data.layout, timestamp),
+        )
+    return {
+        "book_id": book_id,
+        "page_index": data.page_index,
+        "zoom": data.zoom,
+        "layout": data.layout,
+        "updated_at": timestamp,
+    }
 
 
 @app.get("/api/books/{book_id}/annotations")
