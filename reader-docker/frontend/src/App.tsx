@@ -348,7 +348,7 @@ export default function App() {
                   {searchCount !== null && <small>{searchCount}</small>}
                 </div>
                 <button className={layout === "single" ? "layout-button active" : "layout-button"} onClick={() => setLayout("single")} title="Pagina singola">▯</button>
-                <button className={layout === "double" ? "layout-button active" : "layout-button"} onClick={() => setLayout("double")} title="Doppia pagina">▯▯</button>
+                <button className={layout === "double" ? "layout-button active" : "layout-button"} onClick={() => { setLayout("double"); setActivePage((page) => page === 0 ? 0 : page % 2 === 1 ? page : page - 1); }} title="Doppia pagina">▯▯</button>
               </div>
             </div>
 
