@@ -37,7 +37,7 @@ def startup() -> None:
 class ReadingStateWrite(BaseModel):
     page_index: int = Field(ge=0)
     zoom: float = Field(ge=0.4, le=4.0)
-    layout: Literal["single", "double"]
+    layout: Literal["auto", "single", "double"]
 
 
 class AnnotationWrite(BaseModel):
@@ -183,7 +183,7 @@ def get_reading_state(book_id: str) -> dict[str, Any]:
             (book_id,),
         ).fetchone()
     if row is None:
-        return {"book_id": book_id, "page_index": 0, "zoom": 1.0, "layout": "single", "updated_at": None}
+        return {"book_id": book_id, "page_index": 0, "zoom": 1.0, "layout": "auto", "updated_at": None}
     return {"book_id": book_id, **dict(row)}
 
 
