@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import type { Annotation, AnnotationKind, NormalizedPoint, ReaderTool } from "../types";
 
@@ -123,7 +124,7 @@ export default function PdfPage({
     }
 
     const timer = window.setTimeout(() => {
-      const stagingCanvas = document.createElement("canvas");
+      const stagingCanvas = window.document.createElement("canvas");
       stagingCanvas.width = pixelWidth;
       stagingCanvas.height = pixelHeight;
       const context = stagingCanvas.getContext("2d", { alpha: false });
@@ -162,9 +163,11 @@ export default function PdfPage({
     const canvas = annotationCanvasRef.current;
     if (!canvas || !pageSize) return;
 
-    const pixelRatio = Math.max(1, window.devicePixelRatio || 1);
-    const width = Math.max(1, Math.ceil(pageSize.width * pixelRatio));
-    const height = Math.max(1, Math.ceil(pageSize.height * pixelRatio));
+    const sourceCanvas = pageCanvasRef.current;
+    const ratioX = sourceCanvas?.width ? sourceCanvas.width / pageSize.width : Math.max(1, window.devicePixelRatio || 1);
+    const ratioY = sourceCanvas?.height ? sourceCanvas.height / pageSize.height : Math.max(1, window.devicePixelRatio || 1);
+    const width = Math.max(1, Math.ceil(pageSize.width * ratioX));
+    const height = Math.max(1, Math.ceil(pageSize.height * ratioY));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
@@ -174,7 +177,7 @@ export default function PdfPage({
 
     const context = canvas.getContext("2d");
     if (!context) return;
-    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    context.setTransform(ratioX, 0, 0, ratioY, 0, 0);
     context.clearRect(0, 0, pageSize.width, pageSize.height);
 
     for (const annotation of annotations) {
@@ -220,7 +223,7 @@ export default function PdfPage({
     redrawAnnotations();
   }, [redrawAnnotations]);
 
-  const normalizedPoint = (event: React.PointerEvent<HTMLCanvasElement>): NormalizedPoint => {
+  const normalizedPoint = (event: ReactPointerEvent<HTMLCanvasElement>): NormalizedPoint => {
     const rect = event.currentTarget.getBoundingClientRect();
     return {
       x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
@@ -229,7 +232,7 @@ export default function PdfPage({
     };
   };
 
-  const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (tool === "hand" || !pageSize) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -273,7 +276,7 @@ export default function PdfPage({
     redrawAnnotations();
   };
 
-  const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const draft = draftRef.current;
     if (!draft || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
     draft.points.push(normalizedPoint(event));
