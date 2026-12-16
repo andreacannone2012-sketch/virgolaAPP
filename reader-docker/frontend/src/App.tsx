@@ -4,6 +4,8 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import PdfPage from "./components/PdfPage";
 import type { Annotation, Book, ReaderTool } from "./types";
 
+type AnnotationDraft = Omit<Annotation, "created_at" | "updated_at" | "origin_device_id" | "revision" | "deleted_at" | "deletion_scope" | "user_confirmed">;
+
 GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
 
 const formatSize = (bytes: number) => {
@@ -174,7 +176,7 @@ export default function App() {
     }
   };
 
-  const saveAnnotation = async (draft: Parameters<NonNullable<React.ComponentProps<typeof PdfPage>["onCreate"]>>[0]) => {
+  const saveAnnotation = async (draft: AnnotationDraft) => {
     if (!selectedBook) return;
     try {
       const response = await fetch(
