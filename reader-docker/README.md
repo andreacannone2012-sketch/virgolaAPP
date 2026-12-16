@@ -38,13 +38,13 @@ Non esporre la porta direttamente su Internet. Usare soltanto LAN/VPN o un rever
 ## Architettura
 
 - **Frontend:** React + TypeScript + Vite.
-- **PDF:** Mozilla PDF.js; worker locale incluso nel bundle, quindi nessuna CDN runtime.
-- **Rendering:** canvas ad alta densità, oversampling iniziale 1,25x, larghezza di rendering massima di 4096 px e budget massimo per evitare allocazioni eccessive. Le nuove rasterizzazioni vengono preparate fuori dal canvas visibile e sostituiscono la precedente solo quando sono pronte.
+- **PDF:** Mozilla PDF.js; worker di parsing e worker di rendering locali. CMap, font standard, decoder WASM e profili ICC sono copiati nel bundle statico, quindi nessuna CDN o risorsa remota runtime.
+- **Rendering:** canvas ad alta densità, oversampling iniziale 1,25x, larghezza di rendering massima di 4096 px, budget per bitmap e cache LRU da 96 MB. Durante lo zoom la bitmap presente viene scalata subito e la nuova rasterizzazione viene accodata dopo il gesto.
 - **Annotazioni:** livello indipendente dal PDF, coordinate normalizzate, salvataggio per annotazione.
 - **Backend:** FastAPI.
 - **Persistenza:** SQLite + file PDF in volume Docker.
 
-La prima base implementa importazione, libreria locale, apertura PDF, navigazione pagine, modalità pagina singola/doppia automatica o manuale, zoom, ricerca del testo nella pagina corrente, penna, evidenziatore, testo e gomma con salvataggio locale. È una base di sviluppo: qualità e compatibilità vanno ancora validate con una raccolta di PDF reali e confrontate visivamente con il tablet.
+La prima base implementa importazione, libreria locale, apertura PDF, navigazione pagine, modalità pagina singola/doppia automatica o manuale, zoom da pulsanti e trackpad, ricerca limitata alla pagina corrente, strumenti Mano e Link separati, penna, evidenziatore, testo e gomma con salvataggio locale. È una prima base eseguibile, non ancora una parità completa con tutte le funzioni del lettore Android: qualità e compatibilità visiva vanno validate con una raccolta di PDF reali e confrontate con il tablet; strumenti avanzati, Appunti e recupero/backup restano da completare.
 
 ## Modello dati predisposto per il futuro
 
