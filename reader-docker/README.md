@@ -44,7 +44,7 @@ Non esporre la porta direttamente su Internet. Usare soltanto LAN/VPN o un rever
 - **Backend:** FastAPI.
 - **Persistenza:** SQLite + file PDF in volume Docker.
 
-La prima base implementa importazione, libreria locale, apertura PDF, navigazione pagine, modalità pagina singola/doppia, zoom, ricerca del testo nella pagina corrente, penna, evidenziatore, testo e gomma con salvataggio locale. È una base di sviluppo: qualità e compatibilità vanno ancora validate con una raccolta di PDF reali e confrontate visivamente con il tablet.
+La prima base implementa importazione, libreria locale, apertura PDF, navigazione pagine, modalità pagina singola/doppia automatica o manuale, zoom, ricerca del testo nella pagina corrente, penna, evidenziatore, testo e gomma con salvataggio locale. È una base di sviluppo: qualità e compatibilità vanno ancora validate con una raccolta di PDF reali e confrontate visivamente con il tablet.
 
 ## Modello dati predisposto per il futuro
 
