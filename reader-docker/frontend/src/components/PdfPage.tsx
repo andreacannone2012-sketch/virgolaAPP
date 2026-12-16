@@ -275,13 +275,13 @@ export default function PdfPage({
   const visibleLinks = page && pageSize
     ? pdfLinks.flatMap((link, index) => {
         if (!Array.isArray(link.rect) || link.rect.length !== 4) return [];
-        const rectangle = page.getViewport({ scale: zoom }).convertToViewportRectangle(
-          link.rect as [number, number, number, number],
-        );
-        const left = Math.min(rectangle[0], rectangle[2]);
-        const top = Math.min(rectangle[1], rectangle[3]);
-        const width = Math.abs(rectangle[2] - rectangle[0]);
-        const height = Math.abs(rectangle[3] - rectangle[1]);
+        const viewport = page.getViewport({ scale: zoom });
+        const firstPoint = viewport.convertToViewportPoint(link.rect[0], link.rect[1]);
+        const secondPoint = viewport.convertToViewportPoint(link.rect[2], link.rect[3]);
+        const left = Math.min(firstPoint[0], secondPoint[0]);
+        const top = Math.min(firstPoint[1], secondPoint[1]);
+        const width = Math.abs(secondPoint[0] - firstPoint[0]);
+        const height = Math.abs(secondPoint[1] - firstPoint[1]);
         if (width < 2 || height < 2) return [];
         return [{
           key: `${index}-${left}-${top}`,
