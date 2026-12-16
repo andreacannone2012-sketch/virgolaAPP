@@ -381,7 +381,8 @@ export default function App() {
           <>
             <div className="reader-toolbar">
               <div className="tool-group">
-                <button className={tool === "hand" ? "tool active" : "tool"} onClick={() => setTool("hand")} title="Navigazione">↖</button>
+                <button className={tool === "hand" ? "tool active" : "tool"} onClick={() => setTool("hand")} title="Mano: navigazione">↖</button>
+                <button className={tool === "link" ? "tool active" : "tool"} onClick={() => setTool("link")} title="Link: apri collegamenti PDF">↗</button>
                 <button className={tool === "pen" ? "tool active" : "tool"} onClick={() => setTool("pen")} title="Penna">✎</button>
                 <button className={tool === "highlighter" ? "tool active" : "tool"} onClick={() => setTool("highlighter")} title="Evidenziatore">▰</button>
                 <button className={tool === "text" ? "tool active" : "tool"} onClick={() => setTool("text")} title="Testo">T</button>
@@ -457,6 +458,7 @@ export default function App() {
                         inkColor={inkColor}
                         onCreate={(annotation) => void saveAnnotation(annotation)}
                         onDelete={(annotationId) => void deleteAnnotation(annotationId)}
+                        onNavigate={goToPage}
                       />
                     ))}
                   </div>
@@ -471,7 +473,7 @@ export default function App() {
                   <button className="zoom-value" onClick={() => setZoom(1)} title="Adatta alla pagina">{Math.round(zoom * 100)}%</button>
                   <button onClick={() => setZoom((value) => Math.min(4, Number((value + 0.1).toFixed(2))))} title="Aumenta zoom">+</button>
                 </div>
-                <span>{tool === "hand" ? "Navigazione" : "Strumento: " + tool}</span>
+                <span>{tool === "hand" ? "Mano" : tool === "link" ? "Collegamenti PDF" : "Strumento: " + tool}</span>
               </footer>
             </div>
           </>
