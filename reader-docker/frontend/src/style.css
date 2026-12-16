@@ -295,6 +295,23 @@ button:disabled { cursor: not-allowed; opacity: .38; }
 }
 .pdf-page-canvas { display: block; max-width: none; background: #fff; }
 .annotation-canvas { position: absolute; inset: 0; display: block; touch-action: none; }
+.pdf-link-layer { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.pdf-link-hitbox {
+  position: absolute;
+  min-width: 2px;
+  min-height: 2px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  pointer-events: auto;
+}
+.pdf-link-hitbox:hover, .pdf-link-hitbox:focus-visible {
+  border-color: rgba(215, 171, 49, .85);
+  outline: 1px solid rgba(215, 171, 49, .35);
+  background: rgba(242, 205, 85, .12);
+}
+.pdf-link-hitbox:focus-visible { outline-offset: 1px; }
 .page-number { position: absolute; right: 0; bottom: 0; padding: 4px 7px; color: rgba(40,35,25,.45); background: rgba(255,255,255,.75); font-size: 9px; pointer-events: none; }
 .page-loading, .stage-message { display: flex; align-items: center; justify-content: center; gap: 12px; min-width: 280px; min-height: 240px; color: #b7b0a4; font-size: 12px; }
 .stage-message { align-self: center; min-height: 55vh; }
