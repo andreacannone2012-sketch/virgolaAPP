@@ -67,6 +67,8 @@ Ogni modifica produce un evento append-only. Le cancellazioni correnti sono **so
 - GET /api/books
 - POST /api/books (importazione PDF)
 - GET /api/books/{id}/file
+- GET /api/books/{id}/reading-state
+- PUT /api/books/{id}/reading-state
 - GET /api/books/{id}/annotations
 - PUT /api/books/{id}/annotations/{annotation_id}
 - DELETE /api/books/{id}/annotations/{annotation_id} (tombstone locale, mai propagata)
