@@ -154,6 +154,7 @@ export default function PdfPage({
       ];
 
       renderTask = page.render({
+        canvas: stagingCanvas,
         canvasContext: context,
         viewport,
         transform,
