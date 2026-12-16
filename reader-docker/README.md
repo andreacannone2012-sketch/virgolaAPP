@@ -39,7 +39,7 @@ Non esporre la porta direttamente su Internet. Usare soltanto LAN/VPN o un rever
 
 - **Frontend:** React + TypeScript + Vite.
 - **PDF:** Mozilla PDF.js; worker locale incluso nel bundle, quindi nessuna CDN runtime.
-- **Rendering:** canvas ad alta densità, oversampling iniziale 1,25x, limite di 4096 px sul lato lungo e budget massimo per evitare allocazioni eccessive. Le nuove rasterizzazioni vengono preparate fuori dal canvas visibile e sostituiscono la precedente solo quando sono pronte.
+- **Rendering:** canvas ad alta densità, oversampling iniziale 1,25x, larghezza di rendering massima di 4096 px e budget massimo per evitare allocazioni eccessive. Le nuove rasterizzazioni vengono preparate fuori dal canvas visibile e sostituiscono la precedente solo quando sono pronte.
 - **Annotazioni:** livello indipendente dal PDF, coordinate normalizzate, salvataggio per annotazione.
 - **Backend:** FastAPI.
 - **Persistenza:** SQLite + file PDF in volume Docker.
