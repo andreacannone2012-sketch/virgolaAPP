@@ -88,7 +88,7 @@ export default function App() {
     loadingTaskRef.current = task;
     task.promise.then(async (loadedPdf) => {
       if (disposed) {
-        await loadedPdf.destroy();
+        await task.destroy();
         return;
       }
       setPdf(loadedPdf);
