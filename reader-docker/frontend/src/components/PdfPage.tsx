@@ -117,6 +117,11 @@ export default function PdfPage({
     const pixelHeight = Math.max(1, Math.ceil(viewport.height * outputScale));
     const cacheKey = [bookId, pageIndex, pixelWidth, pixelHeight].join(":");
 
+    // Scale the last sharp bitmap immediately while the debounced final raster is prepared.
+    targetCanvas.style.width = `${viewport.width}px`;
+    targetCanvas.style.height = `${viewport.height}px`;
+    setPageSize({ width: viewport.width, height: viewport.height });
+
     const applyCanvas = (source: HTMLCanvasElement) => {
       if (cancelled) return;
       targetCanvas.width = source.width;
