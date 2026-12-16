@@ -36,6 +36,19 @@ def test_local_library_and_annotation_tombstone(tmp_path, monkeypatch):
         assert listed.status_code == 200
         assert listed.json()[0]["id"] == book["id"]
 
+        initial_state = client.get(f'/api/books/{book["id"]}/reading-state')
+        assert initial_state.status_code == 200
+        assert initial_state.json()["page_index"] == 0
+        saved_state = client.put(
+            f'/api/books/{book["id"]}/reading-state',
+            json={"page_index": 12, "zoom": 1.65, "layout": "double"},
+        )
+        assert saved_state.status_code == 200
+        restored_state = client.get(f'/api/books/{book["id"]}/reading-state').json()
+        assert restored_state["page_index"] == 12
+        assert restored_state["zoom"] == 1.65
+        assert restored_state["layout"] == "double"
+
         annotation_id = str(uuid.uuid4())
         body = {
             "page_index": 0,
