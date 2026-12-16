@@ -81,7 +81,7 @@ def initialize_database() -> None:
                 book_id TEXT PRIMARY KEY REFERENCES books(id),
                 page_index INTEGER NOT NULL DEFAULT 0 CHECK(page_index >= 0),
                 zoom REAL NOT NULL DEFAULT 1.0 CHECK(zoom >= 0.4 AND zoom <= 4.0),
-                layout TEXT NOT NULL DEFAULT 'single' CHECK(layout IN ('single', 'double')),
+                layout TEXT NOT NULL DEFAULT 'auto' CHECK(layout IN ('auto', 'single', 'double')),
                 updated_at TEXT NOT NULL
             );
 
