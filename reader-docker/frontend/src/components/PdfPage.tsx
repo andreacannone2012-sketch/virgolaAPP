@@ -19,17 +19,36 @@ type PageSize = { width: number; height: number };
 type DraftStroke = { kind: AnnotationKind; points: NormalizedPoint[] };
 
 const MAX_RENDER_SIDE = 4096;
-const MAX_CANVAS_PIXELS = 28_000_000;
-const CACHE_LIMIT = 7;
+const MAX_CANVAS_PIXELS = 18_000_000;
+const CACHE_BUDGET_BYTES = 96 * 1024 * 1024;
 const pageCanvasCache = new Map<string, HTMLCanvasElement>();
+let pageCanvasCacheBytes = 0;
 
 function cachePut(key: string, value: HTMLCanvasElement) {
+  const bytes = value.width * value.height * 4;
+  const previous = pageCanvasCache.get(key);
+  if (previous) {
+    pageCanvasCacheBytes -= previous.width * previous.height * 4;
+    pageCanvasCache.delete(key);
+  }
+  if (bytes > CACHE_BUDGET_BYTES) return;
+  pageCanvasCache.set(key, value);
+  pageCanvasCacheBytes += bytes;
+  while (pageCanvasCacheBytes > CACHE_BUDGET_BYTES) {
+    const oldestKey = pageCanvasCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldest = pageCanvasCache.get(oldestKey);
+    if (oldest) pageCanvasCacheBytes -= oldest.width * oldest.height * 4;
+    pageCanvasCache.delete(oldestKey);
+  }
+}
+
+function cacheGet(key: string) {
+  const value = pageCanvasCache.get(key);
+  if (!value) return undefined;
   pageCanvasCache.delete(key);
   pageCanvasCache.set(key, value);
-  while (pageCanvasCache.size > CACHE_LIMIT) {
-    const first = pageCanvasCache.keys().next().value;
-    if (first) pageCanvasCache.delete(first);
-  }
+  return value;
 }
 
 function drawPath(
@@ -113,10 +132,8 @@ export default function PdfPage({
       setPageSize({ width: viewport.width, height: viewport.height });
     };
 
-    const cached = pageCanvasCache.get(cacheKey);
+    const cached = cacheGet(cacheKey);
     if (cached) {
-      pageCanvasCache.delete(cacheKey);
-      pageCanvasCache.set(cacheKey, cached);
       applyCanvas(cached);
       return () => {
         cancelled = true;
