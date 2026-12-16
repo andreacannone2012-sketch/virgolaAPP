@@ -13,6 +13,15 @@ type Props = {
   inkColor: string;
   onCreate: (annotation: Omit<Annotation, "created_at" | "updated_at" | "origin_device_id" | "revision" | "deleted_at" | "deletion_scope" | "user_confirmed">) => void;
   onDelete: (annotationId: string) => void;
+  onNavigate: (pageIndex: number) => void;
+};
+
+type PdfLink = {
+  rect: number[];
+  url?: string | null;
+  dest?: string | unknown[] | null;
+  title?: string;
+  subtype?: string;
 };
 
 type PageSize = { width: number; height: number };
@@ -80,12 +89,14 @@ export default function PdfPage({
   inkColor,
   onCreate,
   onDelete,
+  onNavigate,
 }: Props) {
   const pageCanvasRef = useRef<HTMLCanvasElement>(null);
   const annotationCanvasRef = useRef<HTMLCanvasElement>(null);
   const draftRef = useRef<DraftStroke | null>(null);
   const [page, setPage] = useState<PDFPageProxy | null>(null);
   const [pageSize, setPageSize] = useState<PageSize | null>(null);
+  const [pdfLinks, setPdfLinks] = useState<PdfLink[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -100,6 +111,21 @@ export default function PdfPage({
       cancelled = true;
     };
   }, [document, pageIndex]);
+
+  useEffect(() => {
+    if (!page) return;
+    let cancelled = false;
+    page.getAnnotations({ intent: "display" }).then((items) => {
+      if (!cancelled) {
+        setPdfLinks(items.filter((item) => item.subtype === "Link") as PdfLink[]);
+      }
+    }).catch((error: unknown) => {
+      if (!cancelled) console.warn("Impossibile leggere i link PDF", error);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [page]);
 
   useEffect(() => {
     if (!page) return;
@@ -246,6 +272,57 @@ export default function PdfPage({
     redrawAnnotations();
   }, [redrawAnnotations]);
 
+  const visibleLinks = page && pageSize
+    ? pdfLinks.flatMap((link, index) => {
+        if (!Array.isArray(link.rect) || link.rect.length !== 4) return [];
+        const rectangle = page.getViewport({ scale: zoom }).convertToViewportRectangle(
+          link.rect as [number, number, number, number],
+        );
+        const left = Math.min(rectangle[0], rectangle[2]);
+        const top = Math.min(rectangle[1], rectangle[3]);
+        const width = Math.abs(rectangle[2] - rectangle[0]);
+        const height = Math.abs(rectangle[3] - rectangle[1]);
+        if (width < 2 || height < 2) return [];
+        return [{
+          key: `${index}-${left}-${top}`,
+          left,
+          top,
+          width,
+          height,
+          link,
+        }];
+      })
+    : [];
+
+  const activateLink = async (link: PdfLink) => {
+    if (link.url) {
+      try {
+        const url = new URL(link.url);
+        if (["http:", "https:", "mailto:"].includes(url.protocol)) {
+          window.open(url.toString(), "_blank", "noopener,noreferrer");
+          return;
+        }
+      } catch {
+        // URL non valida: non viene aperta.
+      }
+    }
+
+    if (link.dest) {
+      try {
+        const destination = typeof link.dest === "string"
+          ? await document.getDestination(link.dest)
+          : link.dest;
+        const reference = Array.isArray(destination) ? destination[0] : null;
+        if (reference && typeof reference === "object" && "num" in reference) {
+          const index = await document.getPageIndex(reference as never);
+          onNavigate(index);
+        }
+      } catch (error) {
+        console.warn("Destinazione PDF non valida", error);
+      }
+    }
+  };
+
   const normalizedPoint = (event: ReactPointerEvent<HTMLCanvasElement>): NormalizedPoint => {
     const rect = event.currentTarget.getBoundingClientRect();
     return {
@@ -256,7 +333,7 @@ export default function PdfPage({
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (tool === "hand" || !pageSize) return;
+    if (tool === "hand" || tool === "link" || !pageSize) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     const point = normalizedPoint(event);
@@ -324,12 +401,27 @@ export default function PdfPage({
   };
 
   const pageAnnotations = annotations.filter((annotation) => annotation.page_index === pageIndex);
-  const drawingEnabled = tool !== "hand";
+  const drawingEnabled = tool !== "hand" && tool !== "link";
   const pageStyle = pageSize ? { width: pageSize.width, height: pageSize.height } : undefined;
 
   return (
     <div className="pdf-page-wrap" style={pageStyle}>
       <canvas ref={pageCanvasRef} className="pdf-page-canvas" />
+      {tool === "link" && (
+        <div className="pdf-link-layer">
+          {visibleLinks.map(({ key, left, top, width, height, link }) => (
+            <button
+              key={key}
+              className="pdf-link-hitbox"
+              style={{ left, top, width, height }}
+              title={link.title || link.url || "Vai al collegamento"}
+              aria-label={link.title || "Apri collegamento PDF"}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => void activateLink(link)}
+            />
+          ))}
+        </div>
+      )}
       {pageSize && (
         <canvas
           ref={annotationCanvasRef}
