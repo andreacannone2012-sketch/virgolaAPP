@@ -41,7 +41,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r backend/requirements.txt pytest httpx
       - run: python -m compileall -q backend/app
-      - run: python -m pytest -q backend/tests
+      - run: PYTHONPATH=backend python -m pytest -q backend/tests
       - name: Initialise an empty local database
         env:
           DATA_DIR: /tmp/virgola-reader-check
