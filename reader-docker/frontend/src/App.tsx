@@ -20,6 +20,7 @@ export default function App() {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
+  const [readingStateLoaded, setReadingStateLoaded] = useState(false);
   const [activePage, setActivePage] = useState(0);
   const [layout, setLayout] = useState<"single" | "double">("single");
   const [zoom, setZoom] = useState(1);
@@ -68,12 +69,14 @@ export default function App() {
       setPdf(null);
       setNumPages(0);
       setAnnotations([]);
+      setReadingStateLoaded(false);
       return;
     }
 
     let disposed = false;
     setLoading(true);
     setStatus("");
+    setReadingStateLoaded(false);
     setPdf(null);
     setAnnotations([]);
     setActivePage(0);
@@ -98,6 +101,28 @@ export default function App() {
       }
     });
 
+    fetch(`/api/books/${selectedBook.id}/reading-state`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Impossibile caricare la posizione di lettura");
+        return await response.json() as { page_index: number; zoom: number; layout: "single" | "double" };
+      })
+      .then((state) => {
+        if (!disposed) {
+          setLayout(state.layout);
+          setZoom(state.zoom);
+          setActivePage(state.layout === "double" && state.page_index > 0 && state.page_index % 2 === 0
+            ? state.page_index - 1
+            : state.page_index);
+          setReadingStateLoaded(true);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!disposed) {
+          setReadingStateLoaded(true);
+          setStatus(error instanceof Error ? error.message : "Errore nel caricamento della posizione di lettura");
+        }
+      });
+
     fetch(`/api/books/${selectedBook.id}/annotations`)
       .then(async (response) => {
         if (!response.ok) throw new Error("Impossibile caricare le annotazioni");
@@ -117,6 +142,20 @@ export default function App() {
     };
   }, [selectedBook?.id]);
 
+  useEffect(() => {
+    if (!selectedBook || !pdf || !readingStateLoaded) return;
+    const timeout = window.setTimeout(() => {
+      void fetch(`/api/books/${selectedBook.id}/reading-state`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ page_index: activePage, zoom, layout }),
+      }).catch((error: unknown) => {
+        console.warn("Posizione di lettura non salvata", error);
+      });
+    }, 350);
+    return () => window.clearTimeout(timeout);
+  }, [selectedBook?.id, pdf, readingStateLoaded, activePage, zoom, layout]);
+
   const visiblePages = useMemo(() => {
     if (!numPages) return [];
     if (layout === "single" || activePage === 0) return [activePage];
@@ -125,6 +164,9 @@ export default function App() {
   }, [activePage, layout, numPages]);
 
   const doubleSpread = layout === "double" && activePage > 0;
+  const canGoNext = layout === "double"
+    ? (activePage === 0 ? numPages > 1 : activePage + 2 < numPages)
+    : activePage < numPages - 1;
   const fitScale = Math.min(
     stageWidth / (pageUnitWidth * (doubleSpread ? 2 : 1) + (doubleSpread ? 28 : 0)),
     1.7,
@@ -368,7 +410,7 @@ export default function App() {
                   aria-label="Numero pagina"
                 />
                 <span>/ {numPages || "—"}</span>
-                <button onClick={goNext} disabled={!numPages || activePage >= numPages - 1} title="Pagina successiva">›</button>
+                <button onClick={goNext} disabled={!numPages || !canGoNext} title="Pagina successiva">›</button>
               </div>
 
               <div className="reader-stage" ref={stageRef}>
