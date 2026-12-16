@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GlobalWorkerOptions, getDocument } from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import PdfPage from "./components/PdfPage";
 import type { Annotation, Book, ReaderTool } from "./types";
 
 type AnnotationDraft = Omit<Annotation, "created_at" | "updated_at" | "origin_device_id" | "revision" | "deleted_at" | "deletion_scope" | "user_confirmed">;
 
-GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
+GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const formatSize = (bytes: number) => {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
