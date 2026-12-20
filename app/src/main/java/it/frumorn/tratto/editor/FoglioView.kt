@@ -11,7 +11,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.RenderNode
 import android.view.View
-import androidx.core.content.res.ResourcesCompat
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import it.frumorn.tratto.R
 import it.frumorn.tratto.data.Penna
@@ -143,8 +142,15 @@ class FoglioView(context: Context) : View(context) {
     /** Typeface dell'interfaccia, riutilizzato dagli overlay senza ricaricare il font. */
     private val alloUiTypeface by lazy {
         runCatching {
-            ResourcesCompat.getFont(context, R.font.allo_variable)?.let { Typeface.create(it, 600, false) }
-        }.getOrNull()
+            val font = android.graphics.fonts.Font.Builder(resources, R.font.allo_variable)
+                .setWeight(600)
+                .setFontVariationSettings("'wght' 600, 'ROND' 68, 'opsz' 14")
+                .build()
+            val family = android.graphics.fonts.FontFamily.Builder(font).build()
+            Typeface.CustomFallbackBuilder(family)
+                .setSystemFallback("sans-serif")
+                .build()
+        }.getOrDefault(Typeface.SANS_SERIF)
     }
     private val pCarta = Paint(Paint.ANTI_ALIAS_FLAG).apply { setShadowLayer(10f * densita, 0f, 2f * densita, Color.argb(40, 31, 23, 71)) }
     /** La carta senza ombra: quando la pagina riempie la vista (zoom) i suoi bordi non si vedono e l'ombra sfocata sarebbe lavoro inutile per la GPU. */

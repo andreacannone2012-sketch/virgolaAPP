@@ -17,16 +17,34 @@ import it.frumorn.tratto.R
  * più morbide senza trasformarle in un display font.
  */
 @OptIn(ExperimentalTextApi::class)
-private fun allo(size: Int, weight: FontWeight): FontFamily = FontFamily(
-    Font(
+private fun allo(opticalSize: Int): FontFamily {
+    fun face(weightValue: Int, weight: FontWeight) = Font(
         resId = R.font.allo_variable,
         weight = weight,
         variationSettings = FontVariation.Settings(
+            FontVariation.weight(weightValue),
             FontVariation.Setting("ROND", 68f),
-            FontVariation.Setting("opsz", size.coerceIn(9, 32).toFloat()),
+            FontVariation.Setting("opsz", opticalSize.coerceIn(9, 32).toFloat()),
         ),
-    ),
-)
+    )
+
+    // Dichiarare tutti i pesi consente a Compose di selezionare davvero il glifo
+    // corretto per ogni TextStyle e per gli SpanStyle in grassetto.
+    return FontFamily(
+        face(100, FontWeight.Thin),
+        face(200, FontWeight.ExtraLight),
+        face(300, FontWeight.Light),
+        face(400, FontWeight.Normal),
+        face(500, FontWeight.Medium),
+        face(600, FontWeight.SemiBold),
+        face(700, FontWeight.Bold),
+        face(800, FontWeight.ExtraBold),
+        face(900, FontWeight.Black),
+    )
+}
+
+private val AlloText = allo(14)
+private val AlloDisplay = allo(32)
 
 /**
  * Manrope resta disponibile per i documenti e le caselle di testo già salvate:
@@ -40,7 +58,7 @@ val Manrope = FontFamily(
 )
 
 private fun s(size: Int, line: Int, w: FontWeight, track: Double = 0.0) = TextStyle(
-    fontFamily = allo(size, w),
+    fontFamily = if (size >= 24) AlloDisplay else AlloText,
     fontSize = size.sp,
     lineHeight = line.sp,
     fontWeight = w,
