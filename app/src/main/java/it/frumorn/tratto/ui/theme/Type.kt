@@ -5,6 +5,7 @@ import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
@@ -18,11 +19,12 @@ import it.frumorn.tratto.R
  */
 @OptIn(ExperimentalTextApi::class)
 private fun allo(opticalSize: Int): FontFamily {
-    fun face(weightValue: Int, weight: FontWeight) = Font(
+    fun face(weight: FontWeight) = Font(
         resId = R.font.allo_variable,
         weight = weight,
         variationSettings = FontVariation.Settings(
-            FontVariation.weight(weightValue),
+            weight,
+            FontStyle.Normal,
             FontVariation.Setting("ROND", 68f),
             FontVariation.Setting("opsz", opticalSize.coerceIn(9, 32).toFloat()),
         ),
@@ -31,15 +33,15 @@ private fun allo(opticalSize: Int): FontFamily {
     // Dichiarare tutti i pesi consente a Compose di selezionare davvero il glifo
     // corretto per ogni TextStyle e per gli SpanStyle in grassetto.
     return FontFamily(
-        face(100, FontWeight.Thin),
-        face(200, FontWeight.ExtraLight),
-        face(300, FontWeight.Light),
-        face(400, FontWeight.Normal),
-        face(500, FontWeight.Medium),
-        face(600, FontWeight.SemiBold),
-        face(700, FontWeight.Bold),
-        face(800, FontWeight.ExtraBold),
-        face(900, FontWeight.Black),
+        face(FontWeight.Thin),
+        face(FontWeight.ExtraLight),
+        face(FontWeight.Light),
+        face(FontWeight.Normal),
+        face(FontWeight.Medium),
+        face(FontWeight.SemiBold),
+        face(FontWeight.Bold),
+        face(FontWeight.ExtraBold),
+        face(FontWeight.Black),
     )
 }
 
