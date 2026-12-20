@@ -125,7 +125,7 @@ La funzione Lezioni della variante completa può usare un server configurato dal
 - [Backup e ripristino](docs/backup.md)
 - [Lezioni e integrazione con il server](docs/LEZIONI.md)
 - [Collegamento a Google Docs](docs/google-docs.md)
-- [Licenze dei font inclusi](docs/OFL-Manrope.txt) e [font Hershey](docs/Hershey-fonts.txt)
+- [Licenza Allo](docs/OFL-Allo.txt), [licenza Manrope](docs/OFL-Manrope.txt) e [font Hershey](docs/Hershey-fonts.txt)
 
 ## Origini e licenza
 

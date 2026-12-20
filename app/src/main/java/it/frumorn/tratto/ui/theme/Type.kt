@@ -1,14 +1,37 @@
 package it.frumorn.tratto.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import it.frumorn.tratto.R
 
+/**
+ * Allo è il carattere dell'interfaccia. Ogni stile usa il font variabile originale:
+ * peso e dimensione ottica seguono il ruolo tipografico, mentre ROND rende le forme
+ * più morbide senza trasformarle in un display font.
+ */
+@OptIn(ExperimentalTextApi::class)
+private fun allo(size: Int, weight: FontWeight): FontFamily = FontFamily(
+    Font(
+        resId = R.font.allo_variable,
+        weight = weight,
+        variationSettings = FontVariation.Settings(
+            FontVariation.Setting("ROND", 68f),
+            FontVariation.Setting("opsz", size.coerceIn(9, 32).toFloat()),
+        ),
+    ),
+)
+
+/**
+ * Manrope resta disponibile per i documenti e le caselle di testo già salvate:
+ * cambiare il carattere dell'interfaccia non deve alterare l'aspetto degli appunti.
+ */
 val Manrope = FontFamily(
     Font(R.font.manrope_regular, FontWeight.Normal),
     Font(R.font.manrope_medium, FontWeight.Medium),
@@ -17,7 +40,7 @@ val Manrope = FontFamily(
 )
 
 private fun s(size: Int, line: Int, w: FontWeight, track: Double = 0.0) = TextStyle(
-    fontFamily = Manrope,
+    fontFamily = allo(size, w),
     fontSize = size.sp,
     lineHeight = line.sp,
     fontWeight = w,

@@ -8,6 +8,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.RenderNode
 import android.view.View
 import androidx.core.content.res.ResourcesCompat
@@ -139,6 +140,12 @@ class FoglioView(context: Context) : View(context) {
 
     private val renderer = CanvasStrokeRenderer.create()
     private val densita = resources.displayMetrics.density
+    /** Typeface dell'interfaccia, riutilizzato dagli overlay senza ricaricare il font. */
+    private val alloUiTypeface by lazy {
+        runCatching {
+            ResourcesCompat.getFont(context, R.font.allo_variable)?.let { Typeface.create(it, 600, false) }
+        }.getOrNull()
+    }
     private val pCarta = Paint(Paint.ANTI_ALIAS_FLAG).apply { setShadowLayer(10f * densita, 0f, 2f * densita, Color.argb(40, 31, 23, 71)) }
     /** La carta senza ombra: quando la pagina riempie la vista (zoom) i suoi bordi non si vedono e l'ombra sfocata sarebbe lavoro inutile per la GPU. */
     private val pCartaPiatta = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -153,7 +160,7 @@ class FoglioView(context: Context) : View(context) {
     private val pTestoCaricamentoPdf = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         textSize = 12f * densita
-        typeface = runCatching { ResourcesCompat.getFont(context, R.font.manrope_semibold) }.getOrNull()
+        typeface = runCatching { alloUiTypeface }.getOrNull()
     }
     private val rett = RectF()
     private val m = Matrix()
@@ -165,7 +172,7 @@ class FoglioView(context: Context) : View(context) {
     private val pSegno = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * densita; strokeCap = Paint.Cap.ROUND }
     private val pTesto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER; textSize = 15 * densita
-        typeface = runCatching { ResourcesCompat.getFont(context, R.font.manrope_semibold) }.getOrNull()
+        typeface = runCatching { alloUiTypeface }.getOrNull()
     }
 
     /**
