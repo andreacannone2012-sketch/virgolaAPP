@@ -813,8 +813,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                                 sfondo = temporaneo
                             }
                             val pronto = sfondo
-                            if (sfondoTemporaneo != null && pronto != null) {
-                                // Anteprima.disegna usa pdf.immagine (non bloccante): prepara le pagine da esportare.
+                            if (pronto != null) {
+                                // Anteprima.disegna usa pdf.immagine (non bloccante): prepara le pagine da esportare
+                                // sia con il renderer esistente sia con quello temporaneo.
                                 for (i in indici) {
                                     val pdfPagina = d.pagine.getOrNull(i)?.pagina?.pdfPagina ?: continue
                                     if (pdfPagina < 0) continue
