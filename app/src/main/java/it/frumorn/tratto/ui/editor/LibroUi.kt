@@ -288,7 +288,7 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                                     Column(Modifier.weight(1f)) {
                                         Text("Appunti", style = MaterialTheme.typography.titleSmall)
                                         Text(
-                                            "Pagina ${s.nomePagina(p)}",
+                                            "Pagina ${s.nomePagina(p)} · solo in questo libro",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )

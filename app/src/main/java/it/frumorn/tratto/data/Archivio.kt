@@ -356,7 +356,12 @@ class Archivio(
     fun rinomina(id: String, titolo: String) = aggiorna(id) { it.copy(titolo = titolo) }
     fun preferita(id: String, si: Boolean) = aggiorna(id) { it.copy(preferita = si) }
     fun inLibri(id: String, si: Boolean) = aggiorna(id) { it.copy(inLibri = si) }
-    fun sposta(id: String, cartellaId: String?) = aggiorna(id) { it.copy(cartellaId = cartellaId) }
+
+    /** Sposta una nota in un notebook. Gli appunti collegati a un libro restano nel loro libro. */
+    fun sposta(id: String, cartellaId: String?) {
+        if (_note.value.firstOrNull { it.id == id }?.libroId != null) return
+        aggiorna(id) { it.copy(cartellaId = cartellaId) }
+    }
 
     /** Segna la nota come modificata e la porta in cima alla libreria. */
     fun tocca(id: String) {
@@ -383,7 +388,8 @@ class Archivio(
 
     /** Toglie le note dalla libreria senza cancellarle: si recuperano con [ripristina] per [Cestino.GIORNI] giorni. */
     fun nelCestino(ids: Set<String>, ora: Long = System.currentTimeMillis()) {
-        val tolte = _note.value.filter { it.id in ids && !it.copertina }
+        // Gli appunti collegati a un libro non si eliminano dalla libreria: si gestiscono dal libro.
+        val tolte = _note.value.filter { it.id in ids && !it.copertina && it.libroId == null }
         if (tolte.isEmpty()) return
         val idTolte = tolte.mapTo(HashSet()) { it.id }
         _note.update { l -> l.filter { it.id !in idTolte } }

@@ -169,10 +169,10 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     val conteggiPerCartella = remember(note) {
         // Il conteggio deve usare lo stesso criterio della schermata interna:
         // copertine e PDF messi nella sezione Libri non sono note del notebook.
-        note.asSequence().filter { !it.copertina && !it.inLibri && it.cartellaId != null }
+        note.asSequence().filter { notaInLibreria(it) && !it.inLibri && it.cartellaId != null }
             .groupingBy { it.cartellaId!! }.eachCount()
     }
-    val nPreferite = remember(note) { note.count { it.preferita && !it.copertina } }
+    val nPreferite = remember(note) { note.count { it.preferita && notaInLibreria(it) } }
     var selezionate by remember { mutableStateOf(emptySet<String>()) }
     var mostraNuovaCartella by remember { mutableStateOf(false) }
     var menuNuovo by remember { mutableStateOf(false) }
@@ -190,7 +190,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
             OrdineNote.CREAZIONE -> compareByDescending<NotaInfo> { it.creata }
             OrdineNote.TITOLO -> compareBy<NotaInfo, String>(String.CASE_INSENSITIVE_ORDER) { titoloDi(it) }
         }).filter { n ->
-            !n.copertina && when (val f = stato.filtro) {
+            notaInLibreria(n) && when (val f = stato.filtro) {
                 // In home solo le note sciolte: quelle dei notebook si vedono aprendo il notebook (o cercando).
                 Filtro.Tutte -> q.isNotEmpty() || (n.cartellaId == null && !n.inLibri)
                 Filtro.Libri -> n.inLibri
@@ -866,6 +866,9 @@ private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
     }
     return img
 }
+
+/** Vero se la nota compare nelle sezioni normali della libreria: non e' una copertina ne' gli appunti di un libro. */
+internal fun notaInLibreria(n: NotaInfo): Boolean = !n.copertina && n.libroId == null
 
 fun titoloDi(n: NotaInfo): String = n.titolo.ifBlank { "Nota del " + DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN).format(Instant.ofEpochMilli(n.creata).atZone(ZoneId.systemDefault())) }
 
