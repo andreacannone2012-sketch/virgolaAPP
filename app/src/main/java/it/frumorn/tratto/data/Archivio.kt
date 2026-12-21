@@ -397,7 +397,14 @@ class Archivio(
         if (rimesse.isEmpty()) return
         val cartelle = _cartelle.value.mapTo(HashSet()) { it.id }
         val tornate = rimesse.map { n ->
-            n.copy(eliminata = 0L, cartellaId = n.cartellaId?.takeIf { it in cartelle })
+            val cartellaEsiste = n.cartellaId?.let { it in cartelle } == true
+            if (n.copertina && !cartellaEsiste) {
+                // La copertina di un notebook eliminato non ha piu' un posto dove stare:
+                // torna come nota normale, cosi' il disegno resta visibile e modificabile.
+                n.copy(eliminata = 0L, copertina = false, cartellaId = null)
+            } else {
+                n.copy(eliminata = 0L, cartellaId = n.cartellaId?.takeIf { it in cartelle })
+            }
         }
         val idRimesse = rimesse.mapTo(HashSet()) { it.id }
         _cestino.update { l -> l.filter { it.id !in idRimesse } }
@@ -441,8 +448,23 @@ class Archivio(
     }
 
     fun eliminaCartella(id: String) {
-        // La copertina ha senso solo dentro il suo notebook: se ne va con lui.
-        _note.value.filter { it.copertina && it.cartellaId == id }.map { it.id }.toSet().takeIf { it.isNotEmpty() }?.let { elimina(it) }
+        // La copertina ha senso solo dentro il suo notebook: si sposta nel cestino, da dove si puo' recuperare.
+        val nomeCartella = _cartelle.value.find { it.id == id }?.nome
+        val copertine = _note.value.filter { it.copertina && it.cartellaId == id }
+        if (copertine.isNotEmpty()) {
+            val idCopertine = copertine.mapTo(HashSet()) { it.id }
+            val ora = System.currentTimeMillis()
+            _note.update { l -> l.filter { it.id !in idCopertine } }
+            _cestino.update { l ->
+                copertine.map { c ->
+                    c.copy(
+                        titolo = if (c.titolo == "Copertina" && !nomeCartella.isNullOrBlank()) "Copertina di $nomeCartella" else c.titolo,
+                        eliminata = ora,
+                        cartellaId = null,
+                    )
+                } + l
+            }
+        }
         _cartelle.update { l -> l.filter { it.id != id } }
         _note.update { l -> l.map { if (it.cartellaId == id) it.copy(cartellaId = null) else it } }
         _cestino.update { l -> l.map { if (it.cartellaId == id) it.copy(cartellaId = null) else it } }
