@@ -260,7 +260,7 @@ fun SharedTransitionScope.SchermataEditor(
                     exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
                 ) {
                     DisposableEffect(Unit) { onDispose { maschere.remove("coloriSelezione") } }
-                    PannelloAncorato(ancora, larghezzaMassima = 290.dp, margine = 10.dp, onChiudi = { coloriSelezione = false }) { pannelloModifier ->
+                    PannelloAncorato(ancora, larghezzaMassima = 310.dp, margine = 10.dp, onChiudi = { coloriSelezione = false }) { pannelloModifier ->
                         Surface(
                             shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.inverseSurface,
@@ -838,10 +838,11 @@ private fun OpzioniPenna(s: SessioneEditor, st: StatoStrumenti) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun GrigliaColori(colori: List<Int>, corrente: Int, onScelta: (Int) -> Unit) {
-    // Due righe da sei: tutti i colori restano dentro il pannello.
+    // Sei per riga: tutti i colori restano dentro il pannello. L'area toccabile e' 48 dp,
+    // il pallino resta 32 dp con lo stesso aspetto.
     androidx.compose.foundation.layout.FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
         maxItemsInEachRow = 6,
     ) {
         colori.forEach { c ->
@@ -849,11 +850,16 @@ fun GrigliaColori(colori: List<Int>, corrente: Int, onScelta: (Int) -> Unit) {
             val bordo by animateDpAsState(if (sel) 3.dp else 1.dp, tween(160), label = "bordo")
             val interazione = remember { MutableInteractionSource() }
             Box(
-                Modifier.size(32.dp).premibile(interazione).clip(CircleShape).background(Color(c))
-                    .border(bordo, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), CircleShape)
+                Modifier.size(48.dp).premibile(interazione).clip(CircleShape)
                     .clickable(interazione, null, onClickLabel = StatoStrumenti.nomeColore(c)) { onScelta(c) }
                     .semantics { contentDescription = StatoStrumenti.nomeColore(c); selected = sel },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(32.dp).clip(CircleShape).background(Color(c))
+                        .border(bordo, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), CircleShape),
+                )
+            }
         }
     }
 }

@@ -117,6 +117,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -693,7 +697,8 @@ private fun SharedTransitionScope.SchedaNota(
         modifier
             .comparsaMolla()
             .premibile(interazione)
-            .combinedClickable(interactionSource = interazione, indication = null, onClick = onClick, onLongClick = onLungo),
+            .combinedClickable(interactionSource = interazione, indication = null, onClick = onClick, onLongClick = onLungo)
+            .semantics { role = Role.Button; if (inSelezione) selected = selezionata },
     ) {
         Box(
             Modifier
@@ -991,7 +996,11 @@ private fun SchermataNuovoNotebook(
                     }
                     items(it.frumorn.tratto.data.Sfondo.entries.toList()) { s ->
                         val scelto = s == sfondo
-                        Column(Modifier.clickable { sfondo = s }, horizontalAlignment = Alignment.Start) {
+                        Column(
+                            Modifier.clickable(onClickLabel = "Scegli il modello") { sfondo = s }
+                                .semantics { role = Role.RadioButton; selected = scelto },
+                            horizontalAlignment = Alignment.Start,
+                        ) {
                             androidx.compose.foundation.Canvas(
                                 Modifier.fillMaxWidth().aspectRatio(1f / 1.414f).clip(MaterialTheme.shapes.medium).background(Color.White)
                                     .border(if (scelto) 3.dp else 1.dp, if (scelto) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),
@@ -1060,7 +1069,8 @@ private fun SchedaNotebook(
         modifier
             .comparsaMolla()
             .premibile(interazione)
-            .combinedClickable(interactionSource = interazione, indication = null, onClick = onClick, onLongClick = onLungo),
+            .combinedClickable(interactionSource = interazione, indication = null, onClick = onClick, onLongClick = onLungo)
+            .semantics { role = Role.Button },
     ) {
         Box(
             Modifier
@@ -1148,7 +1158,7 @@ private fun CopertinaGenerata(nome: String, id: String, colore: Color) {
 private fun SchedaNuovoNotebook(onClick: () -> Unit) {
     val forma = MaterialTheme.shapes.large
     // Niente clip sulla colonna: l'etichetta sotto il riquadro non va tagliata dall'angolo arrotondato.
-    Column(Modifier.comparsaMolla().clickable(onClick = onClick)) {
+    Column(Modifier.comparsaMolla().clickable(onClick = onClick).semantics { role = Role.Button }) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1000f / 1414f).clip(forma)
                 .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),

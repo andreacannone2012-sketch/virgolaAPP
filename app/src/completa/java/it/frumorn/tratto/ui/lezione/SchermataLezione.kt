@@ -87,6 +87,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
@@ -750,14 +753,26 @@ private fun AzioniLezione(s: SessioneLezione) {
 /** Colori, evidenziatore, annulla e cancella: gli strumenti della penna sulla lavagna. */
 @Composable
 private fun BarraPenna(s: SessioneLezione) {
-    listOf(0xFF26231B, 0xFFD32F2F, 0xFF1976D2, 0xFF2E7D32).forEach { c ->
+    listOf(
+        0xFF26231B to "Nero",
+        0xFFD32F2F to "Rosso",
+        0xFF1976D2 to "Blu",
+        0xFF2E7D32 to "Verde",
+    ).forEach { (c, nome) ->
         val col = c.toInt()
         val scelto = !s.evidenziatore && s.colorePenna == col
+        // Area toccabile 48 dp attorno al pallino da 30 dp.
         Box(
-            Modifier.size(30.dp).clip(CircleShape).background(Color(col))
-                .border(if (scelto) 3.dp else 1.dp, if (scelto) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
-                .clickable { s.scegliColore(col) },
-        )
+            Modifier.size(48.dp).clip(CircleShape)
+                .clickable(onClickLabel = "Colore $nome") { s.scegliColore(col) }
+                .semantics { contentDescription = "Colore $nome"; selected = scelto },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).background(Color(col))
+                    .border(if (scelto) 3.dp else 1.dp, if (scelto) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
+            )
+        }
     }
     FilledTonalButton(onClick = s::alternaEvidenziatore) { Text(if (s.evidenziatore) "Evidenzia ✓" else "Evidenzia") }
     FilledTonalButton(onClick = s::annullaAnnotazione, enabled = s.annotazioni.isNotEmpty()) { Text("Annulla") }

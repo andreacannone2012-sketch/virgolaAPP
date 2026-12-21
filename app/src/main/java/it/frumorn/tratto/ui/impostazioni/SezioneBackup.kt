@@ -63,7 +63,7 @@ fun SezioneBackup(stato: StatoApp) {
     }
     val apri = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> daRipristinare = uri }
 
-    Text("Salva tutte le note in un unico file .tratto, da tenere dove vuoi (anche su Drive o sul PC).",
+    Text("Salva tutte le note in un unico file di backup di Virgola (.tratto), da tenere dove vuoi (anche su Drive o sul PC).",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         Button(onClick = { esporta.launch(BackupLocale.nomeFile()) }, enabled = lavoro == null) {
