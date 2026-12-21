@@ -83,6 +83,7 @@ import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.PannelloAncorato
 import it.frumorn.tratto.ui.editor.GrigliaColori
 import it.frumorn.tratto.ui.premibile
+import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
 import it.frumorn.tratto.ui.theme.TrattoMotion
 
@@ -240,7 +241,7 @@ private fun AreaScrittura(
                         GrigliaColori(StatoStrumenti.TAVOLOZZA, st.corrente.colore) { s.scegliColore(it); onPannello(false) }
                         if (st.coloriRecenti.isNotEmpty()) {
                             Spacer(Modifier.height(12.dp))
-                            Text("RECENTI", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("RECENTI", style = Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(8.dp))
                             GrigliaColori(st.coloriRecenti, st.corrente.colore) { s.scegliColore(it); onPannello(false) }
                         }

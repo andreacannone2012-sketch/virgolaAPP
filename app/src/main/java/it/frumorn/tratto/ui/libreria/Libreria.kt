@@ -142,7 +142,6 @@ import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
 import it.frumorn.tratto.ui.premibile
-import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
 import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.Dispatchers
@@ -348,7 +347,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     Row(Modifier.padding(start = 28.dp, top = 20.dp, bottom = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icona(R.drawable.ic_edit_note, null, dimensione = 26.dp)
                         Spacer(Modifier.width(12.dp))
-                        Text("Nuova nota", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        Text("Nuova nota", style = MaterialTheme.typography.titleSmall)
                     }
                     Box(Modifier.width(1.dp).height(26.dp).background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.25f)))
                     // La freccia apre le altre creazioni: nota rapida, PDF e notebook.
@@ -507,7 +506,7 @@ private fun Intestazione(
                         DropdownMenu(menuOrdine, { menuOrdine = false }) {
                             OrdineNote.entries.forEach { o ->
                                 DropdownMenuItem(
-                                    text = { Text(o.nome, fontWeight = if (o == stato.preferenze.ordineNote) FontWeight.Bold else null) },
+                                    text = { Text(o.nome, style = if (o == stato.preferenze.ordineNote) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge) },
                                     onClick = { stato.preferenze.impostaOrdineNote(o); menuOrdine = false },
                                 )
                             }
@@ -562,14 +561,14 @@ private fun Linguetta(testo: String, icona: Int, attiva: Boolean, conteggio: Int
                 enter = expandHorizontally(spring(dampingRatio = 0.5f, stiffness = 380f)) + fadeIn(tween(220)),
                 exit = shrinkHorizontally(spring(dampingRatio = 0.8f, stiffness = 500f)) + fadeOut(tween(100)),
             ) {
-                Text(testo, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = colore, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 10.dp))
+                Text(testo, style = MaterialTheme.typography.labelLarge, color = colore, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 10.dp))
             }
             if (conteggio > 0) {
                 Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier.height(22.dp).androidx_widthIn().clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 7.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("$conteggio", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                ) { Text("$conteggio", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimaryContainer) }
             }
         }
     }
@@ -822,13 +821,6 @@ private fun Modifier.comparsaMolla(): Modifier = composed {
 private object Comparse {
     var gia = false
     var prossimo = 0
-}
-
-@Composable
-private fun Etichetta(testo: String, modifier: Modifier) {
-    Box(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 10.dp, vertical = 3.dp)) {
-        Text(testo, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onPrimary)
-    }
 }
 
 /** Titolo di un gruppo di libri (un notebook) nella sezione Libri. */
@@ -1095,7 +1087,7 @@ private fun SchedaNotebook(
             Box(
                 Modifier.align(Alignment.TopEnd).padding(10.dp).clip(CircleShape).background(colore).padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
-                Text("$quante", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                Text("$quante", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = VirgolaInchiostro)
             }
         }
@@ -1147,13 +1139,13 @@ private fun CopertinaGenerata(nome: String, id: String, colore: Color) {
         }
         Text(
             nome.trim().take(1).uppercase(),
-            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 84.sp, lineHeight = 88.sp, fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 84.sp, lineHeight = 88.sp),
             color = testo.copy(alpha = 0.92f),
             modifier = Modifier.align(Alignment.TopStart).padding(start = 30.dp, top = 12.dp),
         )
         // Il nome ha tutta la larghezza della copertina: le parole non si spezzano.
         Text(
-            nome, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = testo,
+            nome, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = testo,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 28.dp, end = 20.dp, bottom = 16.dp),
         )

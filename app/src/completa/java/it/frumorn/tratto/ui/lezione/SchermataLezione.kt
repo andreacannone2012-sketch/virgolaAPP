@@ -207,10 +207,9 @@ private fun etichettaVelocita(v: Float): String {
 private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: () -> Unit, conIndietro: Boolean = true) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (conIndietro) BottoneIcona(R.drawable.ic_arrow_back, "Indietro", onClick = onIndietro)
-        val c = rememberCaratteri()
         Text(
             s.lezione?.titolo ?: "Nuova lezione",
-            style = MaterialTheme.typography.headlineSmall.copy(fontFamily = c.mano, fontWeight = FontWeight.SemiBold, fontSize = 30.sp),
+            style = MaterialTheme.typography.headlineSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = 8.dp),
@@ -537,7 +536,7 @@ private fun PulsanteInvia(attivo: Boolean, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = attivo, shape = CircleShape, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp)) {
         Icona(R.drawable.ic_send, null, dimensione = 20.dp)
         Spacer(Modifier.width(8.dp))
-        Text("Invia", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+        Text("Invia", style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -583,14 +582,11 @@ private fun SpuntiLezione(s: SessioneLezione) {
 private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: Int, onRipasso: () -> Unit, onChiudi: () -> Unit, onNuova: () -> Unit) {
     val formato = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
     var lezioneDaEliminare by remember { mutableStateOf<Lezione?>(null) }
-    val c = rememberCaratteri()
-    val titoloMano = TextStyle(fontFamily = c.mano, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 30.sp)
-    val etichetta = TextStyle(fontFamily = c.etichette, fontSize = 17.sp, lineHeight = 22.sp)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(if (incorporato) Modifier.fillMaxSize() else Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             if (incorporato) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Le tue lezioni", style = titoloMano.copy(fontSize = 32.sp), modifier = Modifier.weight(1f))
+                    Text("Le tue lezioni", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     if (s.salvate.isNotEmpty()) FilledTonalButton(onClick = onRipasso, modifier = Modifier.padding(end = 8.dp)) {
                         Text(if (nRipasso > 0) "Ripasso · $nRipasso" else "Ripasso")
                     }
@@ -605,7 +601,7 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
                 ) {
                     Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         BottoneIcona(R.drawable.ic_arrow_back, "Chiudi", onClick = onChiudi)
-                        Text("Lezioni salvate", style = titoloMano, modifier = Modifier.padding(start = 8.dp).weight(1f))
+                        Text("Lezioni salvate", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp).weight(1f))
                         if (s.salvate.isNotEmpty()) FilledTonalButton(onClick = onRipasso, modifier = Modifier.padding(end = 6.dp)) {
                             Text(if (nRipasso > 0) "Ripasso · $nRipasso" else "Ripasso")
                         }
@@ -614,7 +610,7 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
                 }
             }
             if (s.salvate.isEmpty()) {
-                Text("Nessuna lezione salvata ancora. Premi «Nuova lezione» e fai la tua prima domanda.", Modifier.padding(24.dp), style = etichetta.copy(fontSize = 20.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Nessuna lezione salvata ancora. Premi «Nuova lezione» e fai la tua prima domanda.", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(320.dp),
@@ -633,9 +629,9 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(l.titolo, style = titoloMano, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(l.titolo, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (l.domanda.isNotBlank()) {
-                                Text(l.domanda, style = etichetta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(l.domanda, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                             Text(
                                 formato.format(Date(l.creata)) + if (l.note.isNotEmpty()) "  ·  nel notebook" else "",

@@ -116,6 +116,7 @@ import it.frumorn.tratto.ui.PannelloAncorato
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
 import it.frumorn.tratto.ui.premibile
+import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
 import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.CancellationException
@@ -843,12 +844,12 @@ private fun OpzioniPenna(s: SessioneEditor, st: StatoStrumenti) {
         )
     }
     Spacer(Modifier.height(8.dp))
-    Text("COLORE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.accentoTesto)
+    Text("COLORE", style = Eyebrow, color = MaterialTheme.colorScheme.accentoTesto)
     Spacer(Modifier.height(10.dp))
     GrigliaColori(StatoStrumenti.TAVOLOZZA, imp.colore) { aggiorna(colore = it) }
     if (st.coloriRecenti.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
-        Text("RECENTI", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("RECENTI", style = Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
         GrigliaColori(st.coloriRecenti, imp.colore) { aggiorna(colore = it) }
     }

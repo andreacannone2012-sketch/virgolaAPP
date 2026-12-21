@@ -35,7 +35,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.R
 import it.frumorn.tratto.calcolo.Calcolatore
@@ -165,7 +164,7 @@ fun EtichettaSuggerimento(s: SuggerimentoCalcolo, vista: EditorView, onScrivi: (
                     modifier = Modifier.semantics { contentDescription = "${sug.espressione} = ${sug.valore}: tocca per scriverlo" },
                 ) {
                     Row(Modifier.padding(start = 14.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(testo, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                        Text(testo, style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.width(8.dp))
                         Icona(R.drawable.ic_draw, null, dimensione = 18.dp)
                     }
