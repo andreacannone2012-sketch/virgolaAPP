@@ -60,6 +60,33 @@ data class RipresaLibro(val id: String, val pagina: Int, val vista: VistaPaginaS
 /** Stato di tutta l'app: schermata corrente, filtri della libreria e operazioni sulle note. */
 class StatoApp(private val context: Context, val archivio: Archivio, val preferenze: Preferenze) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /**
+     * Scope per i salvataggi di note e appunti: non si ferma con [chiudi], cosi' l'ultima
+     * scrittura non viene cancellata se Android chiude l'activity prima che finisca.
+     */
+    val scopeSalvataggi = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Vero dopo un salvataggio non riuscito: la UI mostra un avviso con «Riprova». */
+    var erroreSalvataggio by mutableStateOf(false)
+        private set
+    private var azioneRiprovaSalvataggio: (() -> Unit)? = null
+
+    fun salvataggioFallito(riprova: () -> Unit) {
+        azioneRiprovaSalvataggio = riprova
+        erroreSalvataggio = true
+    }
+
+    fun salvataggioRiuscito() {
+        erroreSalvataggio = false
+        azioneRiprovaSalvataggio = null
+    }
+
+    /** «Riprova» dall'avviso: azzera l'avviso e rilancia l'ultimo salvataggio fallito. */
+    fun riprovaSalvataggio() {
+        val azione = azioneRiprovaSalvataggio
+        erroreSalvataggio = false
+        azione?.invoke()
+    }
 
     var schermata by mutableStateOf<Schermata>(Schermata.Libreria)
     /** Un'immagine da far spiegare alla sezione Lezioni (arriva dalla selezione col lazo nell'editor). */

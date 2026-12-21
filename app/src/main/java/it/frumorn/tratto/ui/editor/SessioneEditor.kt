@@ -704,9 +704,15 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         vistaAppuntiSx?.foglio?.postInvalidate()
         vistaAppuntiDx?.foglio?.postInvalidate()
         salvataggioAppunti?.cancel()
-        salvataggioAppunti = stato.scope.launch {
+        salvataggioAppunti = stato.scopeSalvataggi.launch {
             delay(1000)
-            withContext(Dispatchers.IO) { docAppunti?.salva() }
+            val d = docAppunti ?: return@launch
+            val riuscito = runCatching { d.salva() }
+                .onFailure { android.util.Log.e("Editor", "Salvataggio appunti non riuscito", it) }
+                .isSuccess
+            if (!riuscito) withContext(Dispatchers.Main.immediate) {
+                stato.salvataggioFallito { salvaAppuntiDopoErrore(d) }
+            }
         }
     }
 
@@ -714,11 +720,32 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     private fun salvaAppuntiOra() {
         val d = docAppunti ?: return
         salvataggioAppunti?.cancel()
-        stato.scope.launch(Dispatchers.IO) {
-            d.salva()
+        salvataggioAppunti = stato.scopeSalvataggi.launch {
+            val riuscito = runCatching { d.salva() }
+                .onFailure { android.util.Log.e("Editor", "Salvataggio appunti non riuscito", it) }
+                .isSuccess
+            if (!riuscito) {
+                withContext(Dispatchers.Main.immediate) { stato.salvataggioFallito { salvaAppuntiDopoErrore(d) } }
+                return@launch
+            }
             val pronta = runCatching { Anteprima.crea(stato.archivio, d, null) }.getOrDefault(false)
-            if (pronta) withContext(Dispatchers.Main.immediate) {
-                stato.segnalaAnteprimaAggiornata(d.info.id)
+            withContext(Dispatchers.Main.immediate) {
+                stato.salvataggioRiuscito()
+                if (pronta) stato.segnalaAnteprimaAggiornata(d.info.id)
+            }
+        }
+    }
+
+    /** Nuovo tentativo degli appunti falliti, su richiesta dell'avviso «Riprova». */
+    private fun salvaAppuntiDopoErrore(d: Documento) {
+        salvataggioAppunti?.cancel()
+        salvataggioAppunti = stato.scopeSalvataggi.launch {
+            val riuscito = runCatching { d.salva() }
+                .onFailure { android.util.Log.e("Editor", "Salvataggio appunti non riuscito", it) }
+                .isSuccess
+            withContext(Dispatchers.Main.immediate) {
+                if (riuscito) stato.salvataggioRiuscito()
+                else stato.salvataggioFallito { salvaAppuntiDopoErrore(d) }
             }
         }
     }
@@ -1686,16 +1713,35 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun programmaSalvataggio() {
         copertinaVecchia = true
         salvataggio?.cancel()
-        salvataggio = stato.scope.launch {
-            delay(1000)
-            // Se il salvataggio fallisce (disco pieno, errore momentaneo) si riprova ogni 5 secondi: le modifiche restano da salvare.
-            while (true) {
-                val riuscito = withContext(Dispatchers.IO) {
-                    runCatching { documento?.salva() }.onFailure { android.util.Log.e("Editor", "Salvataggio non riuscito", it) }.isSuccess
-                }
-                if (riuscito) break
-                delay(5000)
+        documento?.let { avviaSalvataggio(it, ritenta = true, ritardo = 1000) }
+    }
+
+    /**
+     * Salva [d] fuori dallo scope dell'activity. Se la scrittura fallisce mostra l'avviso con
+     * «Riprova»; con [ritenta] vero riprova da solo ogni 5 secondi.
+     */
+    private suspend fun salvaConAvviso(d: Documento, ritenta: Boolean) {
+        while (true) {
+            val riuscito = runCatching { d.salva() }
+                .onFailure { android.util.Log.e("Editor", "Salvataggio non riuscito", it) }
+                .isSuccess
+            if (riuscito) {
+                withContext(Dispatchers.Main.immediate) { stato.salvataggioRiuscito() }
+                return
             }
+            withContext(Dispatchers.Main.immediate) {
+                stato.salvataggioFallito { avviaSalvataggio(d, ritenta = false) }
+            }
+            if (!ritenta) return
+            delay(5000)
+        }
+    }
+
+    private fun avviaSalvataggio(d: Documento, ritenta: Boolean, ritardo: Long = 0) {
+        salvataggio?.cancel()
+        salvataggio = stato.scopeSalvataggi.launch {
+            if (ritardo > 0) delay(ritardo)
+            salvaConAvviso(d, ritenta)
         }
     }
 
@@ -1723,28 +1769,52 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         rilevatoreCollegamentiPdf = null
         linkInAttesa = null
         contenutoQrInAttesa = null
-        stato.scope.launch {
-            withContext(Dispatchers.IO) {
-                if (d != null) {
-                    val cambiata = d.modificato
-                    runCatching { d.salva() }.onFailure { android.util.Log.e("Editor", "Salvataggio alla chiusura non riuscito", it) }
-                    // Ora che la cronologia non serve piu', le immagini tolte possono sparire dal disco.
-                    runCatching { stato.archivio.immaginiOrfane(id) }
-                    val fileAnteprima = stato.archivio.fileAnteprima(id)
-                    val copertinaMancante = !Anteprima.valida(fileAnteprima)
-                    if (cambiata || copertinaVecchia || copertinaMancante) {
-                        var pronta = runCatching { Anteprima.crea(stato.archivio, d, p) }.getOrDefault(false)
-                        if (!pronta && (d.info.conPdf || d.info.inLibri)) {
-                            pronta = CopertinaPdf.crea(stato.archivio, id)
-                        }
+        // Fuori dallo scope dell'activity: se Android la distrugge subito dopo onPause,
+        // il salvataggio in corso non viene cancellato.
+        salvataggio = stato.scopeSalvataggi.launch {
+            var salvato = true
+            if (d != null) {
+                val cambiata = d.modificato
+                salvato = runCatching { d.salva() }
+                    .onFailure { android.util.Log.e("Editor", "Salvataggio alla chiusura non riuscito", it) }
+                    .isSuccess
+                // Ora che la cronologia non serve piu', le immagini tolte possono sparire dal disco.
+                runCatching { stato.archivio.immaginiOrfane(id) }
+                val fileAnteprima = stato.archivio.fileAnteprima(id)
+                val copertinaMancante = !Anteprima.valida(fileAnteprima)
+                if (cambiata || copertinaVecchia || copertinaMancante) {
+                    var pronta = runCatching { Anteprima.crea(stato.archivio, d, p) }.getOrDefault(false)
+                    if (!pronta && (d.info.conPdf || d.info.inLibri)) {
+                        pronta = CopertinaPdf.crea(stato.archivio, id)
                     }
                 }
-                p?.close()
             }
+            p?.close()
             val fileAnteprima = stato.archivio.fileAnteprima(id)
             val pronta = Anteprima.valida(fileAnteprima) ||
                 ((stato.archivio.note.value.firstOrNull { it.id == id }?.conPdf == true) && CopertinaPdf.esiste(stato.archivio, id))
-            if (pronta) stato.segnalaAnteprimaAggiornata(id)
+            withContext(Dispatchers.Main.immediate) {
+                if (!salvato && d != null) {
+                    stato.salvataggioFallito { riprovaSalvataggioChiusura(d) }
+                } else {
+                    stato.salvataggioRiuscito()
+                    if (pronta) stato.segnalaAnteprimaAggiornata(id)
+                }
+            }
+        }
+    }
+
+    /** Nuovo tentativo del salvataggio fallito alla chiusura, su richiesta dell'avviso «Riprova». */
+    private fun riprovaSalvataggioChiusura(d: Documento) {
+        salvataggio?.cancel()
+        salvataggio = stato.scopeSalvataggi.launch {
+            val riuscito = runCatching { d.salva() }
+                .onFailure { android.util.Log.e("Editor", "Salvataggio alla chiusura non riuscito", it) }
+                .isSuccess
+            withContext(Dispatchers.Main.immediate) {
+                if (riuscito) stato.salvataggioRiuscito()
+                else stato.salvataggioFallito { riprovaSalvataggioChiusura(d) }
+            }
         }
     }
 
@@ -1771,10 +1841,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         // Anche la pagina letta: se il processo viene chiuso in background, la posizione non si perde.
         ricordaPaginaOra()
         salvataggio?.cancel()
-        val d = documento ?: return
-        stato.scope.launch(Dispatchers.IO) {
-            d.salva()
-        }
+        documento?.let { avviaSalvataggio(it, ritenta = false) }
     }
 }
 
