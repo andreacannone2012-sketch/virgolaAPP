@@ -458,12 +458,16 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                     BottoneIcona(R.drawable.ic_undo, "Annulla", attivo = s.puoAnnullare) { s.annulla() }
                     BottoneIcona(R.drawable.ic_redo, "Ripeti", attivo = s.puoRipetere) { s.ripeti() }
                 }
-                Spacer(Modifier.width(8.dp))
-                GruppoBarra {
-                    BottoneIcona(R.drawable.ic_note_add, "Aggiungi pagina") { s.aggiungiPagina() }
-                    BottoneIcona(R.drawable.ic_delete, "Elimina pagina", attivo = s.pagine > 1) {
-                        // Una pagina vuota se ne va subito; se c'e' qualcosa si chiede (si puo' comunque annullare).
-                        if (s.paginaVuota()) s.eliminaPagina() else confermaEliminaPagina = true
+                // In modalita' libro questi comandi agirebbero sulla nota nascosta, non sulla pagina del PDF:
+                // si mostrano solo fuori dal libro.
+                if (!s.libro) {
+                    Spacer(Modifier.width(8.dp))
+                    GruppoBarra {
+                        BottoneIcona(R.drawable.ic_note_add, "Aggiungi pagina") { s.aggiungiPagina() }
+                        BottoneIcona(R.drawable.ic_delete, "Elimina pagina", attivo = s.pagine > 1) {
+                            // Una pagina vuota se ne va subito; se c'e' qualcosa si chiede (si puo' comunque annullare).
+                            if (s.paginaVuota()) s.eliminaPagina() else confermaEliminaPagina = true
+                        }
                     }
                 }
                 Spacer(Modifier.width(8.dp))
@@ -489,7 +493,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                             })
                         DropdownMenuItem(text = { Text("Condividi il testo (.txt)") }, leadingIcon = { Icona(R.drawable.ic_text_fields, null) },
                             onClick = { esporta { info -> it.frumorn.tratto.ui.esporta.Esporta.condividiTesto(context, stato.archivio, info) } })
-                        DropdownMenuItem(text = { Text("Condividi pagina come immagine") }, leadingIcon = { Icona(R.drawable.ic_image, null) },
+                        if (!s.libro) DropdownMenuItem(text = { Text("Condividi pagina come immagine") }, leadingIcon = { Icona(R.drawable.ic_image, null) },
                             onClick = {
                                 val numero = s.pagina + 1
                                 esporta { info -> s.paginaCorrente()?.let { p -> it.frumorn.tratto.ui.esporta.Esporta.condividiPagina(context, stato.archivio, info, p, numero) } }
@@ -536,15 +540,18 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                     DropdownMenuItem(text = { Text("Vai al libro (pag. ${s.pagina + 1})") }, leadingIcon = { Icona(R.drawable.ic_pages, null) },
                                         onClick = { menu = false; stato.libroApriPagina = s.pagina; stato.apri(l) })
                                 }
-                                VoceSottomenu("Pagina", R.drawable.ic_description) { sottomenu = 1 }
+                                // In modalita' libro la struttura e lo sfondo della nota nascosta non si toccano.
+                                if (!s.libro) VoceSottomenu("Pagina", R.drawable.ic_description) { sottomenu = 1 }
                                 VoceSottomenu("Esporta e condividi", R.drawable.ic_ios_share) { sottomenu = 2 }
                                 VociGoogleDocs(docs) { menu = false }
-                                HorizontalDivider()
-                                DropdownMenuItem(text = { Text("Elimina questa pagina") }, enabled = s.pagine > 1,
-                                    leadingIcon = { Icona(R.drawable.ic_delete, null) }, onClick = {
-                                        menu = false
-                                        if (s.paginaVuota()) s.eliminaPagina() else confermaEliminaPagina = true
-                                    })
+                                if (!s.libro) {
+                                    HorizontalDivider()
+                                    DropdownMenuItem(text = { Text("Elimina questa pagina") }, enabled = s.pagine > 1,
+                                        leadingIcon = { Icona(R.drawable.ic_delete, null) }, onClick = {
+                                            menu = false
+                                            if (s.paginaVuota()) s.eliminaPagina() else confermaEliminaPagina = true
+                                        })
+                                }
                             }
                         }
                     }

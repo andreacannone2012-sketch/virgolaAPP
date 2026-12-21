@@ -1047,6 +1047,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun aggiungiPagina() {
+        // In modalita' libro i comandi pagina restano spenti: agirebbero sul foglio nascosto.
+        if (libro) return
         val d = documento ?: return
         d.aggiungiPagina(d.pagine.lastIndex)
         vista.ridisegna()
@@ -1057,6 +1059,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun eliminaPagina() {
+        if (libro) return
         val d = documento ?: return
         // Selezioni e caselle aperte si riferiscono alle pagine per posizione: si chiudono prima.
         vista.chiudiTesto()
@@ -1070,6 +1073,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun cambiaSfondoTutte(s: Sfondo) {
+        if (libro) return
         val d = documento ?: return
         d.cambiaSfondoTutte(s)
         vista.ridisegna()
@@ -1078,6 +1082,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun cambiaColore(colore: Int) {
+        if (libro) return
         val d = documento ?: return
         d.cambiaColore(vista.foglio.paginaCorrente(), colore)
         vista.ridisegna()
@@ -1155,6 +1160,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun duplicaPagina(i: Int) {
+        if (libro) return
         val d = documento ?: return
         chiudiPerPagine()
         d.duplicaPagina(i)
@@ -1162,6 +1168,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun spostaPagina(da: Int, a: Int) {
+        if (libro) return
         val d = documento ?: return
         chiudiPerPagine()
         d.spostaPagina(da, a)
@@ -1169,6 +1176,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun eliminaPaginaNumero(i: Int) {
+        if (libro) return
         val d = documento ?: return
         chiudiPerPagine()
         d.eliminaPagina(i)
@@ -1176,6 +1184,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun cambiaSfondo(s: Sfondo) {
+        if (libro) return
         val d = documento ?: return
         d.cambiaSfondo(vista.foglio.paginaCorrente(), s)
         vista.ridisegna()
