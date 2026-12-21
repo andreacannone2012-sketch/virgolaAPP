@@ -187,7 +187,7 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                             file.delete()
                             val documento = Documento(archivio, nota).also { it.apri() }
                             val filePdf = archivio.filePdf(nota.id)
-                            val renderer = if (filePdf.isFile) runCatching { PdfSfondo(filePdf) {} }.getOrNull() else null
+                            val renderer = if (filePdf.isFile) runCatching { PdfSfondo(filePdf, {}) }.getOrNull() else null
                             try {
                                 pronta = runCatching { Anteprima.crea(archivio, documento, renderer) }
                                     .onFailure { Log.e("Anteprima", "Generazione non riuscita per ${nota.id}", it) }

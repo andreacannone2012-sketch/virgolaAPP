@@ -72,6 +72,14 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     private val layoutDoppioAttivo: Boolean get() = lettoreLibro.doppiaPaginaAttiva
     val vistaLibro: EditorView? get() = lettoreLibro.vistaDestra
     val motorePdfLibro: MotorePdfLibro? get() = lettoreLibro.motorePdf
+    /** Errore che ha bloccato apertura del PDF in modalità libro (motore e ripiego non disponibili). */
+    val erroreDocumentoPdfLibro: Boolean get() = lettoreLibro.erroreDocumentoPdf
+    /** Pagine PDF che il motore del libro non è riuscito a disegnare. */
+    val pagineFallitePdfLibro: Set<Int> get() = lettoreLibro.pagineFallitePdf
+    val tentativiRenderingPdf: Int get() = lettoreLibro.tentativiRenderingPdf
+    /** Pagina PDF che il renderer di ripiego (PdfSfondo) non è riuscito a disegnare, se nota. */
+    var errorePaginaPdfSfondo by mutableStateOf<Int?>(null)
+        private set
     // Appunti del libro: la nota collegata e il documento che si sta modificando.
     var infoAppunti by mutableStateOf<NotaInfo?>(null)
         private set
@@ -227,6 +235,17 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     fun annullaSalto() = lettoreLibro.annullaSalto()
 
+    fun segnalaErrorePaginaPdf(pdfPagina: Int) = lettoreLibro.segnalaErrorePaginaPdf(pdfPagina)
+
+    /** «Riprova» dopo un errore di rendering del PDF in modalità libro. */
+    fun riprovaRenderingPdf() {
+        errorePaginaPdfSfondo = null
+        // Se il PDF è in mano al renderer di ripiego (il motore non si è aperto), lo si chiude:
+        // il nuovo tentativo riparte dal motore e, se serve, riapre un ripiego pulito.
+        if (libro && lettoreLibro.motorePdf == null) chiudiPdfSfondo()
+        lettoreLibro.riprovaRenderingPdf()
+    }
+
     /** Apre un link PDF, un URL scritto nella pagina o un QR toccato con lo strumento Mano/Link. */
     private fun toccaCollegamentoPdf(paginaPdf: Int, x: Float, y: Float) {
         val motore = pdf
@@ -246,7 +265,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             var passato = false
             try {
                 locale = withContext(Dispatchers.IO) {
-                    runCatching { PdfSfondo(stato.archivio.filePdf(id)) {} }.getOrNull().also { locale = it }
+                    runCatching { PdfSfondo(stato.archivio.filePdf(id), {}) }.getOrNull().also { locale = it }
                 }
                 if (chiusa) return@launch
                 val sfondo = locale
@@ -558,6 +577,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         appuntiDx = false
         // Il motore del libro e la sua vista destra non servono più nel foglio normale.
         lettoreLibro.chiudi()
+        errorePaginaPdfSfondo = null
         documento?.alCambio = { aggiornaStato() }
         val esistente = pdf
         if (esistente != null) {
@@ -805,7 +825,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                             }
                             if (sfondo == null && servePdf) {
                                 val temporaneo = try {
-                                    PdfSfondo(stato.archivio.filePdf(id)) {}
+                                    PdfSfondo(stato.archivio.filePdf(id), {})
                                 } catch (e: Exception) {
                                     throw EsportazionePdfException(e)
                                 }
@@ -920,6 +940,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         versioneMiniature++
         // Se il motore del libro è aperto, il renderer di sfondo non serve più: si chiude subito.
         if (libro && lettoreLibro.motorePdf != null) chiudiPdfSfondo()
+        if (libro) errorePaginaPdfSfondo = null
     }
 
     /** Fornisce il renderer di sfondo, creandolo se manca. [alPronto] viene chiamata sul thread UI. */
@@ -960,12 +981,16 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             val file = stato.archivio.filePdf(id)
             if (!file.isFile) return null
             val nuovo = runCatching {
-                PdfSfondo(file) {
+                PdfSfondo(file, {
                     if (!chiusa) vista.post {
                         if (!chiusa) {
                             versioneMiniature++
                             vista.foglio.postInvalidate()
                         }
+                    }
+                }) { pagina ->
+                    if (!chiusa) vista.post {
+                        if (!chiusa) errorePaginaPdfSfondo = pagina
                     }
                 }
             }.onFailure {
@@ -983,6 +1008,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Chiude il renderer di sfondo e lo stacca dalle viste. Da chiamare sul thread UI. */
     private fun chiudiPdfSfondo() {
         val vecchio = synchronized(bloccoPdf) { pdf.also { pdf = null } } ?: return
+        errorePaginaPdfSfondo = null
         vista.foglio.pdf = null
         vistaLibro?.foglio?.pdf = null
         vista.foglio.postInvalidate()

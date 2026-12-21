@@ -22,6 +22,8 @@ import kotlin.math.roundToInt
 class LivelloPdfLibro(
     context: Context,
     private val motore: MotorePdfLibro,
+    /** Avvisa chi mostra l'errore quando una pagina non si riesce a disegnare. */
+    private val alFallirePagina: (Int) -> Unit = {},
 ) : View(context) {
 
     private data class ChiaveBitmap(val paginaPdf: Int, val larghezza: Int)
@@ -157,6 +159,7 @@ class LivelloPdfLibro(
                 is PaginaPdfRenderizzata.Fallita -> {
                     fallite += chiave
                     Log.w("VirgolaLibro", "Rendering pagina PDF ${chiave.paginaPdf} non riuscito", risultato.errore)
+                    alFallirePagina(chiave.paginaPdf)
                 }
             }
             if (isAttachedToWindow) invalidate()

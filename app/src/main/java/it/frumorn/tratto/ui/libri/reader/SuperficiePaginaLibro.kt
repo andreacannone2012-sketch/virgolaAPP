@@ -22,6 +22,8 @@ class SuperficiePaginaLibro(
     private var livelloPdf: LivelloPdfLibro? = null
     private var callbackMovimentoOriginale: (() -> Unit)? = null
     private var callbackMovimentoInstallato = false
+    private var alFallirePagina: (Int) -> Unit = {}
+    private var ultimoTentativo = 0
 
     init {
         clipChildren = true
@@ -42,7 +44,14 @@ class SuperficiePaginaLibro(
         pagina: Int,
         numeroPagine: Int,
         dorso: Int,
+        tentativo: Int = 0,
+        alFallirePagina: (Int) -> Unit = {},
     ) {
+        this.alFallirePagina = alFallirePagina
+        if (tentativo != ultimoTentativo) {
+            ultimoTentativo = tentativo
+            livelloPdf?.riprovaRendering()
+        }
         val usaPdf = mostraPdf && motorePdf != null && pagina in 0 until numeroPagine
         if (usaPdf) collegaMotore(motorePdf!!)
         else scollegaMotore()
@@ -72,7 +81,7 @@ class SuperficiePaginaLibro(
         annotazioni.foglio.soloAnnotazioni = true
         annotazioni.foglio.disegnaPdf = false
 
-        val livello = LivelloPdfLibro(context, nuovo)
+        val livello = LivelloPdfLibro(context, nuovo) { pdfPagina -> this.alFallirePagina(pdfPagina) }
         livello.collega(annotazioni.foglio)
         livelloPdf = livello
         addView(

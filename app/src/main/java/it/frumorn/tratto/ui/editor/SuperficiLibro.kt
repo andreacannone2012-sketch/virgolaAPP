@@ -3,6 +3,7 @@ package it.frumorn.tratto.ui.editor
 import android.content.Context
 import android.graphics.RectF
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import it.frumorn.tratto.data.Archivio
@@ -38,6 +39,18 @@ internal class SuperficiLibro(
     var motorePdf by mutableStateOf<MotorePdfLibro?>(null)
         private set
 
+    /** Vero se né il motore principale né il renderer di ripiego sono riusciti ad aprire il PDF. */
+    var erroreDocumento by mutableStateOf(false)
+        private set
+
+    /** Pagine del PDF (indice PDF) che il motore non è riuscito a disegnare. */
+    var pagineFallite by mutableStateOf<Set<Int>>(emptySet())
+        private set
+
+    /** Cambia a ogni «Riprova»: le superfici azzerano le pagine fallite e richiedono di nuovo il disegno. */
+    var tentativiRendering by mutableIntStateOf(0)
+        private set
+
     private var motoreAvviato = false
     private var ripiegoRichiesto = false
     private var sfondoRipiego: PdfSfondo? = null
@@ -52,6 +65,7 @@ internal class SuperficiLibro(
                 MotorePdfLibro(archivio.filePdf(idLibro)) { risultato ->
                     if (gen != generazione) return@MotorePdfLibro
                     if (risultato.isSuccess) {
+                        erroreDocumento = false
                         paginaPdfPronta()
                     } else {
                         android.util.Log.e("VirgolaLibro", "Apertura PDF non riuscita: uso il renderer di compatibilità", risultato.exceptionOrNull())
@@ -89,12 +103,41 @@ internal class SuperficiLibro(
             if (gen != generazione) return@preparaRipiego
             if (sfondo == null) {
                 ripiegoRichiesto = false
+                // Anche il renderer di ripiego non è disponibile: l'utente deve vedere l'errore, non una rotella infinita.
+                erroreDocumento = true
                 return@preparaRipiego
             }
+            erroreDocumento = false
             sfondoRipiego = sfondo
             applicaRipiego(sfondo, principale)
             vistaDestra?.let { applicaRipiego(sfondo, it) }
             paginaPdfPronta()
+        }
+    }
+
+    /** Segnala una pagina che il motore non è riuscito a disegnare (indice PDF). */
+    fun segnalaErrorePagina(pdfPagina: Int) {
+        pagineFallite = pagineFallite + pdfPagina
+    }
+
+    /**
+     * Retry richiesto dall'utente: azzera gli errori di pagina e fa ridisegnare le superfici.
+     * Se il motore principale non è disponibile si riparte da zero, riprovando prima il motore.
+     */
+    fun riprovaRendering() {
+        pagineFallite = emptySet()
+        tentativiRendering++
+        if (motorePdf == null) {
+            erroreDocumento = false
+            if (motoreAvviato) {
+                generazione++
+                motoreAvviato = false
+                ripiegoRichiesto = false
+                sfondoRipiego = null
+            }
+            preparaLibro()
+        } else {
+            erroreDocumento = false
         }
     }
 
@@ -197,6 +240,8 @@ internal class SuperficiLibro(
         motoreAvviato = false
         ripiegoRichiesto = false
         sfondoRipiego = null
+        erroreDocumento = false
+        pagineFallite = emptySet()
         scollegaTutte()
         // Il PdfSfondo di ripiego può essere condiviso con la vista principale:
         // staccarlo evita che release() lo chiuda mentre il foglio lo usa ancora.
