@@ -107,7 +107,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         private set
     private var salvataggioAppunti: Job? = null
     /** Vero se l'ultima modifica e' negli appunti: e' il documento a cui si riferiscono annulla e ripeti. */
-    private var ultimoSuAppunti = false
+    private var ultimoSuAppunti by mutableStateOf(false)
         private set
     var strumenti by mutableStateOf(stato.preferenze.strumenti())
         private set
@@ -115,6 +115,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         private set
     var puoRipetere by mutableStateOf(false)
         private set
+    /** In modalita' libro con appunti presenti, «Appunti» o «Pagina»: dice cosa modificheranno Annulla e Ripeti. */
+    val bersaglioCronologia: String? get() = etichettaCronologia(libro, infoAppunti != null, ultimoSuAppunti)
     var pagina by mutableIntStateOf(0)
         private set
     var pagine by mutableIntStateOf(1)
@@ -1844,6 +1846,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         documento?.let { avviaSalvataggio(it, ritenta = false) }
     }
 }
+
+/** Etichetta del bersaglio di Annulla/Ripeti in modalita' libro, o null se non serve mostrarla. */
+internal fun etichettaCronologia(libro: Boolean, appuntiPresenti: Boolean, ultimoSuAppunti: Boolean): String? =
+    if (!libro || !appuntiPresenti) null else if (ultimoSuAppunti) "Appunti" else "Pagina"
 
 /** Errore nel preparare lo sfondo PDF durante l'esportazione del libro. */
 private class EsportazionePdfException(causa: Throwable? = null) :

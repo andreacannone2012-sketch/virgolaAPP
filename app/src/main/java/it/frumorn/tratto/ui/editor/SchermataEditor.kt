@@ -463,9 +463,28 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                     }
                     Spacer(Modifier.width(8.dp))
                 }
+                val bersaglioCronologia = s.bersaglioCronologia
                 GruppoBarra {
-                    BottoneIcona(R.drawable.ic_undo, "Annulla", attivo = s.puoAnnullare) { s.annulla() }
-                    BottoneIcona(R.drawable.ic_redo, "Ripeti", attivo = s.puoRipetere) { s.ripeti() }
+                    if (bersaglioCronologia != null) {
+                        Text(
+                            bersaglioCronologia,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 10.dp, end = 2.dp),
+                        )
+                    }
+                    val annulla = when (bersaglioCronologia) {
+                        "Appunti" -> "Annulla negli appunti"
+                        "Pagina" -> "Annulla nella pagina"
+                        else -> "Annulla"
+                    }
+                    val ripeti = when (bersaglioCronologia) {
+                        "Appunti" -> "Ripeti negli appunti"
+                        "Pagina" -> "Ripeti nella pagina"
+                        else -> "Ripeti"
+                    }
+                    BottoneIcona(R.drawable.ic_undo, annulla, attivo = s.puoAnnullare) { s.annulla() }
+                    BottoneIcona(R.drawable.ic_redo, ripeti, attivo = s.puoRipetere) { s.ripeti() }
                 }
                 // In modalita' libro questi comandi agirebbero sulla nota nascosta, non sulla pagina del PDF:
                 // si mostrano solo fuori dal libro.
