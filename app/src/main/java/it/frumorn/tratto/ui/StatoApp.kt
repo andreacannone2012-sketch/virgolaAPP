@@ -102,12 +102,14 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     var ricerca by mutableStateOf("")
     var indiceCaricato by mutableStateOf(false)
         private set
-    /** Cresce quando cambia una copertina: la libreria ricarica le immagini. */
-    var versioneAnteprime by mutableIntStateOf(0)
+    /** Cresce quando cambia il testo cercabile di una nota: la libreria rifa' la ricerca. */
+    var versioneTestiRicerca by mutableIntStateOf(0)
+        private set
 
     /** Testo cercabile di ogni nota, in minuscolo: scrittura a mano trascritta e caselle di testo. */
     val testiRicerca = mutableStateMapOf<String, String>()
     private var indicizzando = false
+    private var indicizzaDiNuovo = false
     private var primaIndicizzazione = true
 
     /**
@@ -116,7 +118,7 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
      * cambiate dall'ultima volta, e rifa' quelle indicizzate senza modello quando il modello arriva.
      */
     fun indicizza() {
-        if (indicizzando) return
+        if (indicizzando) { indicizzaDiNuovo = true; return }
         indicizzando = true
         scope.launch {
             try {
@@ -126,7 +128,13 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                     for (n in archivio.note.value.toList()) {
                         val stamp = "${n.modificata}:${if (ocr) 1 else 0}"
                         val salvato = archivio.leggiRicerca(n.id)
-                        if (salvato != null && salvato.first == stamp) { testiRicerca[n.id] = salvato.second; continue }
+                        if (salvato != null && salvato.first == stamp) {
+                            if (testiRicerca[n.id] != salvato.second) {
+                                testiRicerca[n.id] = salvato.second
+                                versioneTestiRicerca++
+                            }
+                            continue
+                        }
                         val parti = ArrayList<String>()
                         runCatching {
                             if (ocr) for (p in archivio.pagine(n.id)) {
@@ -137,11 +145,18 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                         parti += archivio.testoNota(n.id)
                         val testo = parti.joinToString("\n").lowercase().trim()
                         archivio.salvaRicerca(n.id, stamp, testo)
-                        testiRicerca[n.id] = testo
+                        if (testiRicerca[n.id] != testo) {
+                            testiRicerca[n.id] = testo
+                            versioneTestiRicerca++
+                        }
                     }
                 }
             } finally {
                 indicizzando = false
+                if (indicizzaDiNuovo) {
+                    indicizzaDiNuovo = false
+                    indicizza()
+                }
             }
         }
     }
@@ -184,7 +199,11 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     fun segnalaAnteprimaAggiornata(id: String) {
         erroriAnteprima.remove(id)
         revisioniAnteprime[id] = (revisioneAnteprima(id) + 1)
-        versioneAnteprime++
+    }
+
+    /** Dopo un ripristino o un aggiornamento in blocco: ogni scheda ricarica la sua anteprima. */
+    fun invalidaAnteprime() {
+        for (n in archivio.note.value) revisioniAnteprime[n.id] = revisioneAnteprima(n.id) + 1
     }
 
     /** Un errore non lascia la scheda in caricamento per sempre: l'utente può riprovare. */

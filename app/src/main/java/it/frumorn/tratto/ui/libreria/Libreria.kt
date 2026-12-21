@@ -180,7 +180,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     var rinominaCartella by remember { mutableStateOf<Cartella?>(null) }
     val importa = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) stato.importaPdf(uri) }
 
-    val visibili = remember(note, cestino, stato.filtro, stato.ricerca, stato.preferenze.ordineNote, stato.testiRicerca.size, stato.schermata) {
+    val visibili = remember(note, cestino, stato.filtro, stato.ricerca, stato.preferenze.ordineNote, stato.versioneTestiRicerca, stato.schermata) {
         val q = stato.ricerca.trim().lowercase()
         if (stato.filtro == Filtro.Cestino) return@remember cestino.filter { q.isEmpty() || titoloDi(it).lowercase().contains(q) }
         val ordine = stato.preferenze.ordineNote
@@ -201,7 +201,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         }
     }
 
-    LaunchedEffect(note.size) { stato.indicizza() }
+    LaunchedEffect(note.map { it.id to it.modificata }) { stato.indicizza() }
 
     // 0 = note (con Preferite e Cestino), 1 = Lezioni, 2 = Impostazioni: stesse linguette, stessa intestazione.
     val sezione = when (stato.schermata) { Schermata.Lezione -> 1; Schermata.Impostazioni -> 2; else -> 0 }
@@ -842,7 +842,7 @@ private val cacheAnteprime = object : LruCache<String, ImageBitmap>(24 * 1024 * 
 private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
     // La versione e' per singola nota: una copertina appena scritta forza la rilettura di quella
     // scheda senza invalidare inutilmente tutte le altre immagini della libreria.
-    val chiave = "${n.id}/${n.modificata}/${stato.versioneAnteprime}/${stato.revisioneAnteprima(n.id)}"
+    val chiave = chiaveAnteprima(n, stato.revisioneAnteprima(n.id))
     val img by produceState(cacheAnteprime.get(chiave), chiave) {
         if (value == null) {
             var copertinaCompletaMancante = false
@@ -869,6 +869,9 @@ private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
 
 /** Vero se la nota compare nelle sezioni normali della libreria: non e' una copertina ne' gli appunti di un libro. */
 internal fun notaInLibreria(n: NotaInfo): Boolean = !n.copertina && n.libroId == null
+
+/** Chiave dell'anteprima di una nota: dipende solo da lei, non dalle altre schede. */
+internal fun chiaveAnteprima(n: NotaInfo, revisione: Int): String = "${n.id}/${n.modificata}/$revisione"
 
 fun titoloDi(n: NotaInfo): String = n.titolo.ifBlank { "Nota del " + DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN).format(Instant.ofEpochMilli(n.creata).atZone(ZoneId.systemDefault())) }
 

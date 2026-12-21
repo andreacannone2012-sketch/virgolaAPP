@@ -67,7 +67,7 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
                 scope.launch {
                     impostaLavoro("Scarico le note da Drive…")
                     runCatching { DriveBackup(context).ripristinaDaDrive(stato.archivio) }
-                        .onSuccess { avviso("Note ripristinate da Drive"); stato.versioneAnteprime++ }
+                        .onSuccess { avviso("Note ripristinate da Drive"); stato.invalidaAnteprime() }
                         .onFailure { avviso(it.message ?: "Ripristino non riuscito") }
                     impostaLavoro(null)
                 }

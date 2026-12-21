@@ -96,7 +96,7 @@ fun SezioneBackup(stato: StatoApp) {
                                     withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { BackupLocale.ripristina(stato.archivio, it, modo) } }
                                 }.onSuccess { r ->
                                     avviso("Ripristino completato: ${r.aggiunte} note aggiunte, ${r.aggiornate} aggiornate" + if (r.copie > 0) ", ${r.copie} copie" else "")
-                                    stato.versioneAnteprime++
+                                    stato.invalidaAnteprime()
                                 }.onFailure { avviso(it.message ?: "Ripristino non riuscito") }
                                 lavoro = null
                             }
