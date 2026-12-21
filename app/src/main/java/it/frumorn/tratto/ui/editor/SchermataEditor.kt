@@ -166,6 +166,8 @@ fun SharedTransitionScope.SchermataEditor(
     val forma = MaterialTheme.shapes.extraLarge
     val scegliImmagine = rememberSceltaImmagine(sessione)
 
+    // In modalita' libro Indietro chiude prima il pannello Appunti, se aperto.
+    androidx.activity.compose.BackHandler(enabled = sessione.libro && sessione.pannelloAppuntiAperto) { sessione.chiudiPannelloAppunti() }
     // Indietro chiude prima la casella di testo in modifica, poi la selezione dell'oggetto, e solo dopo la nota.
     androidx.activity.compose.BackHandler(enabled = sessione.oggetto != null && sessione.campoTesto == null) { sessione.oggetti.chiudi() }
     androidx.activity.compose.BackHandler(enabled = sessione.campoTesto != null) { sessione.vista.chiudiTesto() }
@@ -219,7 +221,7 @@ fun SharedTransitionScope.SchermataEditor(
             exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
         ) {
             DisposableEffect(Unit) { onDispose { maschere.remove("pannello") } }
-            PannelloAncorato(ancoraPannello ?: Rect.Zero, larghezzaMassima = 420.dp) { pannelloModifier ->
+            PannelloAncorato(ancoraPannello ?: Rect.Zero, larghezzaMassima = 420.dp, onChiudi = { pannello = false }) { pannelloModifier ->
                 PannelloStrumento(
                     sessione,
                     onChiudi = { pannello = false },
@@ -258,7 +260,7 @@ fun SharedTransitionScope.SchermataEditor(
                     exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
                 ) {
                     DisposableEffect(Unit) { onDispose { maschere.remove("coloriSelezione") } }
-                    PannelloAncorato(ancora, larghezzaMassima = 290.dp, margine = 10.dp) { pannelloModifier ->
+                    PannelloAncorato(ancora, larghezzaMassima = 290.dp, margine = 10.dp, onChiudi = { coloriSelezione = false }) { pannelloModifier ->
                         Surface(
                             shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.inverseSurface,
@@ -288,7 +290,7 @@ fun SharedTransitionScope.SchermataEditor(
                     exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.98f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
                 ) {
                     DisposableEffect(Unit) { onDispose { maschere.remove("trascrizione") } }
-                    PannelloAncorato(ancora, larghezzaMassima = 560.dp) { pannelloModifier ->
+                    PannelloAncorato(ancora, larghezzaMassima = 560.dp, onChiudi = { sessione.chiudiTrascrizione() }) { pannelloModifier ->
                         PannelloTrascrizione(stato, sessione, pannelloModifier.maschera("trascrizione"))
                     }
                 }

@@ -674,13 +674,14 @@ private fun BarraLibro(
 private fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
     var numero by remember { mutableStateOf("") }
     var questa by remember { mutableStateOf("") }
+    var errore by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onChiudi,
         title = { Text("Vai a pagina") },
         text = {
             Column {
                 OutlinedTextField(
-                    numero, { numero = it.filter(Char::isDigit).take(5) }, singleLine = true,
+                    numero, { numero = it.filter(Char::isDigit).take(5); errore = null }, singleLine = true,
                     label = { Text("Numero di pagina") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
@@ -690,19 +691,41 @@ private fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
-                    questa, { questa = it.filter(Char::isDigit).take(5) }, singleLine = true,
+                    questa, { questa = it.filter(Char::isDigit).take(5); errore = null }, singleLine = true,
                     label = { Text("Numero stampato qui") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.padding(top = 6.dp),
+                )
+                if (errore != null) Text(
+                    errore!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
                 if (s.scartoNumeri != 0) TextButton({ s.impostaScarto(0); onChiudi() }) { Text("Usa i numeri del PDF") }
             }
         },
         confirmButton = {
             TextButton({
-                questa.toIntOrNull()?.let { s.impostaScarto(pagina + 1 - it) }
-                numero.toIntOrNull()?.let { s.vaiAStampata(it) }
-                onChiudi()
+                val num = numero.toIntOrNull()
+                val qui = questa.toIntOrNull()
+                val nuovoScarto = qui?.let { pagina + 1 - it }
+                val scartoEffettivo = nuovoScarto ?: s.scartoNumeri
+                val messaggio = when {
+                    num == null && qui == null -> "Scrivi il numero di pagina."
+                    (num != null && num <= 0) || (qui != null && qui <= 0) -> "I numeri di pagina devono essere maggiori di zero."
+                    num != null -> {
+                        val minimo = 1 - scartoEffettivo
+                        val massimo = s.numeroPagine - scartoEffettivo
+                        if (num !in minimo..massimo) "Pagina fuori intervallo. Scegli un numero tra $minimo e $massimo." else null
+                    }
+                    else -> null
+                }
+                if (messaggio != null) {
+                    errore = messaggio
+                } else {
+                    if (nuovoScarto != null) s.impostaScarto(nuovoScarto)
+                    if (num != null) s.vaiAStampata(num)
+                    onChiudi()
+                }
             }) { Text("Vai") }
         },
         dismissButton = { TextButton(onChiudi) { Text("Annulla") } },

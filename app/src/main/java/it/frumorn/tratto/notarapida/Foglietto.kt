@@ -224,7 +224,7 @@ private fun AreaScrittura(
         ) {
             DisposableEffect(Unit) { onDispose { s.vista.impostaMaschera(emptyList()) } }
             val st = s.strumenti
-            PannelloAncorato(ancoraLocale ?: Rect.Zero, larghezzaMassima = 300.dp, margine = 8.dp) { pannelloModifier ->
+            PannelloAncorato(ancoraLocale ?: Rect.Zero, larghezzaMassima = 300.dp, margine = 8.dp, onChiudi = { onPannello(false) }) { pannelloModifier ->
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,

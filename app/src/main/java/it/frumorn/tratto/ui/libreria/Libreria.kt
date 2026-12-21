@@ -112,8 +112,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -327,7 +330,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         ) {
             Box {
             Surface(
-                onClick = { menuNuovo = true },
+                onClick = { stato.nuovaNota(origine = "nuova") },
                 interactionSource = interazione,
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.primary,
@@ -337,15 +340,22 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     .premibile(interazione)
                     .sharedBounds(rememberSharedContentState("nuova"), animazione, clipInOverlayDuringTransition = OverlayClip(MaterialTheme.shapes.extraLarge)),
             ) {
-                Row(Modifier.padding(horizontal = 28.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icona(R.drawable.ic_edit_note, null, dimensione = 26.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Nuova nota", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(start = 28.dp, top = 20.dp, bottom = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icona(R.drawable.ic_edit_note, null, dimensione = 26.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Nuova nota", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                    }
+                    Box(Modifier.width(1.dp).height(26.dp).background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.25f)))
+                    // La freccia apre le altre creazioni: nota rapida, PDF e notebook.
+                    val interazioneMenu = remember { MutableInteractionSource() }
+                    Box(
+                        Modifier.size(48.dp).clickable(interazioneMenu, null, onClickLabel = "Altre creazioni") { menuNuovo = true },
+                        contentAlignment = Alignment.Center,
+                    ) { Icona(R.drawable.ic_expand_more, "Altre creazioni", dimensione = 22.dp) }
                 }
             }
             androidx.compose.material3.DropdownMenu(menuNuovo, { menuNuovo = false }) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text("Nota") }, leadingIcon = { Icona(R.drawable.ic_edit_note, null, dimensione = 20.dp) },
-                    onClick = { menuNuovo = false; stato.nuovaNota(origine = "nuova") })
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Nota rapida") }, leadingIcon = { Icona(R.drawable.ic_draw, null, dimensione = 20.dp) },
                     onClick = { menuNuovo = false; it.frumorn.tratto.notarapida.NotaRapidaActivity.apri(contestoLibreria) })
                 androidx.compose.material3.DropdownMenuItem(text = { Text("PDF") }, leadingIcon = { Icona(R.drawable.ic_picture_as_pdf, null, dimensione = 20.dp) },
@@ -514,7 +524,8 @@ private fun Intestazione(
                             }
                         }
                     }
-                    else BottoneIcona(R.drawable.ic_picture_as_pdf, "Importa un PDF", onClick = onImporta)
+                    // L'importazione PDF sta solo nella sezione Libri; altrove resta nel menu di «Nuova nota».
+                    else if (stato.filtro == Filtro.Libri) BottoneIcona(R.drawable.ic_picture_as_pdf, "Importa un PDF", onClick = onImporta)
                     }
                     }
                     }
@@ -565,6 +576,17 @@ private fun Modifier.androidx_widthIn(): Modifier = this.then(Modifier.widthIn(m
 @Composable
 private fun Ricerca(stato: StatoApp) {
     var aperta by rememberSaveable { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(aperta) {
+        if (aperta) {
+            // Aspetta che il campo sia composto durante l'apertura, poi gli da' il focus e apre la tastiera.
+            delay(120)
+            focusRequester.requestFocus()
+        } else {
+            focus.clearFocus()
+        }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         AnimatedVisibility(
             visible = aperta,
@@ -581,7 +603,7 @@ private fun Ricerca(stato: StatoApp) {
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                 )
             }
         }
@@ -622,15 +644,30 @@ private fun Chip(testo: String, selezionato: Boolean, puntino: Color?, icona: In
 
 @Composable
 private fun Vuoto(stato: StatoApp) {
+    val filtro = stato.filtro
+    val titolo = when {
+        stato.ricerca.isNotBlank() -> "Nessun risultato"
+        filtro == Filtro.Cestino -> "Il cestino è vuoto"
+        filtro == Filtro.Libri -> "Nessun libro"
+        filtro == Filtro.Preferite -> "Nessuna nota preferita"
+        else -> "Nessuna nota qui"
+    }
+    val messaggio = when {
+        stato.ricerca.isNotBlank() -> "Prova con un'altra parola."
+        filtro == Filtro.Cestino -> "Le note eliminate restano qui per ${it.frumorn.tratto.data.Cestino.GIORNI} giorni."
+        filtro == Filtro.Libri -> "Tocca «Importa un PDF» in alto per aggiungere un libro."
+        filtro == Filtro.Preferite -> "Tieni premuta una nota e tocca la stella per metterla qui."
+        else -> "Tocca «Nuova nota» oppure premi due volte il tasto della penna\ntenendola vicina allo schermo."
+    }
     Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(128.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
             Icona(R.drawable.ic_draw, null, dimensione = 56.dp, tinta = MaterialTheme.colorScheme.onPrimaryContainer)
         }
         Spacer(Modifier.height(24.dp))
-        Text(if (stato.ricerca.isNotBlank()) "Nessun risultato" else if (stato.filtro == Filtro.Cestino) "Il cestino è vuoto" else if (stato.filtro == Filtro.Libri) "Nessun libro" else "Nessuna nota qui", style = MaterialTheme.typography.headlineSmall)
+        Text(titolo, style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
-        if (stato.filtro != Filtro.Cestino) Text(
-            "Tocca «Nuova nota» oppure premi due volte il tasto della penna\ntenendola vicina allo schermo.",
+        Text(
+            messaggio,
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
@@ -935,7 +972,7 @@ private fun SchermataNuovoNotebook(
                         onClick = { onCrea(nome.trim(), colore, sfondo); onChiudi() },
                         enabled = nome.isNotBlank(),
                         modifier = Modifier.height(52.dp),
-                    ) { Text("Avanti") }
+                    ) { Text("Crea") }
                 }
                 LazyVerticalGrid(
                     GridCells.Adaptive(112.dp),
