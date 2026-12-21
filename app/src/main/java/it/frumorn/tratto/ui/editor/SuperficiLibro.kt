@@ -24,7 +24,7 @@ internal class SuperficiLibro(
     private val documento: () -> Documento?,
     private val configura: (EditorView, Boolean) -> Unit,
     private val paginaPdfPronta: () -> Unit,
-    private val rendererDiRipiego: () -> PdfSfondo?,
+    private val preparaRipiego: (alPronto: (PdfSfondo?) -> Unit) -> Unit,
 ) {
     private val context = context
 
@@ -38,37 +38,71 @@ internal class SuperficiLibro(
     var motorePdf by mutableStateOf<MotorePdfLibro?>(null)
         private set
 
+    private var motoreAvviato = false
+    private var ripiegoRichiesto = false
+    private var sfondoRipiego: PdfSfondo? = null
+    private var generazione = 0
+
     /** Un unico renderer per tutte le pagine, senza PdfRenderer paralleli per pannello. */
     fun preparaLibro() {
-        if (motorePdf == null) {
+        if (!motoreAvviato) {
+            motoreAvviato = true
+            val gen = generazione
             val nuovoMotore = runCatching {
                 MotorePdfLibro(archivio.filePdf(idLibro)) { risultato ->
+                    if (gen != generazione) return@MotorePdfLibro
                     if (risultato.isSuccess) {
                         paginaPdfPronta()
                     } else {
                         android.util.Log.e("VirgolaLibro", "Apertura PDF non riuscita: uso il renderer di compatibilità", risultato.exceptionOrNull())
                         motorePdf?.close()
                         motorePdf = null
-                        vistaDestra?.foglio?.pdf = rendererDiRipiego()
-                        paginaPdfPronta()
+                        collegaRipiego(gen)
                     }
                 }
             }.onFailure {
                 android.util.Log.e("VirgolaLibro", "Impossibile inizializzare il lettore PDF: uso il renderer di compatibilità", it)
             }.getOrNull()
             motorePdf = nuovoMotore
+            if (nuovoMotore == null) collegaRipiego(gen)
+        } else if (motorePdf == null) {
+            collegaRipiego(generazione)
         }
 
         if (vistaDestra != null) {
-            vistaDestra?.foglio?.pdf = rendererDiRipiego()
+            sfondoRipiego?.let { applicaRipiego(it, vistaDestra!!) }
             return
         }
         val doc = documento() ?: return
         val vista = EditorView(context)
         configura(vista, false)
-        vista.foglio.pdf = rendererDiRipiego()
+        sfondoRipiego?.let { applicaRipiego(it, vista) }
         vista.documento = doc
         vistaDestra = vista
+    }
+
+    /** Chiede il renderer di ripiego solo quando il motore principale non è disponibile. */
+    private fun collegaRipiego(gen: Int) {
+        if (ripiegoRichiesto || gen != generazione) return
+        ripiegoRichiesto = true
+        preparaRipiego { sfondo ->
+            if (gen != generazione) return@preparaRipiego
+            if (sfondo == null) {
+                ripiegoRichiesto = false
+                return@preparaRipiego
+            }
+            sfondoRipiego = sfondo
+            applicaRipiego(sfondo, principale)
+            vistaDestra?.let { applicaRipiego(sfondo, it) }
+            paginaPdfPronta()
+        }
+    }
+
+    private fun applicaRipiego(sfondo: PdfSfondo, vista: EditorView) {
+        vista.foglio.pdf = sfondo
+        // Il foglio può aver già disegnato la pagina senza PDF: la cache va rifatta.
+        vista.foglio.rifaiCache()
+        vista.foglio.invalidate()
     }
 
     /** Crea le superfici degli appunti collegate allo stesso documento, una per lato quando serve. */
@@ -159,7 +193,14 @@ internal class SuperficiLibro(
     }
 
     fun chiudi() {
+        generazione++
+        motoreAvviato = false
+        ripiegoRichiesto = false
+        sfondoRipiego = null
         scollegaTutte()
+        // Il PdfSfondo di ripiego può essere condiviso con la vista principale:
+        // staccarlo evita che release() lo chiuda mentre il foglio lo usa ancora.
+        vistaDestra?.foglio?.pdf = null
         vistaDestra?.release()
         appuntiSinistra?.release()
         appuntiDestra?.release()

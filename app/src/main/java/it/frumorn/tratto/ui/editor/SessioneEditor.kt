@@ -63,8 +63,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         vistaPrincipale = vista,
         documento = { documento },
         configuraVista = { v, perAppunti -> configuraVista(v, perAppunti) },
-        paginaPdfPronta = { versioneMiniature++ },
-        rendererDiRipiego = { pdf },
+        paginaPdfPronta = { onPaginaPdfPronta() },
+        preparaRipiego = { alPronto -> preparaPdfSfondo(alPronto) },
     )
     val paginaLibro: Int get() = lettoreLibro.pagina
     val etichetteSegnalibri: Map<Int, String> get() = lettoreLibro.etichetteSegnalibri
@@ -139,9 +139,14 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     var disegnaConDita by mutableStateOf(stato.preferenze.disegnaConDita)
         private set
 
+    private val bloccoPdf = Any()
     private var pdf: PdfSfondo? = null
+    /** Vero se la nota ha un PDF: non dipende dal renderer di sfondo, che in libro può non essere aperto. */
+    @Volatile
+    private var conPdf = false
     private var rilevatoreCollegamentiPdf: RilevatoreCollegamentiPdf? = null
     private var salvataggio: Job? = null
+    @Volatile
     private var chiusa = false
 
     /** Il risultato proposto accanto a un calcolo non ancora chiuso dall'uguale. */
@@ -201,7 +206,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     // ---- Modalita' libro: il lettore sceglie una o due pagine in base all'orientamento o alla preferenza salvata.
     // Ogni superficie mostra una sola pagina PDF; in doppia pagina le due viste restano sincronizzate.
     /** Vero se la nota e' un PDF: solo allora si puo' leggere come libro. */
-    val haPdf: Boolean get() = pdf != null
+    val haPdf: Boolean get() = conPdf
 
     val saltoPrecedenteLibro: Int? get() = lettoreLibro.saltoPrecedente
 
@@ -224,34 +229,57 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     /** Apre un link PDF, un URL scritto nella pagina o un QR toccato con lo strumento Mano/Link. */
     private fun toccaCollegamentoPdf(paginaPdf: Int, x: Float, y: Float) {
-        val motore = pdf ?: return
-        val risolviStampati = {
-            val pagina = documento?.pagine?.firstOrNull { it.pagina.pdfPagina == paginaPdf }?.pagina
-            val altezza = pagina?.altezza ?: (Foglio.ALTEZZA)
-            val rilevatore = rilevatoreCollegamentiPdf ?: runCatching {
-                RilevatoreCollegamentiPdf(context, stato.archivio.filePdf(id)).also {
-                    rilevatoreCollegamentiPdf = it
+        val motore = pdf
+        if (motore != null) {
+            usaCollegamentoPdf(motore, paginaPdf, x, y, chiudiDopo = null)
+            return
+        }
+        if (!conPdf || chiusa) return
+        if (!PdfSfondo.collegamentiDisponibili) {
+            risolviCollegamentoStampato(paginaPdf, x, y)
+            return
+        }
+        // In modalità libro il renderer di sfondo non è aperto: lo si crea solo per questo tocco
+        // e lo si chiude appena il collegamento è stato letto.
+        stato.scope.launch {
+            var locale: PdfSfondo? = null
+            var passato = false
+            try {
+                locale = withContext(Dispatchers.IO) {
+                    runCatching { PdfSfondo(stato.archivio.filePdf(id)) {} }.getOrNull().also { locale = it }
                 }
-            }.getOrNull()
-            rilevatore?.cerca(paginaPdf, x, y, altezza) { trovato ->
-                if (chiusa || trovato == null) return@cerca
-                if (trovato.uriWeb != null) {
-                    linkInAttesa = trovato.uriWeb
-                } else if (trovato.codiceQr) {
-                    contenutoQrInAttesa = trovato.contenuto
+                if (chiusa) return@launch
+                val sfondo = locale
+                if (sfondo == null) {
+                    risolviCollegamentoStampato(paginaPdf, x, y)
+                } else {
+                    passato = true
+                    usaCollegamentoPdf(sfondo, paginaPdf, x, y, chiudiDopo = { runCatching { sfondo.close() } })
                 }
+            } finally {
+                if (!passato) runCatching { locale?.close() }
             }
         }
+    }
 
+    private fun usaCollegamentoPdf(
+        motore: PdfSfondo,
+        paginaPdf: Int,
+        x: Float,
+        y: Float,
+        chiudiDopo: (() -> Unit)?,
+    ) {
         // I link incorporati nelle annotazioni del PDF sono preferiti: sono precisi e non
         // richiedono scansioni. In caso contrario si controllano URL testuali e QR localmente.
         if (!PdfSfondo.collegamentiDisponibili) {
-            risolviStampati()
+            chiudiDopo?.invoke()
+            risolviCollegamentoStampato(paginaPdf, x, y)
             return
         }
-
         motore.collegamento(paginaPdf, x, y) { collegamento ->
+            chiudiDopo?.invoke()
             vista.post {
+                if (chiusa) return@post
                 when (collegamento) {
                     is PdfSfondo.Collegamento.Interno -> {
                         val destinazione = documento?.pagine?.indexOfFirst { it.pagina.pdfPagina == collegamento.pagina }
@@ -279,8 +307,27 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                             android.widget.Toast.makeText(context, "Questo tipo di collegamento non è supportato.", android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
-                    null -> risolviStampati()
+                    null -> risolviCollegamentoStampato(paginaPdf, x, y)
                 }
+            }
+        }
+    }
+
+    /** Cerca URL scritti nella pagina o QR senza usare il renderer di sfondo. */
+    private fun risolviCollegamentoStampato(paginaPdf: Int, x: Float, y: Float) {
+        val pagina = documento?.pagine?.firstOrNull { it.pagina.pdfPagina == paginaPdf }?.pagina
+        val altezza = pagina?.altezza ?: (Foglio.ALTEZZA)
+        val rilevatore = rilevatoreCollegamentiPdf ?: runCatching {
+            RilevatoreCollegamentiPdf(context, stato.archivio.filePdf(id)).also {
+                rilevatoreCollegamentiPdf = it
+            }
+        }.getOrNull()
+        rilevatore?.cerca(paginaPdf, x, y, altezza) { trovato ->
+            if (chiusa || trovato == null) return@cerca
+            if (trovato.uriWeb != null) {
+                linkInAttesa = trovato.uriWeb
+            } else if (trovato.codiceQr) {
+                contenutoQrInAttesa = trovato.contenuto
             }
         }
     }
@@ -476,7 +523,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     private fun entraInLibro() {
         val d = documento ?: return
-        if (pdf == null) return
+        if (!conPdf) return
 
         val paginaIniziale = if (vista.foglio.soloPagina < 0 && vista.foglio.paginaCorrente() == 0) {
             stato.preferenze.paginaLibro(id).coerceIn(0, maxOf(0, numeroPagine - 1))
@@ -509,8 +556,28 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         libro = false
         appuntiSx = false
         appuntiDx = false
-        lettoreLibro.esci()
+        // Il motore del libro e la sua vista destra non servono più nel foglio normale.
+        lettoreLibro.chiudi()
         documento?.alCambio = { aggiornaStato() }
+        val esistente = pdf
+        if (esistente != null) {
+            vista.foglio.pdf = esistente
+            vista.foglio.rifaiCache()
+        } else if (conPdf) {
+            // Il renderer di sfondo è stato chiuso durante la lettura: lo si riapre fuori dal thread UI.
+            stato.scope.launch {
+                val sfondo = withContext(Dispatchers.IO) { apriPdfSfondo() }
+                if (chiusa) return@launch
+                if (!libro) {
+                    vista.foglio.pdf = sfondo
+                    vista.foglio.rifaiCache()
+                    vista.foglio.invalidate()
+                } else if (lettoreLibro.motorePdf != null) {
+                    // Rientrato in libro mentre il foglio si preparava: il motore basta.
+                    chiudiPdfSfondo()
+                }
+            }
+        }
         vista.foglio.mostraTuttePagine()
         vista.foglio.vaiAPagina(paginaLibro)
         salvaAppuntiOra()
@@ -575,7 +642,12 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     /** Carica gli appunti solo se esistono già: aprire un PDF non deve creare una nota aggiuntiva. */
     private fun preparaAppunti() {
-        if (docAppunti != null) return
+        val esistente = docAppunti
+        if (esistente != null) {
+            // Rientrando in libro le superfici degli appunti sono state liberate: si ricollegano.
+            lettoreLibro.preparaAppunti(esistente, appuntiSx, appuntiDx)
+            return
+        }
         stato.scope.launch {
             val coppia = withContext(Dispatchers.IO) {
                 val idAppunti = stato.archivio.note.value.firstOrNull { it.id == id }?.appuntiId ?: return@withContext null
@@ -723,7 +795,25 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                     val indici = EsportaLibro.pagineConAppunti(d, appunti)
                     if (indici.isNotEmpty()) {
                         val uscita = context.contentResolver.openOutputStream(uri) ?: throw IllegalStateException("Non posso scrivere il file")
-                        uscita.use { EsportaLibro.esporta(d, appunti, pdf, indici, it) }
+                        // In modalità libro il renderer di sfondo non è aperto: se manca, se ne usa uno
+                        // temporaneo per l'esportazione e lo si chiude subito dopo.
+                        val sfondoEsistente = pdf
+                        var sfondoTemporaneo: PdfSfondo? = null
+                        try {
+                            val sfondo = sfondoEsistente ?: runCatching {
+                                PdfSfondo(stato.archivio.filePdf(id)) {}
+                            }.getOrNull()?.also { sfondoTemporaneo = it }
+                            if (sfondoTemporaneo != null) {
+                                // Anteprima.disegna usa pdf.immagine (non bloccante): prepara le pagine da esportare.
+                                for (i in indici) {
+                                    val pdfPagina = d.pagine.getOrNull(i)?.pagina?.pdfPagina ?: continue
+                                    if (pdfPagina >= 0) sfondo?.immagineAttesa(pdfPagina, LARGHEZZA_ESPORTA_PX)
+                                }
+                            }
+                            uscita.use { EsportaLibro.esporta(d, appunti, sfondo, indici, it) }
+                        } finally {
+                            sfondoTemporaneo?.close()
+                        }
                     }
                     indici.size
                 }
@@ -750,35 +840,37 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     fun apri() {
         stato.scope.launch {
+            // Se la nota si apre direttamente in modalità libro, il renderer di sfondo non serve:
+            // durante la lettura usa e basta MotorePdfLibro. Si crea solo se serve (foglio o ripiego).
+            val daAppunti = stato.libroApriPagina
+            val apriComeLibro = daAppunti != null || stato.preferenze.apriComeLibro(id)
             val doc = withContext(Dispatchers.IO) {
                 stato.archivio.caricaIndice()
                 val info: NotaInfo = stato.archivio.note.value.find { it.id == id } ?: return@withContext null
                 Documento(stato.archivio, info).also { d ->
                     d.apri()
                     val f = stato.archivio.filePdf(id)
-                    if (f.exists()) pdf = runCatching {
-                        PdfSfondo(f) { vista.post { versioneMiniature++; vista.foglio.postInvalidate() } }
-                    }.getOrNull()
+                    conPdf = f.isFile
+                    if (conPdf && !apriComeLibro) apriPdfSfondo()
                     // La prima pagina subito, cosi' il primo fotogramma e' gia' completo.
                     d.pagine.firstOrNull()?.let { d.caricaTratti(it) }
                 }
             } ?: return@launch
             if (chiusa) return@launch
             titolo = doc.info.titolo
-            vista.foglio.pdf = pdf
+            if (!apriComeLibro) vista.foglio.pdf = pdf
             vista.documento = doc
             doc.alCambio = { aggiornaStato() }
             documento = doc
             aggiornaStato()
             vista.post { vista.preriscalda() }
             // Arrivati dagli appunti con «Vai al libro»: si apre direttamente in modalita' libro, su quella pagina.
-            val daAppunti = stato.libroApriPagina
             stato.libroApriPagina = null
             val vistaDaRipristinare = stato.libroApriVista
             stato.libroApriVista = null
             // La nota si riapre dalla pagina e dalla vista che si stavano leggendo, non dall'inizio.
             val ultima = stato.preferenze.paginaLibro(id).coerceIn(0, maxOf(0, doc.pagine.size - 1))
-            if (pdf != null) {
+            if (conPdf) {
                 // I libri sono libri: un PDF si apre subito in modalita' libro (a meno che non lo si sia lasciato come foglio normale).
                 if (daAppunti != null) {
                     entraInLibro()
@@ -786,7 +878,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                     vistaDaRipristinare?.let { salvata ->
                         vista.postOnAnimation { if (!chiusa) vista.foglio.ripristinaVistaPagina(daAppunti, salvata) }
                     }
-                } else if (stato.preferenze.apriComeLibro(id)) entraInLibro()
+                } else if (apriComeLibro) entraInLibro()
             }
             if (!libro && ultima > 0) stato.scope.launch {
                 // Il foglio puo' posizionare la pagina solo dopo la prima misura: prima, il primo layout
@@ -805,6 +897,81 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             }
             if (!chiusa) vista.post { vista.ridisegna() }
         }
+    }
+
+    /** Chiamata da LettoreLibro quando il motore PDF ha finito l'apertura (riuscita o fallita). */
+    private fun onPaginaPdfPronta() {
+        versioneMiniature++
+        // Se il motore del libro è aperto, il renderer di sfondo non serve più: si chiude subito.
+        if (libro && lettoreLibro.motorePdf != null) chiudiPdfSfondo()
+    }
+
+    /** Fornisce il renderer di sfondo, creandolo se manca. [alPronto] viene chiamata sul thread UI. */
+    private fun preparaPdfSfondo(alPronto: (PdfSfondo?) -> Unit) {
+        if (chiusa) {
+            alPronto(null)
+            return
+        }
+        val esistente = synchronized(bloccoPdf) { pdf }
+        if (esistente != null) {
+            alPronto(esistente)
+            return
+        }
+        stato.scope.launch {
+            var creato: PdfSfondo? = null
+            var consegnato = false
+            try {
+                creato = withContext(Dispatchers.IO) {
+                    apriPdfSfondo().also { creato = it }
+                }
+                if (!chiusa) {
+                    consegnato = true
+                    alPronto(creato)
+                }
+            } finally {
+                if (!consegnato && chiusa) {
+                    runCatching { creato?.close() }
+                    synchronized(bloccoPdf) { if (pdf === creato) pdf = null }
+                }
+            }
+        }
+    }
+
+    /** Apre il PdfSfondo se manca. Restituisce null se il PDF non esiste o non si apre. */
+    private fun apriPdfSfondo(): PdfSfondo? {
+        synchronized(bloccoPdf) {
+            pdf?.let { return it }
+            val file = stato.archivio.filePdf(id)
+            if (!file.isFile) return null
+            val nuovo = runCatching {
+                PdfSfondo(file) {
+                    if (!chiusa) vista.post {
+                        if (!chiusa) {
+                            versioneMiniature++
+                            vista.foglio.postInvalidate()
+                        }
+                    }
+                }
+            }.onFailure {
+                android.util.Log.e("Editor", "Apertura del PDF di sfondo non riuscita", it)
+            }.getOrNull() ?: return null
+            if (chiusa) {
+                runCatching { nuovo.close() }
+                return null
+            }
+            pdf = nuovo
+            return nuovo
+        }
+    }
+
+    /** Chiude il renderer di sfondo e lo stacca dalle viste. Da chiamare sul thread UI. */
+    private fun chiudiPdfSfondo() {
+        val vecchio = synchronized(bloccoPdf) { pdf.also { pdf = null } } ?: return
+        vista.foglio.pdf = null
+        vistaLibro?.foglio?.pdf = null
+        vista.foglio.postInvalidate()
+        vistaLibro?.foglio?.postInvalidate()
+        runCatching { vecchio.close() }
     }
 
     private fun aggiornaStato() {
@@ -1075,7 +1242,15 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             val dataUrl = runCatching {
                 withContext(Dispatchers.Default) {
                     val larghezza = 1600
-                    val pagina = Anteprima.disegna(d, p, pdf, larghezza)
+                    // In modalità libro il renderer di sfondo può non esistere: la pagina si rasterizza diretta.
+                    val sfondoDiretto = if (pdf == null && p.pagina.pdfPagina >= 0) {
+                        Anteprima.renderPdfDiretto(stato.archivio.filePdf(id), p.pagina.pdfPagina, larghezza)
+                    } else null
+                    val pagina = try {
+                        Anteprima.disegna(d, p, pdf, larghezza, sfondoDiretto)
+                    } finally {
+                        sfondoDiretto?.recycle()
+                    }
                     try {
                         val k = larghezza / FoglioView.LARGHEZZA
                         val r = sel.scatola
@@ -1488,7 +1663,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         suggerimento.nascondi()
         salvataggio?.cancel()
         val d = documento
-        val p = pdf
+        val p = synchronized(bloccoPdf) { pdf.also { pdf = null } }
         // Il rilascio delle View Android deve avvenire sul thread UI e solo quando la sessione
         // termina davvero, non durante un detach temporaneo dei pannelli Compose.
         vista.release()
@@ -1551,6 +1726,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         }
     }
 }
+
+/** Stessa larghezza usata da EsportaLibro per le pagine esportate. */
+private const val LARGHEZZA_ESPORTA_PX = 1400
 
 /** Pausa dopo l'ultimo tratto prima che la scrittura diventi testo (modalita "scrivi in testo"). */
 private const val ATTESA_AUTO_MS = 1000L

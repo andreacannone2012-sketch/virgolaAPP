@@ -25,7 +25,7 @@ internal class LettoreLibro(
     documento: () -> Documento?,
     configuraVista: (EditorView, Boolean) -> Unit,
     paginaPdfPronta: () -> Unit,
-    rendererDiRipiego: () -> PdfSfondo?,
+    preparaRipiego: (alPronto: (PdfSfondo?) -> Unit) -> Unit,
 ) {
     private val stato = StatoLettoreLibro(idLibro, preferenze)
     private val superfici = SuperficiLibro(
@@ -36,7 +36,7 @@ internal class LettoreLibro(
         documento = documento,
         configura = configuraVista,
         paginaPdfPronta = paginaPdfPronta,
-        rendererDiRipiego = rendererDiRipiego,
+        preparaRipiego = preparaRipiego,
     )
 
     private var documentoAppunti: Documento? = null
