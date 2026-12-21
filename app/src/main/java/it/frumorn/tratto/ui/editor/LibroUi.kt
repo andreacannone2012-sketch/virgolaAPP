@@ -7,6 +7,7 @@ import android.view.View
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -88,6 +90,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -97,6 +100,10 @@ private const val TUTTE = -100
 
 /** La pagina di sinistra del doppio che contiene [p]: la copertina (pagina 0) sta da sola, poi 1-2, 3-4... (-1 = vuoto a sinistra). */
 internal fun sinistraDi(p: Int, doppia: Boolean): Int = if (!doppia) p else if (p == 0) -1 else if (p % 2 == 1) p else p - 1
+
+/** Vero se una pagina visibile (indice del documento) corrisponde a una pagina PDF che non si è potuta disegnare. */
+internal fun pdfFallitoVisibile(pagineVisibili: List<Int>, pdfDellePagine: List<Int>, fallite: Set<Int>): Boolean =
+    fallite.isNotEmpty() && pagineVisibili.any { i -> pdfDellePagine.getOrNull(i)?.let { it >= 0 && it in fallite } == true }
 
 private fun Context.attivita(): Activity? {
     var c = this
@@ -162,6 +169,12 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
         val n = s.numeroPagine
         val p = s.paginaLibro.coerceIn(0, maxOf(0, n - 1))
         val sinistra = sinistraDi(p, doppia)
+        val tentativiPdf = s.tentativiRenderingPdf
+        val pdfPagine = s.documento?.pagine?.map { it.pagina.pdfPagina }.orEmpty()
+        val pagineVisibiliLibro = if (doppia && sinistra >= 0) listOf(sinistra, sinistra + 1).filter { it in 0 until n } else listOf(p)
+        val errorePaginaVisibile = pdfFallitoVisibile(pagineVisibiliLibro, pdfPagine, s.pagineFallitePdfLibro) ||
+            pdfFallitoVisibile(pagineVisibiliLibro, pdfPagine, setOfNotNull(s.errorePaginaPdfSfondo))
+        val errorePdfVisibile = libro && (s.erroreDocumentoPdfLibro || errorePaginaVisibile)
 
         LaunchedEffect(sinistra, doppia, libro) {
             if (libro && s.infoAppunti != null) {
@@ -202,6 +215,8 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                         n,
                         dorso = if (spreadAttivo) 1 else 0,
                         libro = libro,
+                        tentativiPdf = tentativiPdf,
+                        alFallirePagina = s::segnalaErrorePaginaPdf,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
 
@@ -215,6 +230,8 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                             n,
                             dorso = if (spreadAttivo) -1 else 0,
                             libro = spreadAttivo,
+                            tentativiPdf = tentativiPdf,
+                            alFallirePagina = s::segnalaErrorePaginaPdf,
                             modifier = if (spreadAttivo) {
                                 Modifier.weight(1f).fillMaxHeight()
                             } else {
@@ -304,6 +321,44 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                     BarraLibro(s, doppia, sinistra, n, Modifier) {
                         s.impostaPreferenzaDoppiaPagina(it)
                     }
+                }
+            }
+        }
+
+        // Un solo messaggio per tutto il lettore: errore del documento o della pagina visibile.
+        if (errorePdfVisibile) {
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shadowElevation = 10.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 380.dp),
+            ) {
+                Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.errorContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icona(R.drawable.ic_picture_as_pdf, null, tinta = MaterialTheme.colorScheme.onErrorContainer, dimensione = 26.dp)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        if (s.erroreDocumentoPdfLibro) "Non riesco ad aprire il PDF" else "Non riesco a mostrare questa pagina",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (s.erroreDocumentoPdfLibro) {
+                            "Il file non si apre con i lettori del dispositivo. Controlla che non sia danneggiato o protetto da password."
+                        } else {
+                            "Le altre pagine restano disponibili. Puoi riprovare a disegnare questa."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    androidx.compose.material3.Button(onClick = { s.riprovaRenderingPdf() }) { Text("Riprova") }
                 }
             }
         }
@@ -458,6 +513,8 @@ private fun PannelloLibro(
     n: Int,
     dorso: Int,
     libro: Boolean,
+    tentativiPdf: Int,
+    alFallirePagina: (Int) -> Unit,
     modifier: Modifier,
 ) {
     Pannello(
@@ -468,6 +525,8 @@ private fun PannelloLibro(
         modifier = modifier,
         motorePdf = if (libro) s.motorePdfLibro else null,
         mostraPdf = libro,
+        tentativo = tentativiPdf,
+        alFallirePagina = alFallirePagina,
     )
 }
 
@@ -481,6 +540,8 @@ private fun Pannello(
     modifier: Modifier,
     motorePdf: MotorePdfLibro? = null,
     mostraPdf: Boolean = false,
+    tentativo: Int = 0,
+    alFallirePagina: (Int) -> Unit = {},
 ) {
     AndroidView(
         factory = { context -> SuperficiePaginaLibro(context, vista) },
@@ -492,6 +553,8 @@ private fun Pannello(
                 pagina = pagina,
                 numeroPagine = n,
                 dorso = dorso,
+                tentativo = tentativo,
+                alFallirePagina = alFallirePagina,
             )
         },
     )
@@ -522,6 +585,54 @@ private fun BarraLibro(
     val visibili = if (doppia) listOf(sinistra, sinistra + 1) else listOf(s.paginaLibro)
     val segnata = visibili.any { it in s.segnalibri }
     val passo = if (doppia) 2 else 1
+    val indiceBtn: @Composable () -> Unit = { BottoneIcona(IconaAzioneLibro.INDICE.risorsa, "Pagine, indice e segnalibri") { sfoglia = true } }
+    val cercaBtn: @Composable () -> Unit = { BottoneIcona(IconaAzioneLibro.CERCA.risorsa, "Cerca nel PDF") { cerca = true } }
+    val segnalibroBtn: @Composable () -> Unit = {
+        BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else IconaAzioneLibro.SEGNALIBRO.risorsa, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
+            s.alternaSegnalibro(visibili)
+        }
+    }
+    val appuntiBtn: @Composable () -> Unit = {
+        BottoneIcona(
+            if (s.pannelloAppuntiAperto) IconaAzioneLibro.CHIUDI_APPUNTI.risorsa else IconaAzioneLibro.APPUNTI.risorsa,
+            if (s.pannelloAppuntiAperto) "Chiudi Appunti" else "Apri Appunti",
+            selezionato = s.pannelloAppuntiAperto,
+        ) { s.apriChiudiPannelloAppunti() }
+    }
+    val layoutBtn: @Composable () -> Unit = {
+        BottoneIcona(
+            if (doppia) IconaAzioneLibro.PAGINA_SINGOLA.risorsa else IconaAzioneLibro.DOPPIA_PAGINA.risorsa,
+            if (doppia) "Passa a pagina singola" else "Passa a doppia pagina",
+            selezionato = doppia,
+        ) { onCambiaLayout(!doppia) }
+    }
+    val precedenteBtn: @Composable () -> Unit = {
+        BottoneIcona(IconaAzioneLibro.PRECEDENTE.risorsa, "Pagina precedente", attivo = sinistra > (if (doppia) -1 else 0)) {
+            s.vaiALibro(if (doppia) sinistra - passo else s.paginaLibro - 1)
+        }
+    }
+    val successivaBtn: @Composable () -> Unit = {
+        BottoneIcona(IconaAzioneLibro.SUCCESSIVA.risorsa, "Pagina successiva", attivo = (if (doppia) sinistra + passo else s.paginaLibro + 1) <= n - 1) {
+            s.vaiALibro(if (doppia) sinistra + passo else s.paginaLibro + 1)
+        }
+    }
+    val sliderPagina: @Composable (Modifier) -> Unit = { m ->
+        if (n > 1) {
+            Slider(
+                value = s.paginaLibro.toFloat(), onValueChange = { s.vaiALibro(it.roundToInt()) },
+                valueRange = 0f..(n - 1).toFloat(), modifier = m,
+            )
+        } else {
+            Spacer(m)
+        }
+    }
+    // Toccando l'etichetta si scrive il numero della pagina a cui andare.
+    val etichettaPagina: @Composable (Modifier) -> Unit = { m ->
+        Text(
+            etichetta, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = m.clickable { vai = true }.padding(horizontal = 8.dp, vertical = 12.dp),
+        )
+    }
     Surface(
         modifier = modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 20.dp).widthIn(max = 720.dp).fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
@@ -529,37 +640,27 @@ private fun BarraLibro(
         shadowElevation = 6.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            BottoneIcona(IconaAzioneLibro.INDICE.risorsa, "Pagine, indice e segnalibri") { sfoglia = true }
-            BottoneIcona(IconaAzioneLibro.CERCA.risorsa, "Cerca nel PDF") { cerca = true }
-            BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else IconaAzioneLibro.SEGNALIBRO.risorsa, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
-                s.alternaSegnalibro(visibili)
-            }
-            BottoneIcona(
-                if (s.pannelloAppuntiAperto) IconaAzioneLibro.CHIUDI_APPUNTI.risorsa else IconaAzioneLibro.APPUNTI.risorsa,
-                if (s.pannelloAppuntiAperto) "Chiudi Appunti" else "Apri Appunti",
-                selezionato = s.pannelloAppuntiAperto,
-            ) { s.apriChiudiPannelloAppunti() }
-            BottoneIcona(
-                if (doppia) IconaAzioneLibro.PAGINA_SINGOLA.risorsa else IconaAzioneLibro.DOPPIA_PAGINA.risorsa,
-                if (doppia) "Passa a pagina singola" else "Passa a doppia pagina",
-                selezionato = doppia,
-            ) { onCambiaLayout(!doppia) }
-            BottoneIcona(IconaAzioneLibro.PRECEDENTE.risorsa, "Pagina precedente", attivo = sinistra > (if (doppia) -1 else 0)) {
-                s.vaiALibro(if (doppia) sinistra - passo else s.paginaLibro - 1)
-            }
-            if (n > 1) {
-                Slider(
-                    value = s.paginaLibro.toFloat(), onValueChange = { s.vaiALibro(it.roundToInt()) },
-                    valueRange = 0f..(n - 1).toFloat(), modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                )
+        BoxWithConstraints {
+            // Su schermi stretti i comandi si dividono in due righe: nessun pulsante o slider sparisce.
+            if (maxWidth < 640.dp) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        indiceBtn(); cercaBtn(); segnalibroBtn(); appuntiBtn(); layoutBtn()
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        precedenteBtn()
+                        sliderPagina(Modifier.weight(1f).padding(horizontal = 4.dp))
+                        etichettaPagina(Modifier.widthIn(max = 150.dp))
+                        successivaBtn()
+                    }
+                }
             } else {
-                Spacer(Modifier.weight(1f))
-            }
-            // Toccando l'etichetta si scrive il numero della pagina a cui andare.
-            Text(etichetta, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable { vai = true }.padding(horizontal = 8.dp, vertical = 12.dp))
-            BottoneIcona(IconaAzioneLibro.SUCCESSIVA.risorsa, "Pagina successiva", attivo = (if (doppia) sinistra + passo else s.paginaLibro + 1) <= n - 1) {
-                s.vaiALibro(if (doppia) sinistra + passo else s.paginaLibro + 1)
+                Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    indiceBtn(); cercaBtn(); segnalibroBtn(); appuntiBtn(); layoutBtn(); precedenteBtn()
+                    sliderPagina(Modifier.weight(1f).padding(horizontal = 8.dp))
+                    etichettaPagina(Modifier)
+                    successivaBtn()
+                }
             }
         }
     }
