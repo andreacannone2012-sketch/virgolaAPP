@@ -13,9 +13,10 @@ import androidx.compose.ui.unit.sp
 import it.frumorn.tratto.R
 
 /**
- * Allo è il carattere dell'interfaccia. Ogni stile usa il font variabile originale:
- * peso e dimensione ottica seguono il ruolo tipografico, mentre ROND rende le forme
- * più morbide senza trasformarle in un display font.
+ * Allo è il carattere dell'interfaccia. Il file è un font variabile con tre assi:
+ * wght 100–900, opsz 9–32 e ROND 0–100. Ogni stile usa pesi reali del file, senza
+ * grassetti sintetici: Regular per i testi, Medium per controlli ed etichette,
+ * SemiBold per titoli e sezioni, Bold per il titolo principale e gli accenti.
  */
 @OptIn(ExperimentalTextApi::class)
 private fun allo(opticalSize: Int): FontFamily {
@@ -72,10 +73,10 @@ val TrattoType = Typography(
     displayMedium = s(44, 48, FontWeight.Normal, -0.025),
     displaySmall = s(36, 39, FontWeight.Normal, -0.025),
     headlineLarge = s(34, 38, FontWeight.Bold, -0.025),
-    headlineMedium = s(28, 32, FontWeight.Bold, -0.02),
+    headlineMedium = s(28, 32, FontWeight.SemiBold, -0.02),
     headlineSmall = s(24, 30, FontWeight.SemiBold, -0.02),
     titleLarge = s(22, 29, FontWeight.SemiBold, -0.02),
-    titleMedium = s(18, 25, FontWeight.Bold, -0.015),
+    titleMedium = s(18, 25, FontWeight.SemiBold, -0.015),
     titleSmall = s(14, 20, FontWeight.SemiBold),
     bodyLarge = s(17, 25, FontWeight.Normal, -0.01),
     bodyMedium = s(15, 22, FontWeight.Normal),
