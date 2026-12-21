@@ -794,23 +794,37 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                     val appunti = docAppunti ?: Documento(stato.archivio, info).also { it.apri() }
                     val indici = EsportaLibro.pagineConAppunti(d, appunti)
                     if (indici.isNotEmpty()) {
-                        val uscita = context.contentResolver.openOutputStream(uri) ?: throw IllegalStateException("Non posso scrivere il file")
                         // In modalità libro il renderer di sfondo non è aperto: se manca, se ne usa uno
                         // temporaneo per l'esportazione e lo si chiude subito dopo.
                         val sfondoEsistente = pdf
                         var sfondoTemporaneo: PdfSfondo? = null
                         try {
-                            val sfondo = sfondoEsistente ?: runCatching {
-                                PdfSfondo(stato.archivio.filePdf(id)) {}
-                            }.getOrNull()?.also { sfondoTemporaneo = it }
-                            if (sfondoTemporaneo != null) {
+                            var sfondo = sfondoEsistente
+                            val servePdf = indici.any { i ->
+                                (d.pagine.getOrNull(i)?.pagina?.pdfPagina ?: -1) >= 0
+                            }
+                            if (sfondo == null && servePdf) {
+                                val temporaneo = try {
+                                    PdfSfondo(stato.archivio.filePdf(id)) {}
+                                } catch (e: Exception) {
+                                    throw EsportazionePdfException(e)
+                                }
+                                sfondoTemporaneo = temporaneo
+                                sfondo = temporaneo
+                            }
+                            val pronto = sfondo
+                            if (sfondoTemporaneo != null && pronto != null) {
                                 // Anteprima.disegna usa pdf.immagine (non bloccante): prepara le pagine da esportare.
                                 for (i in indici) {
                                     val pdfPagina = d.pagine.getOrNull(i)?.pagina?.pdfPagina ?: continue
-                                    if (pdfPagina >= 0) sfondo?.immagineAttesa(pdfPagina, LARGHEZZA_ESPORTA_PX)
+                                    if (pdfPagina < 0) continue
+                                    if (pronto.immagineAttesa(pdfPagina, LARGHEZZA_ESPORTA_PX) == null) {
+                                        throw EsportazionePdfException()
+                                    }
                                 }
                             }
-                            uscita.use { EsportaLibro.esporta(d, appunti, sfondo, indici, it) }
+                            val uscita = context.contentResolver.openOutputStream(uri) ?: throw IllegalStateException("Non posso scrivere il file")
+                            uscita.use { EsportaLibro.esporta(d, appunti, pronto, indici, it) }
                         } finally {
                             sfondoTemporaneo?.close()
                         }
@@ -822,7 +836,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 { n -> if (n == 0) "Nessuna pagina ha appunti: non c'e' niente da esportare." else "PDF salvato: $n pagine con appunti." },
                 { e ->
                     android.util.Log.e("Esporta", "Esportazione del libro non riuscita", e)
-                    "Esportazione non riuscita. Controlla lo spazio libero e riprova."
+                    if (e is EsportazionePdfException) "Non riesco a preparare lo sfondo PDF del libro. Esportazione non riuscita."
+                    else "Esportazione non riuscita. Controlla lo spazio libero e riprova."
                 },
             )
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
@@ -1726,6 +1741,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         }
     }
 }
+
+/** Errore nel preparare lo sfondo PDF durante l'esportazione del libro. */
+private class EsportazionePdfException(causa: Throwable? = null) :
+    Exception("Sfondo PDF non disponibile per l'esportazione", causa)
 
 /** Stessa larghezza usata da EsportaLibro per le pagine esportate. */
 private const val LARGHEZZA_ESPORTA_PX = 1400
