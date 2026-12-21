@@ -3,12 +3,14 @@ name: Android — Libri 2.0
 on:
   push:
     branches:
+      - main
+      - miglioramento
       - feature/libri-2-0
       - fix/qualita-rendering-pdf-libro
   pull_request:
     branches:
       - main
-      - feature/libri-2-0
+      - miglioramento
   workflow_dispatch:
 
 permissions:

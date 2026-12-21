@@ -119,9 +119,14 @@ Con un account Google Workspace che vieta la condivisione fuori dall'organizzazi
 
 ---
 
-## 6. Testo battuto (da fare)
+## 6. Testo battuto (implementato)
 
-Il piano supporta già paragrafi di testo vero sotto l'immagine di ogni pagina (`Voluto.Testo`), provati nei test. Manca solo da dove prenderli: `NotaArchivio` ha il parametro `testoPagina: (notaId, pagina) -> List<String>`, oggi sempre vuoto. Quando le pagine avranno le caselle di testo, basta passare la funzione che restituisce il loro testo semplice (un elemento per paragrafo; gli a capo dentro un elemento diventano paragrafi) dove `GoogleDocs.esegui` crea `NotaArchivio`. Il testo entra anche nell'impronta, così l'immagine si rifà se il testo è disegnato anche lì. Per metterlo sopra l'immagine invece che sotto basta cambiare l'ordine in `SincroniaDocs.sincronizza`.
+Il documento contiene paragrafi di testo vero sotto l'immagine di ogni pagina (`Voluto.Testo`), provati nei test.
+
+- **Origine del testo**: `GoogleDocs.esegui` crea `NotaArchivio` passando una funzione per pagina che legge le caselle di testo della nota dall'archivio (`archivio.oggetti(id, pagina.id).filterIsInstance<Testo>()`), prende il testo semplice di ciascuna, lo divide sulle righe, toglie gli spazi ai bordi e scarta le righe vuote. La scrittura a mano non viene trascritta qui: resta dentro l'immagine della pagina.
+- **Posizione**: `SincroniaDocs.sincronizza` mette i paragrafi sotto l'immagine della pagina (`Voluto.Testo`, stile predefinito `StileParagrafo.TESTO`). Il titolo della nota resta un paragrafo con stile `StileParagrafo.TITOLO`.
+- **Ridisegno**: il testo entra nella firma economica e nell'impronta della pagina (`ImprontaPagina.di`, `ImprontaPagina.firma`). La firma di `NotaArchivio` considera anche data e dimensione del file `.oggetti.json`: se cambiano le caselle di testo, la pagina viene ridisegnata. Una pagina ridisegnata identica non si ricarica.
+- **Test**: il comportamento del piano con `Voluto.Testo` è coperto dai test in `src/testCompleta` (`PianoDocsTest`, `SincroniaDocsTest`).
 
 ---
 
@@ -164,3 +169,4 @@ Oltre a quanto descritto in [backup.md](backup.md) §5:
 - **Quote di Docs**: 60 scritture al minuto per utente; con le pause di 4 secondi si resta sotto.
 - **Un tablet alla volta**: il collegamento è salvato solo su questo tablet. Su un tablet nuovo (o dopo aver reinstallato) la nota va collegata di nuovo, e nasce un documento nuovo.
 - **Nota rapida**: non si collega (non ha il menu dell'editor).
+- **Testo battuto**: comprende solo le caselle di testo salvate nella nota. La scrittura a mano resta dentro l'immagine della pagina.
