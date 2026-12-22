@@ -14,20 +14,28 @@ import it.frumorn.tratto.R
 
 /**
  * Allo è il carattere dell'interfaccia. Il file è un font variabile con tre assi:
- * wght 100–900, opsz 9–32 e ROND 0–100. Ogni stile usa pesi reali del file, senza
- * grassetti sintetici: Regular per i testi, Medium per controlli ed etichette,
- * SemiBold per titoli e sezioni, Bold per il titolo principale e gli accenti.
+ * wght 100–900, opsz 9–32 e ROND 0–100 (0 netto, 50 amichevole, 100 tondo).
+ *
+ * La gerarchia separa i ruoli su tutti i parametri disponibili:
+ * - dimensione e interlinea: titoli grandi e compatti, testi più piccoli e ariosi;
+ * - peso: Regular 400 per i testi, Medium 500 per i controlli, SemiBold 600 per
+ *   titoli brevi ed etichette, Bold 700 per sezioni e dialoghi, ExtraBold 800 per
+ *   i titoli principali;
+ * - spaziatura: negativa e stretta sui titoli, aperta su testi piccoli ed etichette;
+ * - opsz: 32 per i titoli, 20 per i sottotitoli, 14 per i testi, 11–12 per il testo piccolo;
+ * - ROND: 40 netto sui titoli, 58 sui sottotitoli, 72–86 più morbido su testi ed etichette.
+ * Ogni stile usa pesi reali del file, senza grassetti sintetici.
  */
 @OptIn(ExperimentalTextApi::class)
-private fun allo(opticalSize: Int): FontFamily {
+private fun allo(opticalSize: Float, roundness: Float): FontFamily {
     fun face(weight: FontWeight) = Font(
         resId = R.font.allo_variable,
         weight = weight,
         variationSettings = FontVariation.Settings(
             weight,
             FontStyle.Normal,
-            FontVariation.Setting("ROND", 68f),
-            FontVariation.Setting("opsz", opticalSize.coerceIn(9, 32).toFloat()),
+            FontVariation.Setting("ROND", roundness),
+            FontVariation.Setting("opsz", opticalSize.coerceIn(9f, 32f)),
         ),
     )
 
@@ -46,8 +54,11 @@ private fun allo(opticalSize: Int): FontFamily {
     )
 }
 
-private val AlloText = allo(14)
-private val AlloDisplay = allo(32)
+private val AlloDisplay = allo(opticalSize = 32f, roundness = 40f)
+private val AlloTitle = allo(opticalSize = 20f, roundness = 58f)
+private val AlloText = allo(opticalSize = 14f, roundness = 72f)
+private val AlloSmall = allo(opticalSize = 12f, roundness = 78f)
+private val AlloLabel = allo(opticalSize = 11f, roundness = 86f)
 
 /**
  * Manrope resta disponibile per i documenti e le caselle di testo già salvate:
@@ -60,8 +71,8 @@ val Manrope = FontFamily(
     Font(R.font.manrope_bold, FontWeight.Bold),
 )
 
-private fun s(size: Int, line: Int, w: FontWeight, track: Double = 0.0) = TextStyle(
-    fontFamily = if (size >= 24) AlloDisplay else AlloText,
+private fun s(family: FontFamily, size: Int, line: Int, w: FontWeight, track: Double = 0.0) = TextStyle(
+    fontFamily = family,
     fontSize = size.sp,
     lineHeight = line.sp,
     fontWeight = w,
@@ -69,22 +80,22 @@ private fun s(size: Int, line: Int, w: FontWeight, track: Double = 0.0) = TextSt
 )
 
 val TrattoType = Typography(
-    displayLarge = s(52, 55, FontWeight.Normal, -0.025),
-    displayMedium = s(44, 48, FontWeight.Normal, -0.025),
-    displaySmall = s(36, 39, FontWeight.Normal, -0.025),
-    headlineLarge = s(34, 38, FontWeight.Bold, -0.025),
-    headlineMedium = s(28, 32, FontWeight.SemiBold, -0.02),
-    headlineSmall = s(24, 30, FontWeight.SemiBold, -0.02),
-    titleLarge = s(22, 29, FontWeight.SemiBold, -0.02),
-    titleMedium = s(18, 25, FontWeight.SemiBold, -0.015),
-    titleSmall = s(14, 20, FontWeight.SemiBold),
-    bodyLarge = s(17, 25, FontWeight.Normal, -0.01),
-    bodyMedium = s(15, 22, FontWeight.Normal),
-    bodySmall = s(13, 20, FontWeight.Normal),
-    labelLarge = s(14, 20, FontWeight.Medium),
-    labelMedium = s(12, 16, FontWeight.Medium, 0.06),
-    labelSmall = s(11, 16, FontWeight.Medium),
+    displayLarge = s(AlloDisplay, 88, 86, FontWeight.ExtraBold, -0.045),
+    displayMedium = s(AlloDisplay, 64, 64, FontWeight.ExtraBold, -0.04),
+    displaySmall = s(AlloDisplay, 52, 54, FontWeight.ExtraBold, -0.035),
+    headlineLarge = s(AlloDisplay, 36, 38, FontWeight.ExtraBold, -0.035),
+    headlineMedium = s(AlloDisplay, 30, 33, FontWeight.Bold, -0.025),
+    headlineSmall = s(AlloDisplay, 27, 31, FontWeight.Bold, -0.02),
+    titleLarge = s(AlloTitle, 22, 27, FontWeight.Bold, -0.015),
+    titleMedium = s(AlloTitle, 18, 23, FontWeight.SemiBold, -0.01),
+    titleSmall = s(AlloTitle, 15, 20, FontWeight.SemiBold),
+    bodyLarge = s(AlloText, 18, 29, FontWeight.Normal, -0.005),
+    bodyMedium = s(AlloText, 16, 26, FontWeight.Normal),
+    bodySmall = s(AlloSmall, 13, 20, FontWeight.Normal, 0.01),
+    labelLarge = s(AlloLabel, 13, 17, FontWeight.Medium, 0.05),
+    labelMedium = s(AlloLabel, 12, 15, FontWeight.SemiBold, 0.09),
+    labelSmall = s(AlloLabel, 11, 14, FontWeight.SemiBold, 0.07),
 )
 
 /** Sopratitolo in maiuscolo per le etichette di sezione. */
-val Eyebrow = s(12, 16, FontWeight.SemiBold, 0.09)
+val Eyebrow = s(AlloLabel, 11, 14, FontWeight.Bold, 0.16)

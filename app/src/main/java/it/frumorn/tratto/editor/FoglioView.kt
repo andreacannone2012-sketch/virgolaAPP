@@ -144,7 +144,7 @@ class FoglioView(context: Context) : View(context) {
         runCatching {
             val font = android.graphics.fonts.Font.Builder(resources, R.font.allo_variable)
                 .setWeight(500)
-                .setFontVariationSettings("'wght' 500, 'ROND' 68, 'opsz' 14")
+                .setFontVariationSettings("'wght' 500, 'ROND' 82, 'opsz' 12")
                 .build()
             val family = android.graphics.fonts.FontFamily.Builder(font).build()
             Typeface.CustomFallbackBuilder(family)

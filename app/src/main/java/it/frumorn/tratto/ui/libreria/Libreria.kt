@@ -12,7 +12,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
@@ -568,7 +567,7 @@ private fun Linguetta(testo: String, icona: Int, attiva: Boolean, conteggio: Int
                 Box(
                     Modifier.height(22.dp).androidx_widthIn().clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 7.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("$conteggio", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                ) { Text("$conteggio", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
             }
         }
     }
@@ -758,7 +757,7 @@ private fun SharedTransitionScope.SchedaNota(
             // Libro iniziato: a che punto sei (pagina), cosi' si vede subito cosa riprendere. Pillola del colore primario: si legge su qualunque copertina.
             if (letta > 0) Text(
                 "p. ${letta + 1} di ${n.pagine}",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1139,7 +1138,7 @@ private fun CopertinaGenerata(nome: String, id: String, colore: Color) {
         }
         Text(
             nome.trim().take(1).uppercase(),
-            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 84.sp, lineHeight = 88.sp),
+            style = MaterialTheme.typography.displayLarge,
             color = testo.copy(alpha = 0.92f),
             modifier = Modifier.align(Alignment.TopStart).padding(start = 30.dp, top = 12.dp),
         )
