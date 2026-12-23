@@ -650,9 +650,14 @@ private fun Vuoto(stato: StatoApp) {
             modifier = Modifier.size(124.dp),
             espressione = when {
                 stato.ricerca.isNotBlank() -> Espressione.DUBBIO
-                filtro == Filtro.Cestino -> Espressione.DISPIACIUTO
+                // Un cestino vuoto non è una brutta notizia.
+                filtro == Filtro.Cestino -> Espressione.FELICE
+                // «Importa un PDF» sta in alto a destra: Punto guarda da quella parte.
+                filtro == Filtro.Libri -> Espressione.INDICA
+                filtro == Filtro.Preferite -> Espressione.PENSA
                 else -> Espressione.RIPOSO
             },
+            toccabile = true,
         )
         Spacer(Modifier.height(24.dp))
         Text(titolo, style = MaterialTheme.typography.headlineSmall)

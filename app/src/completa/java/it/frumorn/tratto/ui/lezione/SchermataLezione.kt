@@ -158,9 +158,12 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
         val ora = System.currentTimeMillis()
         val primaVolta = !stato.preferenze.sogliaVista
         val assenzaLunga = ora - stato.preferenze.ultimaVisitaLezioni() > ASSENZA_LUNGA_MS
-        stato.preferenze.segnaSogliaVista()
         stato.preferenze.segnaVisitaLezioni()
-        if (elenco && (primaVolta || assenzaLunga)) mostraSoglia = true
+        // Si segna come vista solo se compare davvero: entrando con una richiesta già pronta si salta.
+        if (elenco && (primaVolta || assenzaLunga)) {
+            stato.preferenze.segnaSogliaVista()
+            mostraSoglia = true
+        }
     }
     // Ripasso a carte dalle lezioni salvate.
     val ripasso = remember { Ripasso(contesto, stato.archivio.radice) }
@@ -320,17 +323,20 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier) {
             // Se tocchi la lavagna smette di seguire la scrittura; "Segui" la riprende.
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); segui = false } },
     ) {
-        // Orecchia sta nell'angolo del foglio, mezzo fuori dal bordo: la striscia in alto
-        // è il margine della pagina e tiene il testo lontano da lei.
+        // Orecchia sta nell'angolo del foglio, dentro il bordo arrotondato perché l'orecchio dritto
+        // non venga tagliato: la striscia in alto è il margine della pagina e tiene il testo lontano.
         Orecchia(
-            Modifier.align(Alignment.TopEnd).padding(top = 6.dp).offset(x = 12.dp).size(58.dp),
+            Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 10.dp).size(62.dp),
             espressione = when {
+                s.errore != null -> Espressione.DISPIACIUTO
                 s.attesa != null -> Espressione.PENSA
-                s.parlando && !s.inPausa -> Espressione.ASCOLTA
+                s.inEsecuzione && s.inPausa -> Espressione.ASCOLTA
+                s.parlando -> Espressione.PARLA
+                !s.inEsecuzione && s.spunti.isNotEmpty() -> Espressione.FELICE
                 else -> Espressione.RIPOSO
             },
             // Sulla lavagna ferma non serve un respiro continuo: si muove solo mentre si studia.
-            animato = s.inEsecuzione || s.attesa != null,
+            vivace = s.inEsecuzione || s.attesa != null,
         )
         Column(
             Modifier.fillMaxSize().padding(top = 62.dp).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
@@ -630,7 +636,8 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
             if (incorporato) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Le tue lezioni", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Orecchia(Modifier.padding(start = 8.dp, end = 4.dp).size(40.dp), espressione = Espressione.RIPOSO, entrata = false)
+                    // Con l'elenco vuoto Orecchia sta già al centro: non se ne mostrano due.
+                    if (s.salvate.isNotEmpty()) Orecchia(Modifier.padding(start = 8.dp, end = 8.dp).size(44.dp), entrata = false, toccabile = true)
                     if (s.salvate.isNotEmpty()) FilledTonalButton(onClick = onRipasso, modifier = Modifier.padding(end = 8.dp)) {
                         Text(if (nRipasso > 0) "Ripasso · $nRipasso" else "Ripasso")
                     }
@@ -654,7 +661,16 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
                 }
             }
             if (s.salvate.isEmpty()) {
-                Text("Nessuna lezione salvata ancora. Premi «Nuova lezione» e fai la tua prima domanda.", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Orecchia(Modifier.size(104.dp), toccabile = true)
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Nessuna lezione salvata ancora. Premi «Nuova lezione» e fai la tua prima domanda.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
             }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(320.dp),
