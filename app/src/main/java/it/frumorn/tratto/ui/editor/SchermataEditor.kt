@@ -676,28 +676,28 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
     }
     val strumenti: @Composable () -> Unit = {
         GruppoStrumenti {
-            BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", modifier = Modifier.ancora("gomma"), selezionato = st.strumento == Strumento.GOMMA, intenso = true) {
+            BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", modifier = Modifier.ancora("gomma"), selezionato = st.strumento == Strumento.GOMMA, intenso = true, annunciaSelezione = true) {
                 if (st.strumento == Strumento.GOMMA) mostraPannello("gomma", !pannelloAperto)
                 else {
                     s.cambiaStrumenti(st.copy(strumento = Strumento.GOMMA))
                     if (pannelloAperto) mostraPannello("gomma", true)
                 }
             }
-            BottoneIcona(R.drawable.ic_lasso_select, "Lazo", modifier = Modifier.ancora("lazo"), selezionato = st.strumento == Strumento.LAZO, intenso = true) {
+            BottoneIcona(R.drawable.ic_lasso_select, "Lazo", modifier = Modifier.ancora("lazo"), selezionato = st.strumento == Strumento.LAZO, intenso = true, annunciaSelezione = true) {
                 if (st.strumento == Strumento.LAZO) mostraPannello("lazo", !pannelloAperto)
                 else {
                     s.cambiaStrumenti(st.copy(strumento = Strumento.LAZO))
                     if (pannelloAperto) mostraPannello("lazo", true)
                 }
             }
-            BottoneIcona(R.drawable.ic_title, "Testo", modifier = Modifier.ancora("testo"), selezionato = st.strumento == Strumento.TESTO, intenso = true) {
+            BottoneIcona(R.drawable.ic_title, "Testo", modifier = Modifier.ancora("testo"), selezionato = st.strumento == Strumento.TESTO, intenso = true, annunciaSelezione = true) {
                 if (st.strumento == Strumento.TESTO) mostraPannello("testo", !pannelloAperto)
                 else {
                     s.cambiaStrumenti(st.copy(strumento = Strumento.TESTO))
                     if (pannelloAperto) mostraPannello("testo", true)
                 }
             }
-            if (s.haPdf) BottoneIcona(R.drawable.ic_pan_tool, "Mano / Link", modifier = Modifier.ancora("mano"), selezionato = st.strumento == Strumento.MANO, intenso = true) {
+            if (s.haPdf) BottoneIcona(R.drawable.ic_pan_tool, "Mano / Link", modifier = Modifier.ancora("mano"), selezionato = st.strumento == Strumento.MANO, intenso = true, annunciaSelezione = true) {
                 if (st.strumento == Strumento.MANO) mostraPannello("mano", !pannelloAperto)
                 else {
                     s.cambiaStrumenti(st.copy(strumento = Strumento.MANO))
@@ -706,7 +706,7 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
             }
             // Si accende e si spegne come uno strumento; serve il riconoscimento della scrittura (non c'e' nella versione libera).
             if (it.frumorn.tratto.scrittura.Trascrittore.DISPONIBILE) {
-                BottoneIcona(R.drawable.ic_text_fields, if (st.autoTesto) "Scrivi in testo: attivo" else "Scrivi in testo", selezionato = st.autoTesto, intenso = true) {
+                BottoneIcona(R.drawable.ic_text_fields, "Scrivi in testo", selezionato = st.autoTesto, intenso = true, annunciaSelezione = true) {
                     s.impostaAutoTesto(!st.autoTesto)
                 }
             }
@@ -718,7 +718,7 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
             BottoneIcona(
                 R.drawable.ic_gesture,
                 "Disegna con il dito",
-                selezionato = s.disegnaConDita, intenso = true,
+                selezionato = s.disegnaConDita, intenso = true, annunciaSelezione = true,
             ) { s.alternaDita() }
         }
     }
@@ -778,7 +778,7 @@ private fun StrumentoPenna(p: Penna, selezionato: Boolean, colore: Int, modifier
     val alzata by animateDpAsState(if (selezionato) (-3).dp else 0.dp, spring(dampingRatio = 0.55f, stiffness = 500f), label = "alzata")
     Box(modifier = modifier, contentAlignment = Alignment.BottomCenter) {
         // Offset letto in fase di layout: l'animazione non ricompone la penna a ogni fotogramma.
-        BottoneIcona(iconaPenna(p), nomePenna(p), Modifier.offset { IntOffset(0, alzata.roundToPx()) }, selezionato = selezionato, onClick = onClick)
+        BottoneIcona(iconaPenna(p), nomePenna(p), Modifier.offset { IntOffset(0, alzata.roundToPx()) }, selezionato = selezionato, annunciaSelezione = true, onClick = onClick)
         val larghezza by animateDpAsState(if (selezionato) 16.dp else 0.dp, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "tacca")
         Box(Modifier.padding(bottom = 3.dp).width(larghezza).height(3.dp).clip(CircleShape).background(Color(Pennelli.coloreEffettivo(p, colore) or (0xFF shl 24))))
     }

@@ -588,7 +588,7 @@ private fun BarraLibro(
     val indiceBtn: @Composable () -> Unit = { BottoneIcona(IconaAzioneLibro.INDICE.risorsa, "Pagine, indice e segnalibri") { sfoglia = true } }
     val cercaBtn: @Composable () -> Unit = { BottoneIcona(IconaAzioneLibro.CERCA.risorsa, "Cerca nel PDF") { cerca = true } }
     val segnalibroBtn: @Composable () -> Unit = {
-        BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else IconaAzioneLibro.SEGNALIBRO.risorsa, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
+        BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else IconaAzioneLibro.SEGNALIBRO.risorsa, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata, annunciaSelezione = true) {
             s.alternaSegnalibro(visibili)
         }
     }
@@ -597,6 +597,7 @@ private fun BarraLibro(
             if (s.pannelloAppuntiAperto) IconaAzioneLibro.CHIUDI_APPUNTI.risorsa else IconaAzioneLibro.APPUNTI.risorsa,
             if (s.pannelloAppuntiAperto) "Chiudi Appunti" else "Apri Appunti",
             selezionato = s.pannelloAppuntiAperto,
+            annunciaSelezione = true,
         ) { s.apriChiudiPannelloAppunti() }
     }
     val layoutBtn: @Composable () -> Unit = {
@@ -604,6 +605,7 @@ private fun BarraLibro(
             if (doppia) IconaAzioneLibro.PAGINA_SINGOLA.risorsa else IconaAzioneLibro.DOPPIA_PAGINA.risorsa,
             if (doppia) "Passa a pagina singola" else "Passa a doppia pagina",
             selezionato = doppia,
+            annunciaSelezione = true,
         ) { onCambiaLayout(!doppia) }
     }
     val precedenteBtn: @Composable () -> Unit = {

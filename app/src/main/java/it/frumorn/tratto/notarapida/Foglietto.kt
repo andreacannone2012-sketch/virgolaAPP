@@ -275,7 +275,7 @@ private fun BarraFoglietto(
         }
     }
     val gomma: @Composable () -> Unit = {
-        BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", selezionato = st.strumento == Strumento.GOMMA) {
+        BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", selezionato = st.strumento == Strumento.GOMMA, annunciaSelezione = true) {
             s.cambiaStrumenti(st.copy(strumento = if (st.strumento == Strumento.GOMMA) Strumento.PENNA else Strumento.GOMMA))
         }
     }
@@ -356,7 +356,7 @@ private fun SceltaNotebook(s: SessioneNotaRapida, modifier: Modifier = Modifier)
 @Composable
 private fun PennaFoglietto(p: Penna, selezionata: Boolean, colore: Int, onClick: () -> Unit) {
     Box(contentAlignment = Alignment.BottomCenter) {
-        BottoneIcona(iconaPenna(p), nomePenna(p), dimensione = 48.dp, selezionato = selezionata, onClick = onClick)
+        BottoneIcona(iconaPenna(p), nomePenna(p), dimensione = 48.dp, selezionato = selezionata, annunciaSelezione = true, onClick = onClick)
         val larghezza by animateDpAsState(if (selezionata) 14.dp else 0.dp, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "tacca")
         Box(Modifier.padding(bottom = 3.dp).width(larghezza).height(3.dp).clip(CircleShape).background(Color(Pennelli.coloreEffettivo(p, colore) or (0xFF shl 24))))
     }

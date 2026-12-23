@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.ui.theme.TrattoMotion
@@ -56,6 +58,8 @@ fun BottoneIcona(
     dimensione: Dp = 48.dp,
     /** Quando e' selezionato si colora col colore pieno dell'accento invece del contenitore. */
     intenso: Boolean = false,
+    /** Se true, TalkBack legge anche lo stato di selezione (strumenti, formati, interruttori). */
+    annunciaSelezione: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interazione = remember { MutableInteractionSource() }
@@ -85,7 +89,8 @@ fun BottoneIcona(
             .clip(forma)
             // Il colore si legge in fase di disegno: l'animazione non ricompone il pulsante a ogni fotogramma.
             .drawBehind { drawRect(sfondo) }
-            .clickable(interazione, ripple(), enabled = attivo, role = Role.Button, onClick = onClick),
+            .clickable(interazione, ripple(), enabled = attivo, role = Role.Button, onClick = onClick)
+            .semantics { if (annunciaSelezione) selected = selezionato },
         contentAlignment = Alignment.Center,
     ) {
         Icona(icona, descrizione, tinta = tinta)

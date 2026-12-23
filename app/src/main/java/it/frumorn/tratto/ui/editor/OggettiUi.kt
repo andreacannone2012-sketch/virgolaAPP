@@ -182,16 +182,16 @@ fun BarraTesto(s: SessioneEditor, modifier: Modifier) {
                     MenuDimensione(f.punti) { campo.impostaDimensione(it) }
                     BottoneIcona(R.drawable.ic_add, "Aumenta la dimensione") { campo.dimensione(1f) }
                     Divisore()
-                    BottoneIcona(R.drawable.ic_format_bold, "Grassetto", selezionato = f.grassetto) { campo.grassetto() }
-                    BottoneIcona(R.drawable.ic_format_italic, "Corsivo", selezionato = f.corsivo) { campo.corsivo() }
-                    BottoneIcona(R.drawable.ic_format_underlined, "Sottolineato", selezionato = f.sottolineato) { campo.sottolineato() }
-                    BottoneIcona(R.drawable.ic_format_strikethrough, "Barrato", selezionato = f.barrato) { campo.barrato() }
+                    BottoneIcona(R.drawable.ic_format_bold, "Grassetto", selezionato = f.grassetto, annunciaSelezione = true) { campo.grassetto() }
+                    BottoneIcona(R.drawable.ic_format_italic, "Corsivo", selezionato = f.corsivo, annunciaSelezione = true) { campo.corsivo() }
+                    BottoneIcona(R.drawable.ic_format_underlined, "Sottolineato", selezionato = f.sottolineato, annunciaSelezione = true) { campo.sottolineato() }
+                    BottoneIcona(R.drawable.ic_format_strikethrough, "Barrato", selezionato = f.barrato, annunciaSelezione = true) { campo.barrato() }
                     MenuColore(R.drawable.ic_format_color_text, "Colore del testo", f.colore, StatoStrumenti.TAVOLOZZA, "Automatico") { campo.colore(it) }
                     MenuColore(R.drawable.ic_format_ink_highlighter, "Colore di evidenziazione", f.evidenziato, EVIDENZIATORI, "Nessuno") { campo.evidenzia(it) }
                     Divisore()
                     MenuAllineamento(f.allineamento) { campo.allineamento(it) }
-                    BottoneIcona(R.drawable.ic_format_list_bulleted, "Elenco puntato", selezionato = f.elenco == Elenco.PUNTATO) { campo.elenco(Elenco.PUNTATO) }
-                    BottoneIcona(R.drawable.ic_format_list_numbered, "Elenco numerato", selezionato = f.elenco == Elenco.NUMERATO) { campo.elenco(Elenco.NUMERATO) }
+                    BottoneIcona(R.drawable.ic_format_list_bulleted, "Elenco puntato", selezionato = f.elenco == Elenco.PUNTATO, annunciaSelezione = true) { campo.elenco(Elenco.PUNTATO) }
+                    BottoneIcona(R.drawable.ic_format_list_numbered, "Elenco numerato", selezionato = f.elenco == Elenco.NUMERATO, annunciaSelezione = true) { campo.elenco(Elenco.NUMERATO) }
                     Divisore()
                     BottoneIcona(R.drawable.ic_format_clear, "Cancella formattazione") { campo.pulisci() }
                 }
