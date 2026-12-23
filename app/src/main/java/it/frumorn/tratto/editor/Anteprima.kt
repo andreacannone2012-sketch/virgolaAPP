@@ -155,7 +155,8 @@ object Anteprima {
     }
 
     private fun disegnaModello(c: Canvas, sfondo: Sfondo, s: Float, altezza: Float) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(217, 214, 236); strokeWidth = 1f }
+        // Stesso colore caldo delle righe nell'editor e nell'esportazione (paperLine).
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE0DDD2.toInt(); strokeWidth = 1f }
         when (sfondo) {
             Sfondo.RIGHE -> {
                 var y = FoglioView.RIGHE_INIZIO

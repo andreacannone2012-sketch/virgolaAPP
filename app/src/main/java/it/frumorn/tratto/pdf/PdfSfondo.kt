@@ -28,7 +28,7 @@ import kotlin.math.sqrt
  * aperto in piu' viste (pagina di sinistra, di destra, appunti) non moltiplica piu' la memoria usata. Le pagine
  * non piu' visibili non vengono rese: una richiesta che nessuno ridisegna da un momento e' scartata.
  */
-class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
+class PdfSfondo(file: File, private val pronto: () -> Unit, private val errorePagina: (Int) -> Unit = {}) : Closeable {
     sealed interface Collegamento {
         data class Interno(val pagina: Int, val x: Float, val y: Float, val zoom: Float) : Collegamento
         data class Esterno(val uri: Uri) : Collegamento
@@ -138,6 +138,8 @@ class PdfSfondo(file: File, private val pronto: () -> Unit) : Closeable {
                 ultimaRichiesta.remove(chiave)
                 pronto()
             } catch (_: Exception) {
+                // La pagina non si riesce a disegnare: chi mostra il PDF può spiegarlo invece di attendere all'infinito.
+                if (!chiuso) runCatching { errorePagina(pagina) }
             } finally {
                 synchronized(inCorso) { inCorso.remove(chiave) }
             }

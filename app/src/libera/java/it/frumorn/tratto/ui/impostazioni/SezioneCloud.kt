@@ -60,7 +60,7 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
     }
     val descrizione = when {
         backup.cartella == null ->
-            "Nessuna cartella scelta. Tratto ci salva un file .tratto, anche ogni giorno, e tiene gli ultimi ${BackupCartella.DA_TENERE}. " +
+            "Nessuna cartella scelta. Virgola ci salva un file di backup (.tratto), anche ogni giorno, e tiene gli ultimi ${BackupCartella.DA_TENERE}. " +
                 "Va bene anche la cartella di un'app che sincronizza, come Nextcloud o Syncthing. Per ripristinare usa «Ripristina da file»."
         backup.inCorso -> "Backup in corso…"
         backup.errore != null -> "Ultimo tentativo non riuscito: ${backup.errore}"

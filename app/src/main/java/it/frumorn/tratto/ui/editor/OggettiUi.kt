@@ -1,5 +1,6 @@
 package it.frumorn.tratto.ui.editor
 
+import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.accentoTesto
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -46,7 +47,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -275,7 +275,7 @@ private fun punti(p: Float) = if (p == p.roundToInt().toFloat()) p.roundToInt().
 
 @Composable
 private fun MenuDimensione(attuale: Float?, onScelta: (Float) -> Unit) {
-    Tendina(attuale?.let { punti(it) } ?: "–", "Dimensione del testo", 44, stile = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)) { chiudi ->
+    Tendina(attuale?.let { punti(it) } ?: "–", "Dimensione del testo", 44) { chiudi ->
         DIMENSIONI.forEach { d ->
             DropdownMenuItem(
                 text = { Text(punti(d)) },
@@ -304,7 +304,7 @@ private fun MenuColore(icona: Int, descrizione: String, attuale: Int?, colori: L
         }
         DropdownMenu(aperto, { aperto = false }, properties = SENZA_FUOCO, shape = MaterialTheme.shapes.medium) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(descrizione.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.accentoTesto)
+                Text(descrizione.uppercase(), style = Eyebrow, color = MaterialTheme.colorScheme.accentoTesto)
                 Spacer(Modifier.height(10.dp))
                 GrigliaColori(colori, attuale ?: 0) { aperto = false; onScelta(it) }
                 Spacer(Modifier.height(4.dp))

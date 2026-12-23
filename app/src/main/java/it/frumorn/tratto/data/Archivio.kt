@@ -356,7 +356,12 @@ class Archivio(
     fun rinomina(id: String, titolo: String) = aggiorna(id) { it.copy(titolo = titolo) }
     fun preferita(id: String, si: Boolean) = aggiorna(id) { it.copy(preferita = si) }
     fun inLibri(id: String, si: Boolean) = aggiorna(id) { it.copy(inLibri = si) }
-    fun sposta(id: String, cartellaId: String?) = aggiorna(id) { it.copy(cartellaId = cartellaId) }
+
+    /** Sposta una nota in un notebook. Gli appunti collegati a un libro restano nel loro libro. */
+    fun sposta(id: String, cartellaId: String?) {
+        if (_note.value.firstOrNull { it.id == id }?.libroId != null) return
+        aggiorna(id) { it.copy(cartellaId = cartellaId) }
+    }
 
     /** Segna la nota come modificata e la porta in cima alla libreria. */
     fun tocca(id: String) {
@@ -383,7 +388,8 @@ class Archivio(
 
     /** Toglie le note dalla libreria senza cancellarle: si recuperano con [ripristina] per [Cestino.GIORNI] giorni. */
     fun nelCestino(ids: Set<String>, ora: Long = System.currentTimeMillis()) {
-        val tolte = _note.value.filter { it.id in ids && !it.copertina }
+        // Gli appunti collegati a un libro non si eliminano dalla libreria: si gestiscono dal libro.
+        val tolte = _note.value.filter { it.id in ids && !it.copertina && it.libroId == null }
         if (tolte.isEmpty()) return
         val idTolte = tolte.mapTo(HashSet()) { it.id }
         _note.update { l -> l.filter { it.id !in idTolte } }
@@ -397,7 +403,14 @@ class Archivio(
         if (rimesse.isEmpty()) return
         val cartelle = _cartelle.value.mapTo(HashSet()) { it.id }
         val tornate = rimesse.map { n ->
-            n.copy(eliminata = 0L, cartellaId = n.cartellaId?.takeIf { it in cartelle })
+            val cartellaEsiste = n.cartellaId?.let { it in cartelle } == true
+            if (n.copertina && !cartellaEsiste) {
+                // La copertina di un notebook eliminato non ha piu' un posto dove stare:
+                // torna come nota normale, cosi' il disegno resta visibile e modificabile.
+                n.copy(eliminata = 0L, copertina = false, cartellaId = null)
+            } else {
+                n.copy(eliminata = 0L, cartellaId = n.cartellaId?.takeIf { it in cartelle })
+            }
         }
         val idRimesse = rimesse.mapTo(HashSet()) { it.id }
         _cestino.update { l -> l.filter { it.id !in idRimesse } }
@@ -441,8 +454,23 @@ class Archivio(
     }
 
     fun eliminaCartella(id: String) {
-        // La copertina ha senso solo dentro il suo notebook: se ne va con lui.
-        _note.value.filter { it.copertina && it.cartellaId == id }.map { it.id }.toSet().takeIf { it.isNotEmpty() }?.let { elimina(it) }
+        // La copertina ha senso solo dentro il suo notebook: si sposta nel cestino, da dove si puo' recuperare.
+        val nomeCartella = _cartelle.value.find { it.id == id }?.nome
+        val copertine = _note.value.filter { it.copertina && it.cartellaId == id }
+        if (copertine.isNotEmpty()) {
+            val idCopertine = copertine.mapTo(HashSet()) { it.id }
+            val ora = System.currentTimeMillis()
+            _note.update { l -> l.filter { it.id !in idCopertine } }
+            _cestino.update { l ->
+                copertine.map { c ->
+                    c.copy(
+                        titolo = if (c.titolo == "Copertina" && !nomeCartella.isNullOrBlank()) "Copertina di $nomeCartella" else c.titolo,
+                        eliminata = ora,
+                        cartellaId = null,
+                    )
+                } + l
+            }
+        }
         _cartelle.update { l -> l.filter { it.id != id } }
         _note.update { l -> l.map { if (it.cartellaId == id) it.copy(cartellaId = null) else it } }
         _cestino.update { l -> l.map { if (it.cartellaId == id) it.copy(cartellaId = null) else it } }

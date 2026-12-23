@@ -18,9 +18,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,6 +83,7 @@ import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.PannelloAncorato
 import it.frumorn.tratto.ui.editor.GrigliaColori
 import it.frumorn.tratto.ui.premibile
+import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
 import it.frumorn.tratto.ui.theme.TrattoMotion
 
@@ -172,7 +176,7 @@ fun Foglietto(
             Box(Modifier.matchParentSize().shadow(18.dp, forma).background(colori.desk, forma))
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                 Column(Modifier.matchParentSize()) {
-                    BarraFoglietto(sessione, compatta = larghezza < 720f, pannello = pannello, onPannello = { pannello = it }, onAnchor = { ancoraColore = it }, onChiudi = onChiudi, onApriInTratto = onApriInTratto)
+                    BarraFoglietto(sessione, pannello = pannello, onPannello = { pannello = it }, onAnchor = { ancoraColore = it }, onChiudi = onChiudi, onApriInTratto = onApriInTratto)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     // Staccata dai bordi quanto basta perche' gli angoli arrotondati restino puliti.
                     AreaScrittura(
@@ -221,7 +225,7 @@ private fun AreaScrittura(
         ) {
             DisposableEffect(Unit) { onDispose { s.vista.impostaMaschera(emptyList()) } }
             val st = s.strumenti
-            PannelloAncorato(ancoraLocale ?: Rect.Zero, larghezzaMassima = 300.dp, margine = 8.dp) { pannelloModifier ->
+            PannelloAncorato(ancoraLocale ?: Rect.Zero, larghezzaMassima = 320.dp, margine = 8.dp, onChiudi = { onPannello(false) }) { pannelloModifier ->
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
@@ -233,11 +237,11 @@ private fun AreaScrittura(
                         s.vista.impostaMaschera(listOf(RectF(r.left, r.top, r.right, r.bottom)))
                     },
                 ) {
-                    Column(Modifier.padding(16.dp)) {
+                    Column(Modifier.padding(12.dp)) {
                         GrigliaColori(StatoStrumenti.TAVOLOZZA, st.corrente.colore) { s.scegliColore(it); onPannello(false) }
                         if (st.coloriRecenti.isNotEmpty()) {
                             Spacer(Modifier.height(12.dp))
-                            Text("RECENTI", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("RECENTI", style = Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(8.dp))
                             GrigliaColori(st.coloriRecenti, st.corrente.colore) { s.scegliColore(it); onPannello(false) }
                         }
@@ -252,10 +256,10 @@ private fun AreaScrittura(
  * Barra compatta: le penne (con colore e spessore dell'ultima volta), gomma, colore, annulla e
  * ripeti, poi "Apri in Virgola" e "Fatto". Se il foglietto e' stretto le azioni restano solo icone.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BarraFoglietto(
     s: SessioneNotaRapida,
-    compatta: Boolean,
     pannello: Boolean,
     onPannello: (Boolean) -> Unit,
     onAnchor: (Rect) -> Unit,
@@ -263,32 +267,68 @@ private fun BarraFoglietto(
     onApriInTratto: () -> Unit,
 ) {
     val st = s.strumenti
+    val penne: @Composable () -> Unit = {
+        Penna.entries.forEach { p ->
+            val sel = st.strumento == Strumento.PENNA && st.penna == p
+            PennaFoglietto(p, sel, st.penne.getValue(p).colore) { s.cambiaStrumenti(st.copy(strumento = Strumento.PENNA, penna = p)) }
+        }
+    }
+    val gomma: @Composable () -> Unit = {
+        BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", dimensione = 44.dp, selezionato = st.strumento == Strumento.GOMMA) {
+            s.cambiaStrumenti(st.copy(strumento = if (st.strumento == Strumento.GOMMA) Strumento.PENNA else Strumento.GOMMA))
+        }
+    }
+    val colore: @Composable () -> Unit = {
+        PallinoColore(st, pannello, modifier = Modifier.onGloballyPositioned { onAnchor(it.boundsInRoot()) }) { onPannello(!pannello) }
+    }
+    val annullaRipeti: @Composable () -> Unit = {
+        BottoneIcona(R.drawable.ic_undo, "Annulla", dimensione = 44.dp, attivo = s.puoAnnullare) { s.annulla() }
+        BottoneIcona(R.drawable.ic_redo, "Ripeti", dimensione = 44.dp, attivo = s.puoRipetere) { s.ripeti() }
+    }
     Surface(color = MaterialTheme.colorScheme.surface) {
-        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Penna.entries.forEach { p ->
-                val sel = st.strumento == Strumento.PENNA && st.penna == p
-                PennaFoglietto(p, sel, st.penne.getValue(p).colore) { s.cambiaStrumenti(st.copy(strumento = Strumento.PENNA, penna = p)) }
-            }
-            BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", dimensione = 44.dp, selezionato = st.strumento == Strumento.GOMMA) {
-                s.cambiaStrumenti(st.copy(strumento = if (st.strumento == Strumento.GOMMA) Strumento.PENNA else Strumento.GOMMA))
-            }
-            PallinoColore(st, pannello, modifier = Modifier.onGloballyPositioned { onAnchor(it.boundsInRoot()) }) { onPannello(!pannello) }
-            Spacer(Modifier.weight(1f))
-            SceltaNotebook(s)
-            BottoneIcona(R.drawable.ic_undo, "Annulla", dimensione = 44.dp, attivo = s.puoAnnullare) { s.annulla() }
-            BottoneIcona(R.drawable.ic_redo, "Ripeti", dimensione = 44.dp, attivo = s.puoRipetere) { s.ripeti() }
-            VerticalDivider(Modifier.height(28.dp).padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            if (compatta) {
-                BottoneIcona(R.drawable.ic_fullscreen, "Apri in Virgola", dimensione = 44.dp, onClick = onApriInTratto)
-                BottoneIcona(R.drawable.ic_check, "Fatto", dimensione = 44.dp, selezionato = true, onClick = onChiudi)
-            } else {
-                TextButton(onApriInTratto) {
-                    Icona(R.drawable.ic_fullscreen, null, dimensione = 18.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Apri in Virgola")
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Se il foglietto è stretto la barra si divide in due righe invece di tagliare i comandi.
+            val rigaSingola = maxWidth >= 600.dp
+            val azioniLarghe = maxWidth >= 860.dp
+            if (rigaSingola) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    penne()
+                    gomma()
+                    colore()
+                    SceltaNotebook(s, Modifier.weight(1f))
+                    annullaRipeti()
+                    VerticalDivider(Modifier.height(28.dp).padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    if (azioniLarghe) {
+                        TextButton(onApriInTratto) {
+                            Icona(R.drawable.ic_fullscreen, null, dimensione = 18.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Apri in Virgola")
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Button(onChiudi) { Text("Fatto") }
+                    } else {
+                        BottoneIcona(R.drawable.ic_fullscreen, "Apri in Virgola", dimensione = 44.dp, onClick = onApriInTratto)
+                        BottoneIcona(R.drawable.ic_check, "Fatto", dimensione = 44.dp, selezionato = true, onClick = onChiudi)
+                    }
                 }
-                Spacer(Modifier.width(4.dp))
-                Button(onChiudi) { Text("Fatto") }
+            } else {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        penne()
+                        gomma()
+                        colore()
+                    }
+                    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SceltaNotebook(s, Modifier.weight(1f))
+                        annullaRipeti()
+                        BottoneIcona(R.drawable.ic_fullscreen, "Apri in Virgola", dimensione = 44.dp, onClick = onApriInTratto)
+                        BottoneIcona(R.drawable.ic_check, "Fatto", dimensione = 44.dp, selezionato = true, onClick = onChiudi)
+                    }
+                }
             }
         }
     }
@@ -296,12 +336,12 @@ private fun BarraFoglietto(
 
 /** Dove finisce la nota: nessun notebook oppure uno dei notebook esistenti. */
 @Composable
-private fun SceltaNotebook(s: SessioneNotaRapida) {
+private fun SceltaNotebook(s: SessioneNotaRapida, modifier: Modifier = Modifier) {
     val cartelle by s.cartelle.collectAsState()
     var aperto by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val nome = cartelle.find { it.id == s.cartellaId }?.nome ?: "Nessun notebook"
-    Box {
-        TextButton({ aperto = true }) { Text(nome, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp)) }
+    Box(modifier, contentAlignment = Alignment.CenterEnd) {
+        TextButton({ aperto = true }) { Text(nome, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
         androidx.compose.material3.DropdownMenu(aperto, { aperto = false }) {
             androidx.compose.material3.DropdownMenuItem(text = { Text("Nessun notebook") }, onClick = { s.scegliCartella(null); aperto = false })
             cartelle.forEach { c ->

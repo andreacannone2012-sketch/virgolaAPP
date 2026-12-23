@@ -46,7 +46,7 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
 
     Text("Google Drive", style = MaterialTheme.typography.titleSmall)
     val descrizione = when {
-        drive.account == null -> "Non collegato. Virgola vede solo i file che crea su Drive, nella cartella storica «Tratto»."
+        drive.account == null -> "Non collegato. Virgola vede solo i file che crea su Drive, nella cartella storica «Tratto» creata dalla vecchia app."
         drive.inCorso -> "Backup in corso…"
         drive.serveAccesso -> "Serve di nuovo l'accesso: tocca «Collega»."
         drive.errore != null -> "Ultimo tentativo non riuscito: ${drive.errore}"
@@ -67,7 +67,7 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
                 scope.launch {
                     impostaLavoro("Scarico le note da Drive…")
                     runCatching { DriveBackup(context).ripristinaDaDrive(stato.archivio) }
-                        .onSuccess { avviso("Note ripristinate da Drive"); stato.versioneAnteprime++ }
+                        .onSuccess { avviso("Note ripristinate da Drive"); stato.invalidaAnteprime() }
                         .onFailure { avviso(it.message ?: "Ripristino non riuscito") }
                     impostaLavoro(null)
                 }

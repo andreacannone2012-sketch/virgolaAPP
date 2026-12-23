@@ -1,7 +1,11 @@
 package it.frumorn.tratto.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.Layout
@@ -25,6 +29,7 @@ fun PannelloAncorato(
     larghezzaMassima: Dp = 420.dp,
     margine: Dp = 12.dp,
     distanza: Dp = 8.dp,
+    onChiudi: (() -> Unit)? = null,
     contenuto: @Composable (Modifier) -> Unit,
 ) {
     val densita = LocalDensity.current
@@ -33,7 +38,21 @@ fun PannelloAncorato(
     val distanzaPx = with(densita) { distanza.roundToPx() }
 
     Layout(
-        content = { contenuto(Modifier) },
+        content = {
+            // Velatura trasparente dietro il pannello: un tocco fuori lo chiude.
+            if (onChiudi != null) {
+                val interazione = remember { MutableInteractionSource() }
+                Box(
+                    Modifier.fillMaxSize().clickable(
+                        interactionSource = interazione,
+                        indication = null,
+                        onClickLabel = "Chiudi il pannello",
+                        onClick = onChiudi,
+                    ),
+                )
+            }
+            contenuto(Modifier)
+        },
         modifier = modifier.fillMaxSize(),
     ) { misurabili, vincoli ->
         val larghezzaFinestra = vincoli.maxWidth
@@ -42,7 +61,8 @@ fun PannelloAncorato(
             .coerceAtLeast(0)
             .coerceAtMost(larghezzaMassimaPx)
         val altezzaDisponibile = (altezzaFinestra - 2 * marginePx).coerceAtLeast(0)
-        val pannello = misurabili.single().measure(
+        val conSfondo = onChiudi != null
+        val pannello = (if (conSfondo) misurabili[1] else misurabili.single()).measure(
             Constraints(
                 minWidth = 0,
                 maxWidth = larghezzaDisponibile,
@@ -62,8 +82,16 @@ fun PannelloAncorato(
             margine = marginePx,
             distanza = distanzaPx,
         )
-        layout(larghezzaFinestra, altezzaFinestra) {
-            pannello.place(x = posizione.x, y = posizione.y)
+        if (conSfondo) {
+            val sfondo = misurabili[0].measure(Constraints.fixed(larghezzaFinestra, altezzaFinestra))
+            layout(larghezzaFinestra, altezzaFinestra) {
+                sfondo.place(0, 0)
+                pannello.place(x = posizione.x, y = posizione.y)
+            }
+        } else {
+            layout(larghezzaFinestra, altezzaFinestra) {
+                pannello.place(x = posizione.x, y = posizione.y)
+            }
         }
     }
 }

@@ -25,7 +25,7 @@ internal class LettoreLibro(
     documento: () -> Documento?,
     configuraVista: (EditorView, Boolean) -> Unit,
     paginaPdfPronta: () -> Unit,
-    rendererDiRipiego: () -> PdfSfondo?,
+    preparaRipiego: (alPronto: (PdfSfondo?) -> Unit) -> Unit,
 ) {
     private val stato = StatoLettoreLibro(idLibro, preferenze)
     private val superfici = SuperficiLibro(
@@ -36,7 +36,7 @@ internal class LettoreLibro(
         documento = documento,
         configura = configuraVista,
         paginaPdfPronta = paginaPdfPronta,
-        rendererDiRipiego = rendererDiRipiego,
+        preparaRipiego = preparaRipiego,
     )
 
     private var documentoAppunti: Documento? = null
@@ -54,6 +54,9 @@ internal class LettoreLibro(
 
     val vistaDestra: EditorView? get() = superfici.vistaDestra
     val motorePdf: MotorePdfLibro? get() = superfici.motorePdf
+    val erroreDocumentoPdf: Boolean get() = superfici.erroreDocumento
+    val pagineFallitePdf: Set<Int> get() = superfici.pagineFallite
+    val tentativiRenderingPdf: Int get() = superfici.tentativiRendering
     val appuntiSinistra: EditorView? get() = superfici.appuntiSinistra
     val appuntiDestra: EditorView? get() = superfici.appuntiDestra
 
@@ -116,6 +119,8 @@ internal class LettoreLibro(
     fun impostaMaschera(rettangoli: List<RectF>) = superfici.impostaMaschera(rettangoli)
     fun copiaColori() = superfici.copiaColori()
     fun ridisegna() = superfici.ridisegnaTutte()
+    fun segnalaErrorePaginaPdf(pdfPagina: Int) = superfici.segnalaErrorePagina(pdfPagina)
+    fun riprovaRenderingPdf() = superfici.riprovaRendering()
 
     fun esci() {
         aperto = false

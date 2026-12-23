@@ -32,7 +32,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -48,6 +51,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -112,6 +116,7 @@ import it.frumorn.tratto.ui.PannelloAncorato
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
 import it.frumorn.tratto.ui.premibile
+import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
 import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.CancellationException
@@ -162,6 +167,8 @@ fun SharedTransitionScope.SchermataEditor(
     val forma = MaterialTheme.shapes.extraLarge
     val scegliImmagine = rememberSceltaImmagine(sessione)
 
+    // In modalita' libro Indietro chiude prima il pannello Appunti, se aperto.
+    androidx.activity.compose.BackHandler(enabled = sessione.libro && sessione.pannelloAppuntiAperto) { sessione.chiudiPannelloAppunti() }
     // Indietro chiude prima la casella di testo in modifica, poi la selezione dell'oggetto, e solo dopo la nota.
     androidx.activity.compose.BackHandler(enabled = sessione.oggetto != null && sessione.campoTesto == null) { sessione.oggetti.chiudi() }
     androidx.activity.compose.BackHandler(enabled = sessione.campoTesto != null) { sessione.vista.chiudiTesto() }
@@ -215,7 +222,7 @@ fun SharedTransitionScope.SchermataEditor(
             exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
         ) {
             DisposableEffect(Unit) { onDispose { maschere.remove("pannello") } }
-            PannelloAncorato(ancoraPannello ?: Rect.Zero, larghezzaMassima = 420.dp) { pannelloModifier ->
+            PannelloAncorato(ancoraPannello ?: Rect.Zero, larghezzaMassima = 420.dp, onChiudi = { pannello = false }) { pannelloModifier ->
                 PannelloStrumento(
                     sessione,
                     onChiudi = { pannello = false },
@@ -254,7 +261,7 @@ fun SharedTransitionScope.SchermataEditor(
                     exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
                 ) {
                     DisposableEffect(Unit) { onDispose { maschere.remove("coloriSelezione") } }
-                    PannelloAncorato(ancora, larghezzaMassima = 290.dp, margine = 10.dp) { pannelloModifier ->
+                    PannelloAncorato(ancora, larghezzaMassima = 310.dp, margine = 10.dp, onChiudi = { coloriSelezione = false }) { pannelloModifier ->
                         Surface(
                             shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.inverseSurface,
@@ -284,7 +291,7 @@ fun SharedTransitionScope.SchermataEditor(
                     exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.98f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
                 ) {
                     DisposableEffect(Unit) { onDispose { maschere.remove("trascrizione") } }
-                    PannelloAncorato(ancora, larghezzaMassima = 560.dp) { pannelloModifier ->
+                    PannelloAncorato(ancora, larghezzaMassima = 560.dp, onChiudi = { sessione.chiudiTrascrizione() }) { pannelloModifier ->
                         PannelloTrascrizione(stato, sessione, pannelloModifier.maschera("trascrizione"))
                     }
                 }
@@ -419,6 +426,9 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
     // Collegamento a Google Docs (solo versione completa): pallino accanto al titolo e voci del menu.
     val docs = rememberGoogleDocs(s)
     Surface(color = MaterialTheme.colorScheme.background, modifier = modifier.fillMaxWidth()) {
+        BoxWithConstraints {
+        // Sugli schermi stretti le azioni secondarie passano nel menu «Altro»: il titolo resta leggibile.
+        val barraCompatta = maxWidth < 720.dp
         Column {
             Row(
                 Modifier.windowInsetsPadding(WindowInsets.statusBars).height(72.dp).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -427,7 +437,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                 GruppoBarra { BottoneIcona(R.drawable.ic_arrow_back, if (stato.libroDaRiprendere != null) "Torna al libro" else "Torna alle note") { stato.indietroEditor() } }
                 Spacer(Modifier.width(12.dp))
                 Box(
-                    Modifier.weight(1f).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 22.dp),
+                    Modifier.weight(1f).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = if (barraCompatta) 14.dp else 22.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (titolo.isEmpty()) Text("Senza titolo", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
@@ -443,8 +453,8 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                ChipGoogleDocs(docs)
-                lezioneId?.let { id ->
+                if (!barraCompatta) ChipGoogleDocs(docs)
+                if (!barraCompatta) lezioneId?.let { id ->
                     GruppoBarra {
                         BottoneIcona(
                             if (riascolto.inCorso && !riascolto.inPausa) R.drawable.ic_pause else R.drawable.ic_play_arrow,
@@ -454,16 +464,39 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                     }
                     Spacer(Modifier.width(8.dp))
                 }
+                val bersaglioCronologia = s.bersaglioCronologia
                 GruppoBarra {
-                    BottoneIcona(R.drawable.ic_undo, "Annulla", attivo = s.puoAnnullare) { s.annulla() }
-                    BottoneIcona(R.drawable.ic_redo, "Ripeti", attivo = s.puoRipetere) { s.ripeti() }
+                    if (bersaglioCronologia != null) {
+                        Text(
+                            bersaglioCronologia,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 10.dp, end = 2.dp),
+                        )
+                    }
+                    val annulla = when (bersaglioCronologia) {
+                        "Appunti" -> "Annulla negli appunti"
+                        "Pagina" -> "Annulla nella pagina"
+                        else -> "Annulla"
+                    }
+                    val ripeti = when (bersaglioCronologia) {
+                        "Appunti" -> "Ripeti negli appunti"
+                        "Pagina" -> "Ripeti nella pagina"
+                        else -> "Ripeti"
+                    }
+                    BottoneIcona(R.drawable.ic_undo, annulla, attivo = s.puoAnnullare) { s.annulla() }
+                    BottoneIcona(R.drawable.ic_redo, ripeti, attivo = s.puoRipetere) { s.ripeti() }
                 }
-                Spacer(Modifier.width(8.dp))
-                GruppoBarra {
-                    BottoneIcona(R.drawable.ic_note_add, "Aggiungi pagina") { s.aggiungiPagina() }
-                    BottoneIcona(R.drawable.ic_delete, "Elimina pagina", attivo = s.pagine > 1) {
-                        // Una pagina vuota se ne va subito; se c'e' qualcosa si chiede (si puo' comunque annullare).
-                        if (s.paginaVuota()) s.eliminaPagina() else confermaEliminaPagina = true
+                // In modalita' libro questi comandi agirebbero sulla nota nascosta, non sulla pagina del PDF:
+                // si mostrano solo fuori dal libro.
+                if (!s.libro && !barraCompatta) {
+                    Spacer(Modifier.width(8.dp))
+                    GruppoBarra {
+                        BottoneIcona(R.drawable.ic_note_add, "Aggiungi pagina") { s.aggiungiPagina() }
+                        BottoneIcona(R.drawable.ic_delete, "Elimina pagina", attivo = s.pagine > 1) {
+                            // Una pagina vuota se ne va subito; se c'e' qualcosa si chiede (si puo' comunque annullare).
+                            if (s.paginaVuota()) s.eliminaPagina() else confermaEliminaPagina = true
+                        }
                     }
                 }
                 Spacer(Modifier.width(8.dp))
@@ -489,7 +522,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                             })
                         DropdownMenuItem(text = { Text("Condividi il testo (.txt)") }, leadingIcon = { Icona(R.drawable.ic_text_fields, null) },
                             onClick = { esporta { info -> it.frumorn.tratto.ui.esporta.Esporta.condividiTesto(context, stato.archivio, info) } })
-                        DropdownMenuItem(text = { Text("Condividi pagina come immagine") }, leadingIcon = { Icona(R.drawable.ic_image, null) },
+                        if (!s.libro) DropdownMenuItem(text = { Text("Condividi pagina come immagine") }, leadingIcon = { Icona(R.drawable.ic_image, null) },
                             onClick = {
                                 val numero = s.pagina + 1
                                 esporta { info -> s.paginaCorrente()?.let { p -> it.frumorn.tratto.ui.esporta.Esporta.condividiPagina(context, stato.archivio, info, p, numero) } }
@@ -517,9 +550,25 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                 }
                             }
                             else -> {
+                                if (barraCompatta && !s.libro) {
+                                    DropdownMenuItem(text = { Text("Aggiungi pagina") }, leadingIcon = { Icona(R.drawable.ic_note_add, null) },
+                                        onClick = { menu = false; s.aggiungiPagina() })
+                                }
                                 lezioneId?.let { id ->
                                     DropdownMenuItem(text = { Text("Rivedi la lezione") }, leadingIcon = { Icona(R.drawable.ic_auto_stories, null) },
                                         onClick = { menu = false; stato.lezioneDaAprire = id; stato.schermata = Schermata.Lezione })
+                                }
+                                if (barraCompatta) lezioneId?.let { id ->
+                                    DropdownMenuItem(
+                                        text = { Text(if (!riascolto.inCorso) "Riascolta la lezione" else if (riascolto.inPausa) "Riprendi la lettura" else "Pausa la lettura") },
+                                        leadingIcon = { Icona(if (riascolto.inCorso && !riascolto.inPausa) R.drawable.ic_pause else R.drawable.ic_play_arrow, null) },
+                                        onClick = {
+                                            menu = false
+                                            if (!riascolto.inCorso) riascolto.avvia(id) else riascolto.alternaPausa()
+                                        },
+                                    )
+                                    if (riascolto.inCorso) DropdownMenuItem(text = { Text("Ferma la lettura") }, leadingIcon = { Icona(R.drawable.ic_close, null) },
+                                        onClick = { menu = false; riascolto.ferma() })
                                 }
                                 if (s.haPdf) DropdownMenuItem(text = { Text(if (s.libro) "Esci dalla modalità libro" else "Leggi come libro") }, leadingIcon = { Icona(R.drawable.ic_pages, null) },
                                     onClick = { menu = false; s.alternaLibro() })
@@ -536,15 +585,18 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                     DropdownMenuItem(text = { Text("Vai al libro (pag. ${s.pagina + 1})") }, leadingIcon = { Icona(R.drawable.ic_pages, null) },
                                         onClick = { menu = false; stato.libroApriPagina = s.pagina; stato.apri(l) })
                                 }
-                                VoceSottomenu("Pagina", R.drawable.ic_description) { sottomenu = 1 }
+                                // In modalita' libro la struttura e lo sfondo della nota nascosta non si toccano.
+                                if (!s.libro) VoceSottomenu("Pagina", R.drawable.ic_description) { sottomenu = 1 }
                                 VoceSottomenu("Esporta e condividi", R.drawable.ic_ios_share) { sottomenu = 2 }
                                 VociGoogleDocs(docs) { menu = false }
-                                HorizontalDivider()
-                                DropdownMenuItem(text = { Text("Elimina questa pagina") }, enabled = s.pagine > 1,
-                                    leadingIcon = { Icona(R.drawable.ic_delete, null) }, onClick = {
-                                        menu = false
-                                        if (s.paginaVuota()) s.eliminaPagina() else confermaEliminaPagina = true
-                                    })
+                                if (!s.libro) {
+                                    HorizontalDivider()
+                                    DropdownMenuItem(text = { Text("Elimina questa pagina") }, enabled = s.pagine > 1,
+                                        leadingIcon = { Icona(R.drawable.ic_delete, null) }, onClick = {
+                                            menu = false
+                                            if (s.paginaVuota()) s.eliminaPagina() else confermaEliminaPagina = true
+                                        })
+                                }
                             }
                         }
                     }
@@ -552,6 +604,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
             }
             if (inCorso) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
             else Spacer(Modifier.height(2.dp))
+        }
         }
     }
 }
@@ -589,6 +642,7 @@ private fun nomePenna(p: Penna) = when (p) {
 }
 
 /** La barra degli strumenti: penne, gomma, lazo, testo, immagini, dito e il colore corrente. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (Boolean, Rect?) -> Unit, scegliImmagine: (Offset?) -> Unit, modifier: Modifier) {
     val st = s.strumenti
@@ -603,25 +657,22 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
         ancoraAttiva = if (aperto) id else null
         onPannello(aperto, if (aperto) ancore[id] else null)
     }
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 12.dp,
-        modifier = modifier,
-    ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GruppoStrumenti { Penna.entries.forEach { p ->
-                val sel = st.strumento == Strumento.PENNA && st.penna == p
-                val idAncora = "penna-${p.name}"
-                StrumentoPenna(p, sel, st.penne.getValue(p).colore, modifier = Modifier.ancora(idAncora)) {
-                    if (sel) mostraPannello(idAncora, !pannelloAperto)
-                    else {
-                        s.cambiaStrumenti(st.copy(strumento = Strumento.PENNA, penna = p))
-                        if (pannelloAperto) mostraPannello(idAncora, true)
-                    }
+
+    val penne: @Composable () -> Unit = {
+        GruppoStrumenti { Penna.entries.forEach { p ->
+            val sel = st.strumento == Strumento.PENNA && st.penna == p
+            val idAncora = "penna-${p.name}"
+            StrumentoPenna(p, sel, st.penne.getValue(p).colore, modifier = Modifier.ancora(idAncora)) {
+                if (sel) mostraPannello(idAncora, !pannelloAperto)
+                else {
+                    s.cambiaStrumenti(st.copy(strumento = Strumento.PENNA, penna = p))
+                    if (pannelloAperto) mostraPannello(idAncora, true)
                 }
-            } }
-            GruppoStrumenti {
+            }
+        } }
+    }
+    val strumenti: @Composable () -> Unit = {
+        GruppoStrumenti {
             BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", modifier = Modifier.ancora("gomma"), selezionato = st.strumento == Strumento.GOMMA, intenso = true) {
                 if (st.strumento == Strumento.GOMMA) mostraPannello("gomma", !pannelloAperto)
                 else {
@@ -656,26 +707,62 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
                     s.impostaAutoTesto(!st.autoTesto)
                 }
             }
-            }
-            GruppoStrumenti {
+        }
+    }
+    val extra: @Composable () -> Unit = {
+        GruppoStrumenti {
             BottoneIcona(R.drawable.ic_add_photo_alternate, "Inserisci immagine") { scegliImmagine(null) }
             BottoneIcona(
                 R.drawable.ic_pan_tool,
                 if (s.disegnaConDita) "Disegna con il dito: attivo" else "Disegna con il dito",
                 selezionato = s.disegnaConDita, intenso = true,
             ) { s.alternaDita() }
-            }
-            // Colore e spessore correnti: apre il pannello.
-            val imp = st.corrente
-            val coloreAnim by animateColorAsState(Color(imp.colore), tween(TrattoMotion.ENTER_MS), label = "colore")
-            val interazione = remember { MutableInteractionSource() }
-            Box(
-                Modifier.size(52.dp).premibile(interazione).clip(CircleShape).background(MaterialTheme.colorScheme.surface)
-                    .clickable(interazione, null) { mostraPannello("colore", !pannelloAperto) }
-                    .ancora("colore"),
-                contentAlignment = Alignment.Center,
+        }
+    }
+    // Colore e spessore correnti: apre il pannello.
+    val colore: @Composable () -> Unit = {
+        val imp = st.corrente
+        val coloreAnim by animateColorAsState(Color(imp.colore), tween(TrattoMotion.ENTER_MS), label = "colore")
+        val interazione = remember { MutableInteractionSource() }
+        Box(
+            Modifier.size(52.dp).premibile(interazione).clip(CircleShape).background(MaterialTheme.colorScheme.surface)
+                .clickable(interazione, null, onClickLabel = "Colore e spessore") { mostraPannello("colore", !pannelloAperto) }
+                .ancora("colore"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(34.dp).clip(CircleShape).background(coloreAnim).border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (pannelloAperto) 1f else 0.25f), CircleShape))
+        }
+    }
+
+    BoxWithConstraints(modifier) {
+        // Su schermi stretti i gruppi vanno a capo invece di uscire dallo schermo. Il tablet li tiene su una riga.
+        if (maxWidth < 720.dp) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = 12.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             ) {
-                Box(Modifier.size(34.dp).clip(CircleShape).background(coloreAnim).border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (pannelloAperto) 1f else 0.25f), CircleShape))
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    penne()
+                    strumenti()
+                    extra()
+                    colore()
+                }
+            }
+        } else {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 12.dp) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    penne()
+                    strumenti()
+                    extra()
+                    colore()
+                }
             }
         }
     }
@@ -757,12 +844,12 @@ private fun OpzioniPenna(s: SessioneEditor, st: StatoStrumenti) {
         )
     }
     Spacer(Modifier.height(8.dp))
-    Text("COLORE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.accentoTesto)
+    Text("COLORE", style = Eyebrow, color = MaterialTheme.colorScheme.accentoTesto)
     Spacer(Modifier.height(10.dp))
     GrigliaColori(StatoStrumenti.TAVOLOZZA, imp.colore) { aggiorna(colore = it) }
     if (st.coloriRecenti.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
-        Text("RECENTI", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("RECENTI", style = Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
         GrigliaColori(st.coloriRecenti, imp.colore) { aggiorna(colore = it) }
     }
@@ -771,10 +858,11 @@ private fun OpzioniPenna(s: SessioneEditor, st: StatoStrumenti) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun GrigliaColori(colori: List<Int>, corrente: Int, onScelta: (Int) -> Unit) {
-    // Due righe da sei: tutti i colori restano dentro il pannello.
+    // Sei per riga: tutti i colori restano dentro il pannello. L'area toccabile e' 48 dp,
+    // il pallino resta 32 dp con lo stesso aspetto.
     androidx.compose.foundation.layout.FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
         maxItemsInEachRow = 6,
     ) {
         colori.forEach { c ->
@@ -782,11 +870,16 @@ fun GrigliaColori(colori: List<Int>, corrente: Int, onScelta: (Int) -> Unit) {
             val bordo by animateDpAsState(if (sel) 3.dp else 1.dp, tween(160), label = "bordo")
             val interazione = remember { MutableInteractionSource() }
             Box(
-                Modifier.size(32.dp).premibile(interazione).clip(CircleShape).background(Color(c))
-                    .border(bordo, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), CircleShape)
+                Modifier.size(48.dp).premibile(interazione).clip(CircleShape)
                     .clickable(interazione, null, onClickLabel = StatoStrumenti.nomeColore(c)) { onScelta(c) }
                     .semantics { contentDescription = StatoStrumenti.nomeColore(c); selected = sel },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(32.dp).clip(CircleShape).background(Color(c))
+                        .border(bordo, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), CircleShape),
+                )
+            }
         }
     }
 }
@@ -832,6 +925,7 @@ private fun OpzioniGomma(s: SessioneEditor, st: StatoStrumenti) {
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BarraSelezione(
     s: SessioneEditor,
@@ -841,33 +935,45 @@ private fun BarraSelezione(
     onTrascriviAnchor: (Rect) -> Unit,
 ) {
     var ancoraColore by remember { mutableStateOf<Rect?>(null) }
+    val azioni: @Composable () -> Unit = {
+        // Nella versione libera non c'e' il riconoscimento della scrittura.
+        if (Trascrittore.DISPONIBILE) {
+            AzioneSelezione(
+                R.drawable.ic_text_fields,
+                "Trascrivi",
+                modifier = Modifier.onGloballyPositioned { onTrascriviAnchor(it.boundsInRoot()) },
+            ) { s.trascrivi() }
+        }
+        if (Lezioni.DISPONIBILE) AzioneSelezione(R.drawable.ic_auto_stories, "Spiega") { s.spiegaSelezione() }
+        AzioneSelezione(
+            R.drawable.ic_palette,
+            "Colore",
+            modifier = Modifier.onGloballyPositioned {
+                val rettangolo = it.boundsInRoot()
+                ancoraColore = rettangolo
+                if (coloriAperti) onColori(true, rettangolo)
+            },
+        ) {
+            onColori(!coloriAperti, if (!coloriAperti) ancoraColore else null)
+        }
+        AzioneSelezione(R.drawable.ic_content_copy, "Copia") { s.copia() }
+        AzioneSelezione(R.drawable.ic_content_cut, "Taglia") { s.taglia() }
+        AzioneSelezione(R.drawable.ic_delete, "Elimina") { s.vista.eliminaSelezione() }
+        AzioneSelezione(R.drawable.ic_close, "Chiudi") { s.vista.chiudiSelezione() }
+    }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp, modifier = modifier) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Nella versione libera non c'e' il riconoscimento della scrittura.
-                if (Trascrittore.DISPONIBILE) {
-                    AzioneSelezione(
-                        R.drawable.ic_text_fields,
-                        "Trascrivi",
-                        modifier = Modifier.onGloballyPositioned { onTrascriviAnchor(it.boundsInRoot()) },
-                    ) { s.trascrivi() }
+        BoxWithConstraints {
+            // Con tutte le azioni (versione completa) la barra va a capo invece di uscire dallo schermo.
+            val compatta = maxWidth < 520.dp
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (compatta) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.Center,
+                    ) { azioni() }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) { azioni() }
                 }
-                if (Lezioni.DISPONIBILE) AzioneSelezione(R.drawable.ic_auto_stories, "Spiega") { s.spiegaSelezione() }
-                AzioneSelezione(
-                    R.drawable.ic_palette,
-                    "Colore",
-                    modifier = Modifier.onGloballyPositioned {
-                        val rettangolo = it.boundsInRoot()
-                        ancoraColore = rettangolo
-                        if (coloriAperti) onColori(true, rettangolo)
-                    },
-                ) {
-                    onColori(!coloriAperti, if (!coloriAperti) ancoraColore else null)
-                }
-                AzioneSelezione(R.drawable.ic_content_copy, "Copia") { s.copia() }
-                AzioneSelezione(R.drawable.ic_content_cut, "Taglia") { s.taglia() }
-                AzioneSelezione(R.drawable.ic_delete, "Elimina") { s.vista.eliminaSelezione() }
-                AzioneSelezione(R.drawable.ic_close, "Chiudi") { s.vista.chiudiSelezione() }
             }
         }
     }

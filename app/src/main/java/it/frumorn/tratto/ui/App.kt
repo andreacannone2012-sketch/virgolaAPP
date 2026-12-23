@@ -13,12 +13,21 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -42,6 +51,7 @@ import it.frumorn.tratto.ui.theme.TrattoMotion
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
+    Box(Modifier.fillMaxSize()) {
     SharedTransitionLayout {
         AnimatedContent(
             targetState = stato.schermata,
@@ -77,6 +87,40 @@ fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
         }
     }
     LaunchedEffect(Unit) { if (!stato.indiceCaricato) stato.caricaIndice() }
+    if (stato.erroreSalvataggio) {
+        AvvisoSalvataggio(
+            onRiprova = { stato.riprovaSalvataggio() },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 16.dp, end = 16.dp, bottom = 92.dp),
+        )
+    }
+    }
+}
+
+/** Avviso non invadente quando un salvataggio non riesce: resta finche' non va a buon fine. */
+@Composable
+private fun AvvisoSalvataggio(onRiprova: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.widthIn(max = 520.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            Modifier.padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Non riesco a salvare: controllo lo spazio…",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            TextButton(onClick = onRiprova) { Text("Riprova") }
+        }
+    }
 }
 
 /** Evita il falso stato vuoto durante la prima lettura dell'archivio locale. */

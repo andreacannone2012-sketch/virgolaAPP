@@ -116,7 +116,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
                 runCatching { archivio.salva(aggiornata) }
                 if (nota != null) runCatching { LezioneInNota.annotaNota(stato.archivio, nota.id, aggiornata.annotazioni) }
             }
-            if (nota != null) stato.versioneAnteprime++
+            if (nota != null) stato.segnalaAnteprimaAggiornata(nota.id)
         }
     }
 
@@ -476,7 +476,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
                 if (lezione?.id == aggiornata.id) lezione = aggiornata
                 collocata = info
                 collocataIn = nomeNotebook ?: "la libreria"
-                stato.versioneAnteprime++
+                stato.segnalaAnteprimaAggiornata(info.id)
             }.onFailure { e ->
                 errore = "Non sono riuscito a mettere la lezione nel notebook: ${e.message ?: e.javaClass.simpleName}"
             }
