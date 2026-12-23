@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +44,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -176,25 +178,25 @@ fun BarraTesto(s: SessioneEditor, modifier: Modifier) {
                     Divisore()
                     MenuCarattere(f.carattere) { campo.carattere(it) }
                     Divisore()
-                    BottoneIcona(R.drawable.ic_remove, "Riduci la dimensione", dimensione = 40.dp) { campo.dimensione(-1f) }
+                    BottoneIcona(R.drawable.ic_remove, "Riduci la dimensione") { campo.dimensione(-1f) }
                     MenuDimensione(f.punti) { campo.impostaDimensione(it) }
-                    BottoneIcona(R.drawable.ic_add, "Aumenta la dimensione", dimensione = 40.dp) { campo.dimensione(1f) }
+                    BottoneIcona(R.drawable.ic_add, "Aumenta la dimensione") { campo.dimensione(1f) }
                     Divisore()
-                    BottoneIcona(R.drawable.ic_format_bold, "Grassetto", selezionato = f.grassetto, dimensione = 40.dp) { campo.grassetto() }
-                    BottoneIcona(R.drawable.ic_format_italic, "Corsivo", selezionato = f.corsivo, dimensione = 40.dp) { campo.corsivo() }
-                    BottoneIcona(R.drawable.ic_format_underlined, "Sottolineato", selezionato = f.sottolineato, dimensione = 40.dp) { campo.sottolineato() }
-                    BottoneIcona(R.drawable.ic_format_strikethrough, "Barrato", selezionato = f.barrato, dimensione = 40.dp) { campo.barrato() }
+                    BottoneIcona(R.drawable.ic_format_bold, "Grassetto", selezionato = f.grassetto) { campo.grassetto() }
+                    BottoneIcona(R.drawable.ic_format_italic, "Corsivo", selezionato = f.corsivo) { campo.corsivo() }
+                    BottoneIcona(R.drawable.ic_format_underlined, "Sottolineato", selezionato = f.sottolineato) { campo.sottolineato() }
+                    BottoneIcona(R.drawable.ic_format_strikethrough, "Barrato", selezionato = f.barrato) { campo.barrato() }
                     MenuColore(R.drawable.ic_format_color_text, "Colore del testo", f.colore, StatoStrumenti.TAVOLOZZA, "Automatico") { campo.colore(it) }
                     MenuColore(R.drawable.ic_format_ink_highlighter, "Colore di evidenziazione", f.evidenziato, EVIDENZIATORI, "Nessuno") { campo.evidenzia(it) }
                     Divisore()
                     MenuAllineamento(f.allineamento) { campo.allineamento(it) }
-                    BottoneIcona(R.drawable.ic_format_list_bulleted, "Elenco puntato", selezionato = f.elenco == Elenco.PUNTATO, dimensione = 40.dp) { campo.elenco(Elenco.PUNTATO) }
-                    BottoneIcona(R.drawable.ic_format_list_numbered, "Elenco numerato", selezionato = f.elenco == Elenco.NUMERATO, dimensione = 40.dp) { campo.elenco(Elenco.NUMERATO) }
+                    BottoneIcona(R.drawable.ic_format_list_bulleted, "Elenco puntato", selezionato = f.elenco == Elenco.PUNTATO) { campo.elenco(Elenco.PUNTATO) }
+                    BottoneIcona(R.drawable.ic_format_list_numbered, "Elenco numerato", selezionato = f.elenco == Elenco.NUMERATO) { campo.elenco(Elenco.NUMERATO) }
                     Divisore()
-                    BottoneIcona(R.drawable.ic_format_clear, "Cancella formattazione", dimensione = 40.dp) { campo.pulisci() }
+                    BottoneIcona(R.drawable.ic_format_clear, "Cancella formattazione") { campo.pulisci() }
                 }
                 VerticalDivider(Modifier.height(28.dp).padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                BottoneIcona(R.drawable.ic_check, "Fatto", selezionato = true, dimensione = 44.dp) { s.vista.chiudiTesto() }
+                BottoneIcona(R.drawable.ic_check, "Fatto", selezionato = true) { s.vista.chiudiTesto() }
             }
         }
     }
@@ -211,9 +213,10 @@ private fun Tendina(etichetta: String, descrizione: String, larghezza: Int, stil
     var aperto by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = descrizione) { aperto = true }
+            Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = descrizione, role = Role.Button) { aperto = true }
                 .semantics { contentDescription = "$descrizione: $etichetta" }
-                .padding(horizontal = 8.dp, vertical = 10.dp).widthIn(min = larghezza.dp),
+                // 48 dp di altezza: si tocca comodamente anche con il dito, non solo con la penna.
+                .heightIn(min = 48.dp).padding(horizontal = 8.dp).widthIn(min = larghezza.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Il testo non si restringe: nella barra stretta la dimensione "14" diventava "1".
@@ -292,7 +295,7 @@ private fun MenuColore(icona: Int, descrizione: String, attuale: Int?, colori: L
     var aperto by remember { mutableStateOf(false) }
     Box {
         Box(
-            Modifier.size(40.dp).clip(CircleShape).clickable(interactionSource = null, indication = ripple(), onClickLabel = descrizione) { aperto = true }
+            Modifier.size(48.dp).clip(CircleShape).clickable(interactionSource = null, indication = ripple(), role = Role.Button) { aperto = true }
                 .semantics { contentDescription = descrizione },
             contentAlignment = Alignment.Center,
         ) {
@@ -333,9 +336,9 @@ private fun MenuAllineamento(attuale: Allineamento?, onScelta: (Allineamento) ->
     var aperto by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Allineamento") { aperto = true }
+            Modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Button) { aperto = true }
                 .semantics { contentDescription = "Allineamento" }
-                .padding(horizontal = 6.dp, vertical = 8.dp),
+                .heightIn(min = 48.dp).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icona(iconaAllineamento(attuale), null)

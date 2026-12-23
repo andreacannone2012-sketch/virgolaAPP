@@ -483,16 +483,16 @@ private fun BarraTornaDaSalto(s: SessioneEditor) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
             ) {
                 Row(
-                    Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    Modifier.padding(start = 16.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icona(R.drawable.ic_arrow_back, null, dimensione = 16.dp)
                     Spacer(Modifier.width(6.dp))
                     Text("Torna a pag. ${s.nomePagina(precedente)}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 4.dp))
-                    // Area di tocco di 32 dp (la X sola era di 16 dp, troppo piccola da centrare con il dito).
+                    // Area di tocco di 48 dp: la X resta piccola, ma si centra comodamente con il dito.
                     Box(
                         Modifier
-                            .size(32.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .clickable(onClick = { s.annullaSalto() }),
                         contentAlignment = Alignment.Center

@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -96,8 +97,10 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -726,7 +729,8 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
         val interazione = remember { MutableInteractionSource() }
         Box(
             Modifier.size(52.dp).premibile(interazione).clip(CircleShape).background(MaterialTheme.colorScheme.surface)
-                .clickable(interazione, null, onClickLabel = "Colore e spessore") { mostraPannello("colore", !pannelloAperto) }
+                .clickable(interazione, null, role = Role.Button) { mostraPannello("colore", !pannelloAperto) }
+                .semantics { contentDescription = "Colore e spessore" }
                 .ancora("colore"),
             contentAlignment = Alignment.Center,
         ) {
@@ -773,7 +777,8 @@ private fun StrumentoPenna(p: Penna, selezionato: Boolean, colore: Int, modifier
     // La penna scelta "si alza" come se la si prendesse dall'astuccio.
     val alzata by animateDpAsState(if (selezionato) (-3).dp else 0.dp, spring(dampingRatio = 0.55f, stiffness = 500f), label = "alzata")
     Box(modifier = modifier, contentAlignment = Alignment.BottomCenter) {
-        BottoneIcona(iconaPenna(p), nomePenna(p), Modifier.offset(y = alzata), selezionato = selezionato, onClick = onClick)
+        // Offset letto in fase di layout: l'animazione non ricompone la penna a ogni fotogramma.
+        BottoneIcona(iconaPenna(p), nomePenna(p), Modifier.offset { IntOffset(0, alzata.roundToPx()) }, selezionato = selezionato, onClick = onClick)
         val larghezza by animateDpAsState(if (selezionato) 16.dp else 0.dp, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "tacca")
         Box(Modifier.padding(bottom = 3.dp).width(larghezza).height(3.dp).clip(CircleShape).background(Color(Pennelli.coloreEffettivo(p, colore) or (0xFF shl 24))))
     }
@@ -871,8 +876,8 @@ fun GrigliaColori(colori: List<Int>, corrente: Int, onScelta: (Int) -> Unit) {
             val interazione = remember { MutableInteractionSource() }
             Box(
                 Modifier.size(48.dp).premibile(interazione).clip(CircleShape)
-                    .clickable(interazione, null, onClickLabel = StatoStrumenti.nomeColore(c)) { onScelta(c) }
-                    .semantics { contentDescription = StatoStrumenti.nomeColore(c); selected = sel },
+                    .selectable(selected = sel, interactionSource = interazione, indication = null, role = Role.RadioButton) { onScelta(c) }
+                    .semantics { contentDescription = StatoStrumenti.nomeColore(c) },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -979,6 +984,7 @@ private fun BarraSelezione(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PannelloTrascrizione(stato: StatoApp, s: SessioneEditor, modifier: Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -995,7 +1001,7 @@ private fun PannelloTrascrizione(stato: StatoApp, s: SessioneEditor, modifier: M
                 Icona(R.drawable.ic_text_fields, null, tinta = MaterialTheme.colorScheme.accentoTesto)
                 Spacer(Modifier.width(10.dp))
                 Text("Trascrizione", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                BottoneIcona(R.drawable.ic_close, "Chiudi la trascrizione", dimensione = 40.dp) { s.chiudiTrascrizione() }
+                BottoneIcona(R.drawable.ic_close, "Chiudi la trascrizione") { s.chiudiTrascrizione() }
             }
             Spacer(Modifier.height(10.dp))
             when (val t = ultimo) {
@@ -1026,16 +1032,20 @@ private fun PannelloTrascrizione(stato: StatoApp, s: SessioneEditor, modifier: M
                     val predefinito = stato.preferenze.stileBellaScrittura
                     val altro = if (predefinito == it.frumorn.tratto.scrittura.Stile.CORSIVO) it.frumorn.tratto.scrittura.Stile.STAMPATELLO else it.frumorn.tratto.scrittura.Stile.CORSIVO
                     fun nome(st: it.frumorn.tratto.scrittura.Stile) = if (st == it.frumorn.tratto.scrittura.Stile.CORSIVO) "corsivo" else "stampatello"
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Con i caratteri ingranditi o lo schermo stretto i comandi vanno a capo invece di uscire dal pannello.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
                         androidx.compose.material3.Button(onClick = { s.inserisciComeTesto(testo) }) { Text("Inserisci come testo") }
                         androidx.compose.material3.OutlinedButton(onClick = { s.riscrivi(testo, predefinito) }) { Text("Riscrivi in ${nome(predefinito)}") }
                         androidx.compose.material3.OutlinedButton(onClick = { s.riscrivi(testo, altro) }) { Text("In ${nome(altro)}") }
-                        Spacer(Modifier.weight(1f))
-                        BottoneIcona(R.drawable.ic_content_copy, "Copia il testo", dimensione = 44.dp) {
+                        BottoneIcona(R.drawable.ic_content_copy, "Copia il testo") {
                             val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("Trascrizione", testo))
                         }
-                        BottoneIcona(R.drawable.ic_ios_share, "Condividi il testo", dimensione = 44.dp) {
+                        BottoneIcona(R.drawable.ic_ios_share, "Condividi il testo") {
                             val invio = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, testo)
                             context.startActivity(android.content.Intent.createChooser(invio, "Condividi il testo"))
                         }
@@ -1051,7 +1061,7 @@ internal fun AzioneSelezione(icona: Int, nome: String, attivo: Boolean = true, m
     val interazione = remember { MutableInteractionSource() }
     Column(
         modifier.premibile(interazione).clip(MaterialTheme.shapes.medium)
-            .clickable(interazione, androidx.compose.material3.ripple(), enabled = attivo, onClick = onClick)
+            .clickable(interazione, androidx.compose.material3.ripple(), enabled = attivo, role = Role.Button, onClick = onClick)
             .graphicsLayer { alpha = if (attivo) 1f else 0.38f }
             .padding(horizontal = 14.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

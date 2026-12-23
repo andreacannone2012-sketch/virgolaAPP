@@ -68,6 +68,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -343,7 +344,7 @@ private fun SceltaNotebook(s: SessioneNotaRapida, modifier: Modifier = Modifier)
     val nome = cartelle.find { it.id == s.cartellaId }?.nome ?: "Nessun notebook"
     Box(modifier, contentAlignment = Alignment.CenterEnd) {
         TextButton({ aperto = true }) { Text(nome, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-        androidx.compose.material3.DropdownMenu(aperto, { aperto = false }) {
+        androidx.compose.material3.DropdownMenu(aperto, { aperto = false }, shape = MaterialTheme.shapes.medium) {
             androidx.compose.material3.DropdownMenuItem(text = { Text("Nessun notebook") }, onClick = { s.scegliCartella(null); aperto = false })
             cartelle.forEach { c ->
                 androidx.compose.material3.DropdownMenuItem(text = { Text(c.nome) }, onClick = { s.scegliCartella(c.id); aperto = false })
@@ -369,7 +370,7 @@ private fun PallinoColore(st: StatoStrumenti, aperto: Boolean, modifier: Modifie
     val bordo by animateDpAsState(if (aperto) 2.dp else 1.dp, tween(160), label = "bordo")
     Box(
         modifier.size(48.dp).premibile(interazione).clip(CircleShape)
-            .clickable(interazione, null, onClickLabel = "Scegli il colore", onClick = onClick)
+            .clickable(interazione, null, role = Role.Button, onClickLabel = "Scegli il colore", onClick = onClick)
             .semantics { contentDescription = "Colore: " + StatoStrumenti.nomeColore(st.corrente.colore) },
         contentAlignment = Alignment.Center,
     ) {
