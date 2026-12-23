@@ -62,7 +62,7 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
                 Icona(R.drawable.ic_cloud_upload, null, dimensione = 18.dp); Spacer(Modifier.width(8.dp)); Text("Collega Google Drive")
             }
         } else {
-            Button(onClick = { BackupWorker.backupOra(context); avviso("Backup su Drive avviato") }, enabled = !drive.inCorso) {
+            Button(onClick = { BackupWorker.backupOra(context); avviso("Backup su Drive avviato") }, enabled = !drive.inCorso && lavoro == null) {
                 Icona(R.drawable.ic_cloud_upload, null, dimensione = 18.dp); Spacer(Modifier.width(8.dp)); Text("Backup ora")
             }
             OutlinedButton(onClick = {

@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -240,7 +240,9 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         } else visibili
     }
 
-    val statoGriglia = rememberLazyGridState()
+    // Ogni filtro ha il suo stato di scorrimento (conservato anche ruotando lo schermo): cambiando
+    // sezione o filtro la griglia riparte dall'alto invece di ereditare la posizione di un'altra.
+    val statoGriglia = rememberSaveable(chiaveVista, saver = LazyGridState.Saver) { LazyGridState() }
     // L'intestazione e' fissa in alto: scorrendo si compatta (titolo piu' piccolo, meno spazio) e si solleva con un'ombra.
     val compatta by remember { derivedStateOf { statoGriglia.firstVisibleItemIndex > 0 || statoGriglia.firstVisibleItemScrollOffset > 24 } }
     val rialzo by animateDpAsState(if (compatta) 8.dp else 0.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "rialzo")
@@ -364,7 +366,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     ) { Icona(R.drawable.ic_expand_more, "Altre creazioni", dimensione = 22.dp) }
                 }
             }
-            androidx.compose.material3.DropdownMenu(menuNuovo, { menuNuovo = false }) {
+            androidx.compose.material3.DropdownMenu(menuNuovo, { menuNuovo = false }, shape = MaterialTheme.shapes.medium) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Nota rapida") }, leadingIcon = { Icona(R.drawable.ic_draw, null, dimensione = 20.dp) },
                     onClick = { menuNuovo = false; it.frumorn.tratto.notarapida.NotaRapidaActivity.apri(contestoLibreria) })
                 androidx.compose.material3.DropdownMenuItem(text = { Text("PDF") }, leadingIcon = { Icona(R.drawable.ic_picture_as_pdf, null, dimensione = 20.dp) },
@@ -432,7 +434,7 @@ private fun Intestazione(
                         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             BottoneIcona(R.drawable.ic_close, "Annulla selezione", onClick = onChiudiSelezione)
                             Spacer(Modifier.width(8.dp))
-                            Text("${selezionate.size} selezionate", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            Text(if (selezionate.size == 1) "1 selezionata" else "${selezionate.size} selezionate", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                             if (stato.filtro == Filtro.Cestino) {
                                 BottoneIcona(R.drawable.ic_history, "Ripristina", onClick = onRipristina)
                             } else {
@@ -440,7 +442,7 @@ private fun Intestazione(
                                 if (mostraLibro) BottoneIcona(R.drawable.ic_menu_book, "Libro", onClick = onLibro)
                                 Box {
                                     BottoneIcona(R.drawable.ic_drive_file_move, "Sposta") { menuSposta = true }
-                                    DropdownMenu(menuSposta, { menuSposta = false }) {
+                                    DropdownMenu(menuSposta, { menuSposta = false }, shape = MaterialTheme.shapes.medium) {
                                         DropdownMenuItem(text = { Text("Nessun notebook") }, onClick = { menuSposta = false; onSposta(null) })
                                         if (cartelle.isNotEmpty()) Spacer(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
                                         cartelle.forEach { cartella ->
@@ -451,7 +453,7 @@ private fun Intestazione(
                             }
                             Box {
                                 BottoneIcona(R.drawable.ic_delete, "Elimina") { confermaElimina = true }
-                                DropdownMenu(confermaElimina, { confermaElimina = false }) {
+                                DropdownMenu(confermaElimina, { confermaElimina = false }, shape = MaterialTheme.shapes.medium) {
                                     Column(Modifier.width(280.dp).padding(12.dp)) {
                                         Text(if (stato.filtro == Filtro.Cestino) "Eliminare per sempre?" else if (selezionate.size == 1) "Eliminare la nota?" else "Eliminare ${selezionate.size} note?", style = MaterialTheme.typography.titleSmall)
                                         Text(if (stato.filtro == Filtro.Cestino) "Non potrai recuperarle senza un backup." else "Resteranno nel cestino per ${Cestino.GIORNI} giorni.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
@@ -497,7 +499,7 @@ private fun Intestazione(
                     Box {
                         var menuOrdine by remember { mutableStateOf(false) }
                         BottoneIcona(R.drawable.ic_sort, "Ordina") { menuOrdine = true }
-                        DropdownMenu(menuOrdine, { menuOrdine = false }) {
+                        DropdownMenu(menuOrdine, { menuOrdine = false }, shape = MaterialTheme.shapes.medium) {
                             OrdineNote.entries.forEach { o ->
                                 DropdownMenuItem(
                                     text = { Text(o.nome, style = if (o == stato.preferenze.ordineNote) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge) },
@@ -510,7 +512,7 @@ private fun Intestazione(
                     // Nel cestino lo svuotamento e' una parola, non un'altra icona del cestino accanto alla linguetta.
                     if (stato.filtro == Filtro.Cestino) Box {
                         TextButton(onClick = { confermaSvuota = true }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
-                        DropdownMenu(confermaSvuota, { confermaSvuota = false }) {
+                        DropdownMenu(confermaSvuota, { confermaSvuota = false }, shape = MaterialTheme.shapes.medium) {
                             Column(Modifier.width(280.dp).padding(12.dp)) {
                                 Text("Svuotare il cestino?", style = MaterialTheme.typography.titleSmall)
                                 Text("Le note dentro si cancellano per sempre, a meno di avere un backup.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
@@ -540,7 +542,11 @@ private fun Linguetta(testo: String, icona: Int, attiva: Boolean, conteggio: Int
         if (attiva) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
         spring(dampingRatio = 0.7f, stiffness = 320f), label = "linguetta",
     )
-    val colore = if (attiva) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    // Anche testo e icona seguono la stessa curva dello sfondo: niente lampo a basso contrasto durante il passaggio.
+    val colore by androidx.compose.animation.animateColorAsState(
+        if (attiva) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        spring(dampingRatio = 0.7f, stiffness = 320f), label = "coloreLinguetta",
+    )
     val orizzontale by animateDpAsState(if (attiva) 20.dp else 14.dp, spring(dampingRatio = 0.5f, stiffness = 380f), label = "orizzontale")
     val pop by animateFloatAsState(if (attiva) 1.25f else 1f, spring(dampingRatio = 0.3f, stiffness = 420f), label = "pop")
     Surface(
@@ -596,7 +602,8 @@ private fun Ricerca(stato: StatoApp) {
             exit = shrinkHorizontally(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) + fadeOut(),
         ) {
             Box(
-                Modifier.width(260.dp).height(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(horizontal = 18.dp),
+                // Stessa altezza dei pulsanti accanto: la pillola non cambia dimensione quando si apre la ricerca.
+                Modifier.width(260.dp).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(horizontal = 18.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (stato.ricerca.isEmpty()) Text("Cerca nelle note", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -669,7 +676,7 @@ private fun SharedTransitionScope.SchedaNota(
         modifier
             .comparsaMolla()
             .premibile(interazione)
-            .combinedClickable(interactionSource = interazione, indication = null, onClick = onClick, onLongClick = onLungo)
+            .combinedClickable(interactionSource = interazione, indication = null, onLongClickLabel = "Seleziona", onLongClick = onLungo, onClick = onClick)
             .semantics { role = Role.Button; if (inSelezione) selected = selezionata },
     ) {
         Box(
@@ -959,7 +966,7 @@ private fun SchermataNuovoNotebook(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "intestazione-modelli", contentType = "intestazione") {
                         Column {
                             Text("Copertina Virgola", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(24.dp))
@@ -1041,7 +1048,7 @@ private fun SchedaNotebook(
         modifier
             .comparsaMolla()
             .premibile(interazione)
-            .combinedClickable(interactionSource = interazione, indication = null, onClick = onClick, onLongClick = onLungo)
+            .combinedClickable(interactionSource = interazione, indication = null, onLongClickLabel = "Modifica il notebook", onLongClick = onLungo, onClick = onClick)
             .semantics { role = Role.Button },
     ) {
         Box(
@@ -1129,8 +1136,13 @@ private fun CopertinaGenerata(nome: String, id: String, colore: Color) {
 @Composable
 private fun SchedaNuovoNotebook(onClick: () -> Unit) {
     val forma = MaterialTheme.shapes.large
+    val interazione = remember { MutableInteractionSource() }
     // Niente clip sulla colonna: l'etichetta sotto il riquadro non va tagliata dall'angolo arrotondato.
-    Column(Modifier.comparsaMolla().clickable(onClick = onClick).semantics { role = Role.Button }) {
+    // Stesso feedback delle altre schede: si abbassa al tocco, senza onda.
+    Column(
+        Modifier.comparsaMolla().premibile(interazione)
+            .clickable(interactionSource = interazione, indication = null, role = Role.Button, onClick = onClick),
+    ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1000f / 1414f).clip(forma)
                 .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),

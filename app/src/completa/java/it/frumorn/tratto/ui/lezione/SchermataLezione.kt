@@ -39,6 +39,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -87,6 +88,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -247,9 +250,10 @@ private fun Onde(attive: Boolean) {
             val a by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "a")
             val b by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "b")
             val c by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "c")
-            Box(Modifier.width(3.dp).height(20.dp * a).background(VirgolaGiallo, RoundedCornerShape(2.dp)))
-            Box(Modifier.width(3.dp).height(20.dp * b).background(VirgolaGiallo, RoundedCornerShape(2.dp)))
-            Box(Modifier.width(3.dp).height(20.dp * c).background(VirgolaGiallo, RoundedCornerShape(2.dp)))
+            // Altezza fissa e scala in fase di disegno: mentre la voce parla non c'e' nessuna ricomposizione.
+            Box(Modifier.width(3.dp).height(20.dp).graphicsLayer { scaleY = a }.background(VirgolaGiallo, RoundedCornerShape(2.dp)))
+            Box(Modifier.width(3.dp).height(20.dp).graphicsLayer { scaleY = b }.background(VirgolaGiallo, RoundedCornerShape(2.dp)))
+            Box(Modifier.width(3.dp).height(20.dp).graphicsLayer { scaleY = c }.background(VirgolaGiallo, RoundedCornerShape(2.dp)))
         } else {
             repeat(3) { Box(Modifier.width(3.dp).height(5.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(2.dp))) }
         }
@@ -554,7 +558,11 @@ private fun ModoIngresso(amano: Boolean, onCambia: (Boolean) -> Unit) {
 @Composable
 private fun SegmentoIngresso(testo: String, icona: Int, attivo: Boolean, onClick: () -> Unit) {
     val sfondo by animateColorAsState(if (attivo) MaterialTheme.colorScheme.primary else Color.Transparent, spring(dampingRatio = 0.7f, stiffness = 320f), label = "segmento")
-    val colore = if (attivo) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    // Stessa curva dello sfondo: icona e testo non lampeggiano mentre la pillola cambia colore.
+    val colore by animateColorAsState(
+        if (attivo) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        spring(dampingRatio = 0.7f, stiffness = 320f), label = "segmentoTesto",
+    )
     Surface(onClick = onClick, shape = CircleShape, color = sfondo) {
         Row(Modifier.height(36.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icona(icona, null, dimensione = 18.dp, tinta = colore)
@@ -760,8 +768,8 @@ private fun BarraPenna(s: SessioneLezione) {
         // Area toccabile 48 dp attorno al pallino da 30 dp.
         Box(
             Modifier.size(48.dp).clip(CircleShape)
-                .clickable(onClickLabel = "Colore $nome") { s.scegliColore(col) }
-                .semantics { contentDescription = "Colore $nome"; selected = scelto },
+                .selectable(selected = scelto, role = Role.RadioButton, onClick = { s.scegliColore(col) })
+                .semantics { contentDescription = "Colore $nome" },
             contentAlignment = Alignment.Center,
         ) {
             Box(

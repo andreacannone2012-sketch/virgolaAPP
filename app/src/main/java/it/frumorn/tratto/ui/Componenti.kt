@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,15 +60,21 @@ fun BottoneIcona(
 ) {
     val interazione = remember { MutableInteractionSource() }
     val sfondo by animateColorAsState(
-        if (selezionato) (if (intenso) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primaryContainer) else Color.Transparent,
+        when {
+            !selezionato -> Color.Transparent
+            intenso -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.primaryContainer
+        },
         tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "sfondo",
     )
     val colore = when {
         !attivo -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+        selezionato && intenso -> MaterialTheme.colorScheme.onPrimary
         selezionato -> MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
-    val tinta by animateColorAsState(colore, tween(160), label = "tinta")
+    // Stessa durata dello sfondo: icona e fondo si assestano insieme, senza lampi di contrasto.
+    val tinta by animateColorAsState(colore, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "tinta")
     // La selezione "rimbalza": l'icona si gonfia e si assesta.
     val rimbalzo by animateFloatAsState(if (selezionato) 1.2f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 500f), label = "rimbalzo")
     Box(
@@ -75,8 +82,9 @@ fun BottoneIcona(
             .size(dimensione)
             .premibile(interazione)
             .clip(forma)
-            .background(sfondo)
-            .clickable(interazione, ripple(), enabled = attivo, role = Role.Button, onClickLabel = descrizione, onClick = onClick),
+            // Il colore si legge in fase di disegno: l'animazione non ricompone il pulsante a ogni fotogramma.
+            .drawBehind { drawRect(sfondo) }
+            .clickable(interazione, ripple(), enabled = attivo, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icona(icona, descrizione, Modifier.graphicsLayer { scaleX = rimbalzo; scaleY = rimbalzo }, tinta = tinta)

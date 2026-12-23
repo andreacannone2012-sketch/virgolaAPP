@@ -1,7 +1,14 @@
 package it.frumorn.tratto.ui.lezione
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +22,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -22,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +49,7 @@ import it.frumorn.tratto.lezione.Esito
 import it.frumorn.tratto.lezione.Lezione
 import it.frumorn.tratto.lezione.Ripasso
 import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.launch
 
 /**
@@ -72,7 +82,9 @@ fun SchermataRipasso(ripasso: Ripasso, lezioni: List<Lezione>, onChiudi: () -> U
             val q = coda
             val carta = q?.firstOrNull()
             when {
-                q == null -> {}
+                q == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
                 carta == null -> Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
                     Text(
                         if (totale == 0) "Niente da ripassare per oggi." else "Ripasso finito: $sapute carte su $totale.",
@@ -101,12 +113,24 @@ fun SchermataRipasso(ripasso: Ripasso, lezioni: List<Lezione>, onChiudi: () -> U
                             Text(carta.lezione, style = etichetta.copy(fontSize = 16.sp), color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(14.dp))
                             Text(formatta(carta.fronte), style = mano.copy(fontSize = 42.sp, lineHeight = 48.sp), textAlign = TextAlign.Center)
-                            if (svelata) {
-                                Spacer(Modifier.height(24.dp))
-                                Text(formatta(carta.retro), style = etichetta.copy(fontSize = 26.sp, lineHeight = 34.sp), textAlign = TextAlign.Start)
-                                carta.esempio?.let {
-                                    Spacer(Modifier.height(14.dp))
-                                    Text(formatta("Esempio:  $it"), style = etichetta.copy(fontSize = 22.sp, lineHeight = 30.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // La risposta si svela con un'apertura breve. La chiave sulla carta chiude subito
+                            // l'animazione quando si passa alla domanda dopo: la risposta nuova non trapela.
+                            key(carta) {
+                                AnimatedVisibility(
+                                    visible = svelata,
+                                    enter = fadeIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) +
+                                        expandVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)),
+                                    exit = fadeOut(tween(TrattoMotion.EXIT_MS)) +
+                                        shrinkVertically(tween(TrattoMotion.EXIT_MS)),
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Spacer(Modifier.height(24.dp))
+                                        Text(formatta(carta.retro), style = etichetta.copy(fontSize = 26.sp, lineHeight = 34.sp), textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
+                                        carta.esempio?.let {
+                                            Spacer(Modifier.height(14.dp))
+                                            Text(formatta("Esempio:  $it"), style = etichetta.copy(fontSize = 22.sp, lineHeight = 30.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -93,7 +93,8 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Box(
-                        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(13.dp),
+                        // Il cerchio deve staccarsi dalla scheda gialla: prima aveva lo stesso colore del fondo.
+                        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(13.dp),
                     ) {
                         Icona(R.drawable.ic_settings, null, tinta = MaterialTheme.colorScheme.onPrimaryContainer, dimensione = 26.dp)
                     }
