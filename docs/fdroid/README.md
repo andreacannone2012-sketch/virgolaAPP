@@ -8,7 +8,7 @@ Il file `it.frumorn.tratto.yml` è la ricetta storica usata dal progetto [Tratto
 
 Virgola deriva da Tratto, ma questa repository ha un proprio ciclo di sviluppo. Prima di preparare una pubblicazione F-Droid o su un altro store occorre:
 
-1. Definire e verificare l'identificativo applicazione definitivo. L'attuale `applicationId` è `app.tratto.fork`: non cambiarlo senza una migrazione pianificata, perché identifica l'installazione e i dati esistenti.
+1. Definire e verificare l'identificativo applicazione definitivo. L'attuale `applicationId` è `it.virgola.app`: non cambiarlo senza una migrazione pianificata, perché identifica l'installazione e i dati esistenti.
 2. Decidere quali flavor distribuire e verificare che la variante libera non includa dipendenze o permessi non ammessi.
 3. Preparare una chiave e una procedura di firma coerenti con lo store scelto.
 4. Aggiornare metadati, changelog, icona, grafica e screenshot: gli asset storici in `fastlane/metadata/android/en-US/images` appartengono a Tratto e non sono materiale promozionale approvato per Virgola.

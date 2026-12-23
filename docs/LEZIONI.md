@@ -15,7 +15,7 @@ Le lezioni si salvano e si rileggono dall'elenco. Nella versione libera non c'e'
 | Server (NAS) | `lezione/ClienteLezioni.kt` → `/api/lesson-stream`, `/api/quiz`, `/api/health` |
 | Voce | `lezione/Voce.kt` (ripiego Android), `lezione/VoceNeurale.kt` (sherpa-onnx) |
 | Scrittura a mano | `lezione/PadScrittura.kt` (EditorView su un Documento solo in memoria) |
-| Salvataggio | `lezione/ArchivioLezioni.kt` (JSON in `files/lezioni`) |
+| Salvataggio | `lezione/ArchivioLezioni.kt` (JSON in `files/tratto/lezioni`, dentro l'archivio; scrittura atomica) |
 | Impostazioni | `ui/impostazioni/SezioneLezioni.kt`, `lezione/PreferenzeLezioni.kt` |
 | Nella libera | solo tre file vuoti: `Lezioni`, `SchermataLezione`, `SezioneLezioni` |
 
@@ -43,8 +43,9 @@ sei icone nuove (`ic_play_arrow`, `ic_pause`, `ic_volume_up`, `ic_volume_off`, `
    Se la release non lo contiene, si costruisce con `android/SherpaOnnxAar` (vedi la documentazione del progetto).
    I nomi delle classi usati sono in `VoceNeurale.kt`: se la versione che scarichi li ha cambiati, si corregge solo li'.
 2. **Caratteri**: `Caveat.ttf` e `PatrickHand-Regular.ttf` in `app/src/completa/assets/fonts/`.
-3. **Server**: l'app per le lezioni sul NAS (Docker). In Impostazioni › Lezioni scrivi l'indirizzo, per esempio
-   l'indirizzo del tuo server (porta 8430), e premi «Prova la connessione».
+3. **Server**: l'app per le lezioni sul NAS (Docker). In Impostazioni › Lezioni scrivi l'indirizzo https del tuo server
+   (porta 8430), per esempio `https://nas.esempio:8430`, e premi «Prova la connessione». L'app accetta solo https e
+   rifiuta gli indirizzi in chiaro: domande, foto e lezioni non devono viaggiare senza cifratura.
 4. **Voce**: in Impostazioni › Lezioni, «Scarica la voce» (circa 64 MB, una volta sola). Finche' manca si usa la voce di Android.
 5. Il microfono non serve: la domanda si scrive a mano o con la tastiera.
 
