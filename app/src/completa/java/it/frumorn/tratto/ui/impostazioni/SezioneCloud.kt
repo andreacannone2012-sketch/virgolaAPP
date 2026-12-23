@@ -1,8 +1,10 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package it.frumorn.tratto.ui.impostazioni
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -54,7 +56,7 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
         else -> "Collegato a ${drive.account}. Nessun backup ancora."
     }
     Text(descrizione, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         if (drive.account == null || drive.serveAccesso) {
             Button(onClick = collega) {
                 Icona(R.drawable.ic_cloud_upload, null, dimensione = 18.dp); Spacer(Modifier.width(8.dp)); Text("Collega Google Drive")
@@ -67,7 +69,14 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
                 scope.launch {
                     impostaLavoro("Scarico le note da Drive…")
                     runCatching { DriveBackup(context).ripristinaDaDrive(stato.archivio) }
-                        .onSuccess { avviso("Note ripristinate da Drive"); stato.invalidaAnteprime() }
+                        .onSuccess { r ->
+                            avviso(
+                                "Ripristino completato: ${r.aggiunte} note aggiunte, ${r.aggiornate} aggiornate" +
+                                    (if (r.copie > 0) ", ${r.copie} copie" else "") +
+                                    (if (r.saltate > 0) ", ${r.saltate} non leggibili" else ""),
+                            )
+                            stato.invalidaAnteprime()
+                        }
                         .onFailure { avviso(it.message ?: "Ripristino non riuscito") }
                     impostaLavoro(null)
                 }
@@ -78,7 +87,13 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
         Interruttore("Backup automatico ogni giorno", drive.automatico) { ImpostazioniBackup.impostaAutomatico(context, it) }
         Interruttore("Solo con il Wi-Fi", drive.soloWifi) { ImpostazioniBackup.impostaSoloWifi(context, it) }
         Interruttore("Solo con il tablet in carica", drive.soloInCarica) { ImpostazioniBackup.impostaSoloInCarica(context, it) }
-        TextButton(onClick = { scope.launch { runCatching { DriveBackup(context).disconnetti() }; avviso("Google Drive scollegato") } }) {
+        TextButton(onClick = {
+            scope.launch {
+                runCatching { DriveBackup(context).disconnetti() }
+                    .onSuccess { avviso("Google Drive scollegato") }
+                    .onFailure { avviso("Non riesco a scollegare: ${it.message ?: "riprova"}") }
+            }
+        }) {
             Text("Scollega Google Drive", color = MaterialTheme.colorScheme.error)
         }
     }

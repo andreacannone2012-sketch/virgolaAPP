@@ -2,7 +2,7 @@ package it.frumorn.tratto.ui.editor
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -55,19 +57,20 @@ fun PannelloPagine(s: SessioneEditor, onChiudi: () -> Unit) {
     var scelta by remember { mutableIntStateOf(s.vista.foglio.paginaCorrente()) }
     var confermaElimina by remember { mutableStateOf(false) }
     val numero = remember(versione) { s.numeroPagine }
-    if (scelta >= numero) scelta = numero - 1
+    // La selezione valida si ricava senza scrivere stato durante la composizione.
+    val sceltaValida = scelta.coerceIn(0, (numero - 1).coerceAtLeast(0))
 
     if (confermaElimina) {
         AlertDialog(
             onDismissRequest = { confermaElimina = false },
-            title = { Text("Eliminare la pagina ${scelta + 1}?") },
+            title = { Text("Eliminare la pagina ${sceltaValida + 1}?") },
             text = { Text("Se cambi idea puoi recuperarla con Annulla.") },
             confirmButton = {
                 TextButton({
-                    s.eliminaPaginaNumero(scelta)
+                    s.eliminaPaginaNumero(sceltaValida)
                     confermaElimina = false
                     versione++
-                    scelta = scelta.coerceAtMost((s.numeroPagine - 1).coerceAtLeast(0))
+                    scelta = sceltaValida.coerceAtMost((s.numeroPagine - 1).coerceAtLeast(0))
                 }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton({ confermaElimina = false }) { Text("Annulla") } },
@@ -88,20 +91,24 @@ fun PannelloPagine(s: SessioneEditor, onChiudi: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items((0 until numero).toList(), key = { it }) { i ->
+                    items((0 until numero).toList(), key = { it }, contentType = { "pagina" }) { i ->
                         val immagine by produceState<ImageBitmap?>(null, s.id, i, versione, s.versioneMiniature) {
-                            value = withContext(Dispatchers.Default) { s.miniatura(i, 240)?.asImageBitmap() }
+                            // La miniatura legge file e disegna: meglio il pool di I/O che quello di calcolo.
+                            value = withContext(Dispatchers.IO) { s.miniatura(i, 240)?.asImageBitmap() }
                         }
-                        val attiva = i == scelta
+                        val attiva = i == sceltaValida
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Surface(
-                                modifier = Modifier.fillMaxWidth().aspectRatio(0.707f).clickable { scelta = i },
+                                modifier = Modifier.fillMaxWidth().aspectRatio(0.707f)
+                                    .selectable(selected = attiva, onClick = { scelta = i })
+                                    .semantics { contentDescription = "Pagina ${i + 1}" },
                                 shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                                 border = BorderStroke(if (attiva) 3.dp else 1.dp, if (attiva) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                             ) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    if (immagine != null) Image(immagine!!, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                    val img = immagine
+                                    if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                                     else CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                                 }
                             }
@@ -114,15 +121,15 @@ fun PannelloPagine(s: SessioneEditor, onChiudi: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    TextButton({ s.scorriA(scelta); onChiudi() }) { Text("Vai") }
-                    TextButton({ s.duplicaPagina(scelta); scelta += 1; versione++ }) { Text("Duplica") }
+                    TextButton({ s.scorriA(sceltaValida); onChiudi() }) { Text("Vai") }
+                    TextButton({ s.duplicaPagina(sceltaValida); scelta = sceltaValida + 1; versione++ }) { Text("Duplica") }
                     TextButton(
-                        onClick = { s.spostaPagina(scelta, scelta - 1); scelta -= 1; versione++ },
-                        enabled = scelta > 0,
+                        onClick = { s.spostaPagina(sceltaValida, sceltaValida - 1); scelta = sceltaValida - 1; versione++ },
+                        enabled = sceltaValida > 0,
                     ) { Text("Prima") }
                     TextButton(
-                        onClick = { s.spostaPagina(scelta, scelta + 1); scelta += 1; versione++ },
-                        enabled = scelta < numero - 1,
+                        onClick = { s.spostaPagina(sceltaValida, sceltaValida + 1); scelta = sceltaValida + 1; versione++ },
+                        enabled = sceltaValida < numero - 1,
                     ) { Text("Dopo") }
                     TextButton(
                         onClick = { confermaElimina = true },

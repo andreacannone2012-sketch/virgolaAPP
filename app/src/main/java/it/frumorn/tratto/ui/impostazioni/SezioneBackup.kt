@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package it.frumorn.tratto.ui.impostazioni
 
 import it.frumorn.tratto.ui.theme.accentoTesto
@@ -6,12 +8,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.R
 import it.frumorn.tratto.backup.BackupLocale
@@ -55,9 +60,13 @@ fun SezioneBackup(stato: StatoApp) {
         if (uri != null) scope.launch {
             lavoro = "Salvo il backup…"
             runCatching {
-                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { BackupLocale.esporta(stato.archivio, it) } }
+                withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri, "wt")
+                        ?: error("Impossibile scrivere il file scelto")
+                    out.use { BackupLocale.esporta(stato.archivio, it) }
+                }
             }.onSuccess { avviso("Backup salvato con ${stato.archivio.note.value.size} note") }
-                .onFailure { avviso("Backup non riuscito: ${it.message}") }
+                .onFailure { avviso("Backup non riuscito: ${it.message ?: "controlla lo spazio libero"}") }
             lavoro = null
         }
     }
@@ -65,7 +74,8 @@ fun SezioneBackup(stato: StatoApp) {
 
     Text("Salva tutte le note in un unico file di backup di Virgola (.tratto), da tenere dove vuoi (anche su Drive o sul PC).",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+    // FlowRow: con i caratteri ingranditi i due pulsanti vanno a capo invece di uscire dallo schermo.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         Button(onClick = { esporta.launch(BackupLocale.nomeFile()) }, enabled = lavoro == null) {
             Icona(R.drawable.ic_backup, null, dimensione = 18.dp); Spacer(Modifier.width(8.dp)); Text("Esporta backup")
         }
@@ -93,9 +103,17 @@ fun SezioneBackup(stato: StatoApp) {
                             scope.launch {
                                 lavoro = "Ripristino…"
                                 runCatching {
-                                    withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { BackupLocale.ripristina(stato.archivio, it, modo) } }
+                                    withContext(Dispatchers.IO) {
+                                        val input = context.contentResolver.openInputStream(uri)
+                                            ?: error("Impossibile leggere il file scelto")
+                                        input.use { BackupLocale.ripristina(stato.archivio, it, modo) }
+                                    }
                                 }.onSuccess { r ->
-                                    avviso("Ripristino completato: ${r.aggiunte} note aggiunte, ${r.aggiornate} aggiornate" + if (r.copie > 0) ", ${r.copie} copie" else "")
+                                    avviso(
+                                        "Ripristino completato: ${r.aggiunte} note aggiunte, ${r.aggiornate} aggiornate" +
+                                            (if (r.copie > 0) ", ${r.copie} copie" else "") +
+                                            (if (r.saltate > 0) ", ${r.saltate} non leggibili" else ""),
+                                    )
                                     stato.invalidaAnteprime()
                                 }.onFailure { avviso(it.message ?: "Ripristino non riuscito") }
                                 lavoro = null
@@ -109,11 +127,14 @@ fun SezioneBackup(stato: StatoApp) {
     }
 }
 
-/** Anche per [SezioneCloud] dei due flavor. */
+/** Anche per [SezioneCloud] dei due flavor. Tutta la riga e' l'interruttore (area comoda e una sola voce TalkBack). */
 @Composable
 internal fun Interruttore(testo: String, valore: Boolean, onCambio: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).toggleable(value = valore, role = Role.Switch, onValueChange = onCambio),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(testo, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(valore, onCambio)
+        Switch(checked = valore, onCheckedChange = null)
     }
 }

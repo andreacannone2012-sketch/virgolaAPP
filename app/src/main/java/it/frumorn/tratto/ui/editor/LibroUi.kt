@@ -814,6 +814,6 @@ private fun DialogCercaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
                 },
             ) { Text("Cerca") }
         },
-        dismissButton = { TextButton(onChiudi) { Text("Chiudi") } },
+        dismissButton = { TextButton({ lavoro?.cancel(); onChiudi() }) { Text("Chiudi") } },
     )
 }

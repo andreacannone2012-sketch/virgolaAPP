@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.R
 import it.frumorn.tratto.data.DoppioClic
@@ -305,24 +307,39 @@ private fun Voce(titolo: String, sottotitolo: String?, controllo: @Composable ()
 
 @Composable
 private fun VoceInterruttore(titolo: String, sottotitolo: String, valore: Boolean, onCambio: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    // Tutta la riga e' l'interruttore: area comoda anche con il dito e una sola voce per TalkBack.
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = valore, role = Role.Switch, onValueChange = onCambio),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(titolo, style = MaterialTheme.typography.titleSmall)
             Text(sottotitolo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = valore, onCheckedChange = onCambio)
+        Switch(checked = valore, onCheckedChange = null)
     }
 }
 
 @Composable
 private fun <T> Scelta(opzioni: List<Pair<T, String>>, corrente: T, onScelta: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        opzioni.forEachIndexed { i, (v, nome) ->
-            SegmentedButton(
-                selected = v == corrente,
-                onClick = { onScelta(v) },
-                shape = SegmentedButtonDefaults.itemShape(i, opzioni.size),
-            ) { Text(nome, maxLines = 1) }
+    if (opzioni.size <= 3) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            opzioni.forEachIndexed { i, (v, nome) ->
+                SegmentedButton(
+                    selected = v == corrente,
+                    onClick = { onScelta(v) },
+                    shape = SegmentedButtonDefaults.itemShape(i, opzioni.size),
+                ) { Text(nome, maxLines = 1) }
+            }
+        }
+    } else {
+        // Con molte scelte (i modelli di pagina) una fila sola non ci sta, soprattutto con i caratteri ingranditi:
+        // le stesse opzioni vanno a capo come pillole selezionabili.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            opzioni.forEach { (v, nome) ->
+                FilterChip(selected = v == corrente, onClick = { onScelta(v) }, label = { Text(nome) })
+            }
         }
     }
 }

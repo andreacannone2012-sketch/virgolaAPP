@@ -1,8 +1,11 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package it.frumorn.tratto.ui.impostazioni
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -167,13 +170,13 @@ fun SezioneLezioni(stato: StatoApp) {
             )
             Text("Download della voce: ${(p * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Button(onClick = {
                     progresso = 0f
                     erroreVoce = null
                     scope.launch {
                         runCatching { VoceNeurale.scarica(contesto) { progresso = it } }
-                            .onFailure { erroreVoce = "Download non riuscito: ${it.message}" }
+                            .onFailure { erroreVoce = "Download non riuscito: ${it.message ?: "controlla la connessione"}" }
                         vocePronta = VoceNeurale.pronta(contesto)
                         progresso = null
                     }

@@ -50,6 +50,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -65,6 +66,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -80,14 +82,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -117,6 +118,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -221,6 +223,23 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     }
     val chiaveVista = if (sezione == 0) indiceFiltro else sezione * 10
 
+    // L'elenco della griglia (con le intestazioni dei gruppi nella sezione Libri) si calcola una volta
+    // per insieme di note visibili, non a ogni ricomposizione della griglia.
+    val elenco: List<Any> = remember(visibili, stato.filtro, stato.ricerca, cartelle) {
+        if (stato.filtro == Filtro.Libri && stato.ricerca.isBlank() && visibili.any { it.cartellaId != null }) {
+            val gruppi = visibili.groupBy { it.cartellaId }
+            buildList<Any> {
+                for (cid in listOf<String?>(null) + cartelle.map { it.id }) {
+                    val libri = gruppi[cid] ?: continue
+                    add(IntestazioneGruppo(cid ?: "libero", (if (cid == null) "Senza notebook" else cartelle.first { it.id == cid }.nome) + " \u00b7 ${libri.size}"))
+                    addAll(libri)
+                }
+                // Libri in un notebook che non esiste piu': non devono sparire.
+                gruppi.filterKeys { it != null && cartelle.none { c -> c.id == it } }.values.forEach { addAll(it) }
+            }
+        } else visibili
+    }
+
     val statoGriglia = rememberLazyGridState()
     // L'intestazione e' fissa in alto: scorrendo si compatta (titolo piu' piccolo, meno spazio) e si solleva con un'ombra.
     val compatta by remember { derivedStateOf { statoGriglia.firstVisibleItemIndex > 0 || statoGriglia.firstVisibleItemScrollOffset > 24 } }
@@ -265,8 +284,8 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             if (stato.filtro is Filtro.Tutte && stato.ricerca.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "titolo-notebook") { TitoloSezione("Notebook") }
-                items(cartelle, key = { "nb-" + it.id }) { c ->
+                item(span = { GridItemSpan(maxLineSpan) }, key = "titolo-notebook", contentType = "titolo") { TitoloSezione("Notebook") }
+                items(cartelle, key = { "nb-" + it.id }, contentType = { "notebook" }) { c ->
                     SchedaNotebook(
                         stato, c, copertina = if (c.copertinaDisegnata) copertinePerCartella[c.id] else null,
                         quante = conteggiPerCartella[c.id] ?: 0,
@@ -275,33 +294,21 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                         modifier = Modifier.animateItem(),
                     )
                 }
-                item(key = "nuovo-notebook") { SchedaNuovoNotebook(onClick = { mostraNuovaCartella = true }) }
+                item(key = "nuovo-notebook", contentType = "nuovo-notebook") { SchedaNuovoNotebook(onClick = { mostraNuovaCartella = true }) }
             }
             // Il titolo della sezione sta gia' nell'intestazione: qui si ripete solo tra le note sciolte della home.
             if (stato.filtro is Filtro.Tutte && stato.ricerca.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "titolo-note") {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "titolo-note", contentType = "titolo") {
                     TitoloSezione("Note", Modifier.padding(top = 8.dp))
                 }
             }
             if (stato.indiceCaricato && visibili.isEmpty() && (stato.filtro !is Filtro.Tutte || stato.ricerca.isNotBlank() || cartelle.isEmpty())) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "vuoto") { Vuoto(stato) }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "vuoto", contentType = "vuoto") { Vuoto(stato) }
             }
-            // Nella sezione Libri, se qualche libro sta in un notebook, i libri si dividono per notebook.
-            val elenco: List<Any> = if (stato.filtro == Filtro.Libri && stato.ricerca.isBlank() && visibili.any { it.cartellaId != null }) {
-                val gruppi = visibili.groupBy { it.cartellaId }
-                buildList<Any> {
-                    for (cid in listOf<String?>(null) + cartelle.map { it.id }) {
-                        val libri = gruppi[cid] ?: continue
-                        add(IntestazioneGruppo(cid ?: "libero", (if (cid == null) "Senza notebook" else cartelle.first { it.id == cid }.nome) + " \u00b7 ${libri.size}"))
-                        addAll(libri)
-                    }
-                    // Libri in un notebook che non esiste piu': non devono sparire.
-                    gruppi.filterKeys { it != null && cartelle.none { c -> c.id == it } }.values.forEach { addAll(it) }
-                }
-            } else visibili
             items(
                 elenco,
                 key = { if (it is NotaInfo) it.id else "gruppo-" + (it as IntestazioneGruppo).chiave },
+                contentType = { if (it is NotaInfo) "nota" else "gruppo" },
                 span = { if (it is NotaInfo) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
             ) { elemento ->
                 if (elemento is IntestazioneGruppo) { TitoloSezione(elemento.testo, Modifier.animateItem()); return@items }
@@ -379,18 +386,6 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
 }
 
 @Composable
-private fun VoceCartella(nome: String, colore: Color, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).combinedClickable(onClick = onClick).padding(vertical = 12.dp, horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(14.dp).clip(CircleShape).background(colore))
-        Spacer(Modifier.width(14.dp))
-        Text(nome, style = MaterialTheme.typography.bodyLarge)
-    }
-}
-
-@Composable
 private fun Intestazione(
     stato: StatoApp,
     cartelle: List<Cartella>,
@@ -432,8 +427,8 @@ private fun Intestazione(
             label = "intestazione",
         ) { inSelezione ->
             if (inSelezione) {
-                Box(Modifier.fillMaxWidth().height(96.dp).padding(vertical = 10.dp)) {
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(vertical = 10.dp)) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             BottoneIcona(R.drawable.ic_close, "Annulla selezione", onClick = onChiudiSelezione)
                             Spacer(Modifier.width(8.dp))
@@ -471,7 +466,7 @@ private fun Intestazione(
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (sezione == 0 && stato.filtro is Filtro.InCartella) {
                         BottoneIcona(R.drawable.ic_arrow_back, "Indietro") { stato.filtro = Filtro.Tutte }
                         Spacer(Modifier.width(8.dp))
@@ -551,10 +546,15 @@ private fun Linguetta(testo: String, icona: Int, attiva: Boolean, conteggio: Int
     Surface(
         onClick = onClick, interactionSource = interazione, shape = CircleShape, color = sfondo,
         shadowElevation = if (attiva) 4.dp else 1.dp,
-        modifier = Modifier.premibile(interazione),
+        // Una sola etichetta per TalkBack: la text del nome c'e' solo quando la linguetta e' attiva.
+        modifier = Modifier.premibile(interazione).semantics {
+            role = Role.Tab
+            selected = attiva
+            if (!attiva) contentDescription = if (conteggio > 0) "$testo, $conteggio" else testo
+        },
     ) {
         Row(Modifier.height(48.dp).padding(horizontal = orizzontale), verticalAlignment = Alignment.CenterVertically) {
-            Icona(icona, testo, Modifier.graphicsLayer { scaleX = pop; scaleY = pop }, dimensione = 22.dp, tinta = colore)
+            Icona(icona, null, Modifier.graphicsLayer { scaleX = pop; scaleY = pop }, dimensione = 22.dp, tinta = colore)
             AnimatedVisibility(
                 visible = attiva,
                 enter = expandHorizontally(spring(dampingRatio = 0.5f, stiffness = 380f)) + fadeIn(tween(220)),
@@ -605,7 +605,9 @@ private fun Ricerca(stato: StatoApp) {
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
+                        .semantics { contentDescription = "Cerca nelle note" },
                 )
             }
         }
@@ -614,34 +616,6 @@ private fun Ricerca(stato: StatoApp) {
             if (!aperta) stato.ricerca = ""
         }
     }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun Chip(testo: String, selezionato: Boolean, puntino: Color?, icona: Int? = null, onLungo: (() -> Unit)? = null, onClick: () -> Unit) {
-    val interazione = remember { MutableInteractionSource() }
-    FilterChip(
-        selected = selezionato,
-        onClick = onClick,
-        interactionSource = interazione,
-        label = { Text(testo, style = MaterialTheme.typography.labelLarge) },
-        leadingIcon = when {
-            puntino != null -> ({ Box(Modifier.size(10.dp).clip(CircleShape).background(puntino)) })
-            icona != null -> ({ Icona(icona, null, dimensione = 18.dp) })
-            else -> null
-        },
-        shape = CircleShape,
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            selectedContainerColor = MaterialTheme.colorScheme.primary,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-        ),
-        border = FilterChipDefaults.filterChipBorder(true, selezionato, borderColor = Color.Transparent, selectedBorderColor = Color.Transparent),
-        modifier = Modifier.premibile(interazione).then(
-            if (onLungo != null) Modifier.combinedClickable(interactionSource = interazione, indication = null, onLongClick = onLungo, onClick = onClick) else Modifier,
-        ),
-    )
 }
 
 @Composable
@@ -800,12 +774,14 @@ private fun SharedTransitionScope.SchedaNota(
 private fun Modifier.comparsaMolla(): Modifier = composed {
     val comparsa = remember { Animatable(if (Comparse.gia) 1f else 0f) }
     LaunchedEffect(Unit) {
+        // Solo le schede della prima schermata si animano; quelle che compaiono scorrendo sono gia' ferme
+        // e non avviano un timer in piu' ciascuna.
         if (comparsa.value < 1f) {
             delay((Comparse.prossimo++).coerceAtMost(8) * 16L)
             comparsa.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 700f))
+            Comparse.gia = true
         }
     }
-    LaunchedEffect(Unit) { delay(500); Comparse.gia = true }
     val dy = with(LocalDensity.current) { 28.dp.toPx() }
     graphicsLayer {
         val p = comparsa.value
@@ -964,11 +940,11 @@ private fun SchermataNuovoNotebook(
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BottoneIcona(R.drawable.ic_arrow_back, "Indietro", dimensione = 44.dp, onClick = onChiudi)
+                    BottoneIcona(R.drawable.ic_arrow_back, "Indietro", onClick = onChiudi)
                     OutlinedTextField(
                         nome, { nome = it }, singleLine = true, modifier = Modifier.weight(1f),
                         shape = MaterialTheme.shapes.large,
-                        trailingIcon = { if (nome.isNotEmpty()) BottoneIcona(R.drawable.ic_close, "Cancella il nome", dimensione = 40.dp) { nome = "" } },
+                        trailingIcon = { if (nome.isNotEmpty()) BottoneIcona(R.drawable.ic_close, "Cancella il nome") { nome = "" } },
                     )
                     androidx.compose.material3.Button(
                         onClick = { onCrea(nome.trim(), colore, sfondo); onChiudi() },
@@ -991,11 +967,10 @@ private fun SchermataNuovoNotebook(
                             Text(nomeSfondo(sfondo), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    items(it.frumorn.tratto.data.Sfondo.entries.toList()) { s ->
+                    items(it.frumorn.tratto.data.Sfondo.entries.toList(), key = { it.name }, contentType = { "sfondo" }) { s ->
                         val scelto = s == sfondo
                         Column(
-                            Modifier.clickable(onClickLabel = "Scegli il modello") { sfondo = s }
-                                .semantics { role = Role.RadioButton; selected = scelto },
+                            Modifier.selectable(selected = scelto, role = Role.RadioButton, onClick = { sfondo = s }),
                             horizontalAlignment = Alignment.Start,
                         ) {
                             androidx.compose.foundation.Canvas(
@@ -1162,7 +1137,7 @@ private fun SchedaNuovoNotebook(onClick: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface), contentAlignment = Alignment.Center) {
-                Icona(R.drawable.ic_add, "Nuovo notebook", dimensione = 32.dp, tinta = VirgolaGiallo)
+                Icona(R.drawable.ic_add, null, dimensione = 32.dp, tinta = VirgolaGiallo)
             }
         }
         Spacer(Modifier.height(12.dp))

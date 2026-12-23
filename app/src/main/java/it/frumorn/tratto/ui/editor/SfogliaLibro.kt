@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package it.frumorn.tratto.ui.editor
 
 import androidx.compose.foundation.BorderStroke
@@ -13,14 +15,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
@@ -44,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -66,12 +73,18 @@ fun SfogliaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
 
     Dialog(onDismissRequest = onChiudi, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f),
+            // Su un tablet il pannello non si allarga per tutta la larghezza dello schermo.
+            modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth(0.96f).fillMaxHeight(0.9f),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                // Le schede vanno a capo se lo spazio non basta (schermi stretti o caratteri ingranditi).
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(bottom = 12.dp),
+                ) {
                     val nomi = listOf("Pagine", "Indice", "Segnalibri (${s.segnalibri.size})", "Segni")
                     nomi.forEachIndexed { i, nome ->
                         FilterChip(selected = scheda == i, onClick = { scheda = i }, label = { Text(nome) })
@@ -125,12 +138,14 @@ private fun Pagine(s: SessioneEditor, vai: (Int) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items((0 until n).toList(), key = { it }) { i ->
+        items((0 until n).toList(), key = { it }, contentType = { "pagina" }) { i ->
             val segnata = i in s.segnalibri
             val attuale = i == s.paginaLibro
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth().aspectRatio(0.707f).clickable { vai(i) },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(0.707f)
+                        .selectable(selected = attuale, onClick = { vai(i) })
+                        .semantics { contentDescription = "Pagina ${s.nomePagina(i)}" + if (segnata) ", segnalibro" else "" },
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(if (attuale) 3.dp else 1.dp, if (attuale) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
@@ -156,7 +171,8 @@ private fun Indice(s: SessioneEditor, capitoli: List<SessioneEditor.Capitolo>?, 
         capitoli == null -> Messaggio("Leggo l'indice del PDF...")
         capitoli.isEmpty() -> Messaggio("Questo PDF non ha un indice incorporato. Usa le pagine in miniatura o i segnalibri.")
         else -> LazyColumn(Modifier.fillMaxSize()) {
-            items(capitoli) { c ->
+            items(capitoli.size, key = { it }, contentType = { "capitolo" }) { indice ->
+                val c = capitoli[indice]
                 Row(
                     Modifier.fillMaxWidth().clickable { vai(c.pagina) }.padding(start = (c.livello * 20).dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,

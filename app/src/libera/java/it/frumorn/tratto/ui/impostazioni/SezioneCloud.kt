@@ -1,10 +1,12 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package it.frumorn.tratto.ui.impostazioni
 
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -68,7 +70,7 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
         else -> "Nessun backup ancora."
     }
     Text(descrizione, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         if (backup.cartella == null) {
             Button(onClick = { scegli.launch(null) }) {
                 Icona(R.drawable.ic_folder_open, null, dimensione = 18.dp); Spacer(Modifier.width(8.dp)); Text("Scegli la cartella")
@@ -85,7 +87,13 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
     if (backup.cartella != null) {
         Interruttore("Backup automatico ogni giorno", backup.automatico) { ImpostazioniBackup.impostaAutomatico(context, it) }
         Interruttore("Solo con il tablet in carica", backup.soloInCarica) { ImpostazioniBackup.impostaSoloInCarica(context, it) }
-        TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { BackupCartella.scollega(context) }; avviso("Cartella scollegata") } }) {
+        TextButton(onClick = {
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { BackupCartella.scollega(context) } }
+                    .onSuccess { avviso("Cartella scollegata") }
+                    .onFailure { avviso("Non riesco a scollegare: ${it.message ?: "riprova"}") }
+            }
+        }) {
             Text("Scollega cartella", color = MaterialTheme.colorScheme.error)
         }
     }
