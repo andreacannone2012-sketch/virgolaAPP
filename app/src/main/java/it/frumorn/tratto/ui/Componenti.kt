@@ -75,8 +75,9 @@ fun BottoneIcona(
     }
     // Stessa durata dello sfondo: icona e fondo si assestano insieme, senza lampi di contrasto.
     val tinta by animateColorAsState(colore, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "tinta")
-    // La selezione "rimbalza": l'icona si gonfia e si assesta.
-    val rimbalzo by animateFloatAsState(if (selezionato) 1.2f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 500f), label = "rimbalzo")
+    // Niente ingrandimento dell'icona: un livello grafico scalato viene prima rasterizzato
+    // alla dimensione di partenza e poi ingrandito, quindi il vettore perde nitidezza.
+    // La selezione si legge dallo sfondo, dal colore dell'icona, dalla tacca e dal premibile.
     Box(
         modifier
             .size(dimensione)
@@ -87,6 +88,6 @@ fun BottoneIcona(
             .clickable(interazione, ripple(), enabled = attivo, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icona(icona, descrizione, Modifier.graphicsLayer { scaleX = rimbalzo; scaleY = rimbalzo }, tinta = tinta)
+        Icona(icona, descrizione, tinta = tinta)
     }
 }

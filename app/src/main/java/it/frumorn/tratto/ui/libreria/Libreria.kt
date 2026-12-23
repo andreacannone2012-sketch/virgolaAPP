@@ -548,7 +548,7 @@ private fun Linguetta(testo: String, icona: Int, attiva: Boolean, conteggio: Int
         spring(dampingRatio = 0.7f, stiffness = 320f), label = "coloreLinguetta",
     )
     val orizzontale by animateDpAsState(if (attiva) 20.dp else 14.dp, spring(dampingRatio = 0.5f, stiffness = 380f), label = "orizzontale")
-    val pop by animateFloatAsState(if (attiva) 1.25f else 1f, spring(dampingRatio = 0.3f, stiffness = 420f), label = "pop")
+    // Nessun ingrandimento dell'icona: la pillola piena, il colore e l'etichetta bastano e il vettore resta nitido.
     Surface(
         onClick = onClick, interactionSource = interazione, shape = CircleShape, color = sfondo,
         shadowElevation = if (attiva) 4.dp else 1.dp,
@@ -560,7 +560,7 @@ private fun Linguetta(testo: String, icona: Int, attiva: Boolean, conteggio: Int
         },
     ) {
         Row(Modifier.height(48.dp).padding(horizontal = orizzontale), verticalAlignment = Alignment.CenterVertically) {
-            Icona(icona, null, Modifier.graphicsLayer { scaleX = pop; scaleY = pop }, dimensione = 22.dp, tinta = colore)
+            Icona(icona, null, dimensione = 22.dp, tinta = colore)
             AnimatedVisibility(
                 visible = attiva,
                 enter = expandHorizontally(spring(dampingRatio = 0.5f, stiffness = 380f)) + fadeIn(tween(220)),
