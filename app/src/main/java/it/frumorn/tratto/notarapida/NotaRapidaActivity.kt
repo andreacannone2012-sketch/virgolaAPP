@@ -116,6 +116,14 @@ class NotaRapidaActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        // La vista di scrittura e i lavori della sessione vanno liberati: i salvataggi in coda
+        // (LavoriNotaRapida) restano vivi finche' il processo non finisce.
+        if (::sessione.isInitialized) runCatching { sessione.rilascia() }
+        runCatching { luce.rilascia() }
+    }
+
     companion object {
         /** Apre il foglietto sopra quello che c'e' sullo schermo (anche da un servizio). */
         fun apri(context: Context) {
