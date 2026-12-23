@@ -100,6 +100,37 @@ class ArchivioSicurezzaTest {
     }
 
     @Test
+    fun indiceEPagineFannoAndataERitorno() {
+        val note = listOf(
+            NotaInfo(
+                id = "aaaa", titolo = "Titolo «x»", cartellaId = "c1", creata = 1L, modificata = 2L, preferita = true,
+                pagine = 3, sfondo = Sfondo.RIGHE, conPdf = true, copertina = true, eliminata = 5L,
+                libroId = "bbbb", appuntiId = "cccc", inLibri = true,
+            ),
+            NotaInfo("dddd", "Semplice", null, 10L, 20L, false, 1, Sfondo.BIANCO, false),
+        )
+        val cartelle = listOf(Cartella("c1", "Scuola", 0xFFFFCA26.toInt(), Sfondo.QUADRETTI, true))
+
+        val (letteNote, letteCartelle) = Archivio.leggiIndice(Archivio.scriviIndice(note, cartelle))
+
+        assertEquals(note, letteNote)
+        assertEquals(cartelle, letteCartelle)
+    }
+
+    @Test
+    fun pagineConIdNonValidoSiScartano() {
+        val buone = listOf(Pagina("p1", Sfondo.RIGHE, 2, 1000f, 1414f, 0xFF112233.toInt()))
+        assertEquals(buone, Archivio.leggiPagine(Archivio.scriviPagine(buone)))
+
+        val rotto = """{"versione":1,"pagine":[{"id":"../fuori","sfondo":"RIGHE"},{"id":"p2","sfondo":"QUADRETTI","w":0,"h":-3}]}"""
+        val lette = Archivio.leggiPagine(rotto)
+
+        assertEquals(listOf("p2"), lette.map { it.id })
+        assertEquals(Foglio.LARGHEZZA, lette[0].larghezza, 0f)
+        assertEquals(Foglio.ALTEZZA, lette[0].altezza, 0f)
+    }
+
+    @Test
     fun scriviAtomicoNonLasciaTemporaneiSeFallisce() {
         val cartella = File(tmp.root, "atomico").apply { mkdirs() }
         val destinazione = File(cartella, "file.bin").apply { writeText("prima") }
