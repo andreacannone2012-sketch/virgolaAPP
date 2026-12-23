@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virgola · Punto e Orecchia — sistema di personaggi</title>
+<meta name="description" content="Proposta visiva e concettuale per il sistema di personaggi di Virgola: Punto guida dell'app, Orecchia personaggio di Lezioni.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FFCA26'/%3E%3Ccircle cx='12' cy='15' r='2.4' fill='%2326231B'/%3E%3Ccircle cx='21' cy='14' r='2.2' fill='%2326231B'/%3E%3Cpath d='M13 21q3 2.4 6 0' stroke='%2326231B' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  @font-face {
+    font-family: 'Allo';
+    src: url('../../../app/src/main/res/font/allo_variable.ttf') format('truetype');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+  }
+  :root {
+    --paper: #F2EEE2;
+    --paper-deep: #EAE5D9;
+    --ink: #26231B;
+    --soft: #4B473D;
+    --yellow: #FFCA26;
+    --cream: #F2ECDE;
+    --line: rgba(38, 35, 27, .22);
+    --line-soft: rgba(38, 35, 27, .12);
+    --pad: clamp(20px, 4vw, 56px);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Allo', system-ui, sans-serif;
+    font-variation-settings: "opsz" 14, "wght" 460, "ROND" 72;
+    font-size: clamp(17px, 1.4vw, 19.5px);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: var(--yellow); color: var(--ink); }
+  img { display: block; width: 100%; height: auto; }
+  a { color: inherit; }
+  .wrap { width: min(1456px, 100%); margin: 0 auto; padding-inline: var(--pad); }
+  .display { font-variation-settings: "opsz" 32, "wght" 800, "ROND" 42; line-height: .95; letter-spacing: -.03em; }
+  .label { font-variation-settings: "opsz" 11, "wght" 620, "ROND" 86; font-size: 12.5px; letter-spacing: .13em; text-transform: uppercase; }
+  .muted { color: var(--soft); }
+
+  /* ---------- testata ---------- */
+  header.top { padding-top: 34px; }
+  .bar { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; border-bottom: 1.5px solid var(--line); padding-bottom: 16px; }
+  .bar .label { opacity: .72; }
+  nav.sub { display: flex; gap: 8px 22px; flex-wrap: wrap; padding: 14px 0; border-bottom: 1.5px solid var(--line-soft); }
+  nav.sub a { text-decoration: none; font-variation-settings: "opsz" 12, "wght" 620, "ROND" 80; font-size: 13.5px; letter-spacing: .05em; opacity: .72; }
+  nav.sub a:hover, nav.sub a:focus-visible { opacity: 1; text-decoration: underline; text-decoration-color: var(--yellow); text-decoration-thickness: 4px; text-underline-offset: 5px; }
+
+  /* ---------- apertura ---------- */
+  .hero { display: grid; grid-template-columns: 1.25fr .75fr; gap: clamp(24px, 4vw, 72px); align-items: end; padding-top: clamp(38px, 5.5vw, 82px); padding-bottom: clamp(30px, 4vw, 54px); }
+  .hero h1 { margin: 0; font-size: clamp(46px, 6.4vw, 96px); }
+  .hero .lead { margin: 0 0 20px; font-size: clamp(18px, 1.55vw, 22px); line-height: 1.42; color: var(--soft); max-width: 37ch; }
+  .hero .lead strong { color: var(--ink); font-variation-settings: "opsz" 14, "wght" 660, "ROND" 72; font-weight: 600; }
+  .stamps { display: flex; flex-wrap: wrap; gap: 8px; }
+  .stamp { display: inline-flex; align-items: center; gap: 8px; border: 1.4px solid var(--line); border-radius: 999px; padding: 7px 13px; font-variation-settings: "opsz" 11, "wght" 620, "ROND" 86; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; }
+  .stamp::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); }
+  .stamp.plain::before { background: transparent; box-shadow: inset 0 0 0 1.6px var(--ink); }
+
+  figure.wide { margin: 0; }
+  figure.wide img { outline: 1.5px solid var(--line); outline-offset: -1px; }
+  figure.wide a { display: block; }
+  figcaption { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 12px; color: var(--soft); font-size: 15px; }
+  figcaption .label { font-size: 11.5px; opacity: .7; }
+
+  /* ---------- sezioni ---------- */
+  section.block { padding-top: clamp(64px, 8vw, 128px); }
+  .tavola-head { display: grid; grid-template-columns: 1.08fr .92fr; gap: clamp(20px, 4vw, 64px); align-items: end; margin-bottom: 26px; }
+  .kicker { display: flex; align-items: baseline; gap: 14px; margin-bottom: 4px; }
+  .kicker .num { font-variation-settings: "opsz" 20, "wght" 700, "ROND" 60; font-size: 20px; opacity: .55; }
+  .tavola-head h2 { margin: 0; font-size: clamp(58px, 7.4vw, 110px); }
+  .tavola-head .side p { margin: 0 0 12px; font-size: clamp(18px, 1.5vw, 21px); line-height: 1.42; color: var(--soft); max-width: 52ch; }
+  .tavola-head .side p strong { color: var(--ink); font-variation-settings: "opsz" 14, "wght" 650, "ROND" 72; font-weight: 600; }
+  .look { margin: 0; padding-top: 12px; border-top: 1.5px solid var(--line); font-size: 15px; line-height: 1.45; color: var(--soft); max-width: 52ch; }
+  .look b { color: var(--ink); font-variation-settings: "opsz" 12, "wght" 640, "ROND" 84; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; font-size: 11.5px; display: block; margin-bottom: 3px; }
+
+  /* ---------- momenti dell'app ---------- */
+  .shots-intro { max-width: 66ch; margin: 0 0 4px; color: var(--soft); }
+  .shots-intro strong { color: var(--ink); font-variation-settings: "opsz" 14, "wght" 660, "ROND" 72; font-weight: 600; }
+  .shots-nav { display: flex; flex-wrap: wrap; gap: 9px; margin: 26px 0 24px; }
+  .shot-tab { appearance: none; border: 1.5px solid var(--line); background: transparent; color: var(--ink); font-family: inherit; font-variation-settings: "opsz" 13, "wght" 620, "ROND" 80; font-size: 15.5px; line-height: 1; padding: 12px 18px 12px 14px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 9px; transition: background .15s ease, border-color .15s ease, color .15s ease; }
+  .shot-tab .n { font-variation-settings: "opsz" 18, "wght" 700, "ROND" 60; font-size: 13px; opacity: .5; }
+  .shot-tab .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--yellow); box-shadow: inset 0 0 0 1.5px rgba(38, 35, 27, .4); flex: none; }
+  .shot-tab[data-role="orecchia"] .dot { border-radius: 2px; background: var(--cream); box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .shot-tab[data-role="both"] .dot { border-radius: 2px; background: linear-gradient(135deg, var(--cream) 0 50%, var(--yellow) 50% 100%); box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .shot-tab:hover { border-color: var(--ink); }
+  .shot-tab[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .shot-tab[aria-pressed="true"] .n { color: var(--yellow); opacity: .95; }
+
+  .shot { margin: 0; }
+  .shot[hidden] { display: none; }
+  .shot .frame { display: block; border: 1.5px solid var(--line); background: var(--ink); }
+  .shot .frame img { display: block; }
+  .shot-meta { display: grid; gap: 10px; padding-top: 22px; max-width: 1040px; }
+  .role { display: inline-flex; align-items: center; gap: 8px; font-variation-settings: "opsz" 11, "wght" 640, "ROND" 86; font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; padding: 6px 13px 6px 10px; border-radius: 999px; border: 1.5px solid var(--line); width: max-content; max-width: 100%; }
+  .role small { letter-spacing: .02em; text-transform: none; font-variation-settings: "opsz" 12, "wght" 480, "ROND" 76; font-size: 13.5px; opacity: .72; }
+  .role::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--yellow); box-shadow: inset 0 0 0 1.5px rgba(38, 35, 27, .4); flex: none; }
+  .role.orecchia::before { border-radius: 2px; background: var(--cream); box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .role.both::before { border-radius: 2px; background: linear-gradient(135deg, var(--cream) 0 50%, var(--yellow) 50% 100%); box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .shot h3 { margin: 0; font-variation-settings: "opsz" 24, "wght" 700, "ROND" 52; font-size: clamp(25px, 2.4vw, 34px); line-height: 1.08; letter-spacing: -.02em; }
+  .shot p { margin: 0; max-width: 74ch; color: var(--soft); }
+  .shot p strong { color: var(--ink); font-variation-settings: "opsz" 14, "wght" 650, "ROND" 72; font-weight: 600; }
+  .watch { margin-top: 6px !important; padding-left: 13px; border-left: 4px solid var(--yellow); font-size: 15.5px; line-height: 1.45; max-width: 74ch; }
+  .watch b { color: var(--ink); font-variation-settings: "opsz" 12, "wght" 640, "ROND" 84; font-weight: 600; }
+
+  /* ---------- movimento ---------- */
+  .moves-intro { max-width: 66ch; margin: 0 0 30px; color: var(--soft); }
+  .moves { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(22px, 3.4vw, 48px); }
+  .move { margin: 0; display: flex; flex-direction: column; }
+  .move .pic { display: block; border: 1.5px solid var(--line); }
+  .move .txt { padding-top: 18px; }
+  .move h3 { margin: 0 0 6px; font-variation-settings: "opsz" 22, "wght" 700, "ROND" 54; font-size: clamp(24px, 2.2vw, 31px); letter-spacing: -.015em; line-height: 1.1; }
+  .move p { margin: 0 0 12px; color: var(--soft); max-width: 58ch; }
+  .spec { display: flex; flex-wrap: wrap; gap: 6px 18px; padding-top: 11px; border-top: 1.4px solid var(--line); color: var(--soft); font-size: 13px; font-variation-settings: "opsz" 11, "wght" 600, "ROND" 86; letter-spacing: .06em; text-transform: uppercase; }
+  .move.wide { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, .7fr); gap: clamp(22px, 3.4vw, 48px); align-items: center; margin-top: 6px; padding-top: 34px; border-top: 1.5px solid var(--line-soft); }
+  .move.wide .pic { border: 1.5px solid var(--line); }
+  .move.wide .txt { padding-top: 0; }
+
+  /* ---------- decidere ---------- */
+  .decide { display: grid; grid-template-columns: 1.05fr .95fr; gap: clamp(26px, 4.4vw, 72px); align-items: start; }
+  .decide h2 { margin: 0 0 10px; font-size: clamp(38px, 4.6vw, 66px); }
+  .decide .intro { margin: 0; color: var(--soft); max-width: 56ch; }
+  .qs { list-style: none; padding: 0; margin: 26px 0 0; counter-reset: q; }
+  .qs li { padding: 18px 0 18px 54px; position: relative; border-top: 1.3px solid var(--line-soft); counter-increment: q; }
+  .qs li:last-child { border-bottom: 1.3px solid var(--line-soft); }
+  .qs li::before { content: counter(q); position: absolute; left: 0; top: 17px; width: 34px; height: 34px; border-radius: 50%; background: var(--yellow); display: grid; place-items: center; font-variation-settings: "opsz" 16, "wght" 700, "ROND" 60; font-size: 16px; }
+  .qs b { display: block; font-variation-settings: "opsz" 16, "wght" 660, "ROND" 64; font-size: clamp(19px, 1.6vw, 22px); line-height: 1.25; letter-spacing: -.01em; margin-bottom: 4px; }
+  .qs span { display: block; color: var(--soft); font-size: 17px; line-height: 1.45; max-width: 58ch; }
+  .next { background: var(--ink); color: var(--paper); padding: clamp(26px, 3.2vw, 44px); border-radius: 6px; }
+  .next .label { color: var(--yellow); opacity: .95; display: block; margin-bottom: 12px; }
+  .next h3 { margin: 0 0 10px; color: var(--yellow); font-variation-settings: "opsz" 26, "wght" 720, "ROND" 52; font-size: clamp(29px, 2.8vw, 40px); line-height: 1.04; letter-spacing: -.02em; }
+  .next p { margin: 0; color: rgba(242, 238, 226, .82); max-width: 48ch; }
+  .next ol { margin: 20px 0 22px; padding-left: 24px; display: grid; gap: 11px; color: var(--paper); }
+  .next ol li { padding-left: 4px; }
+  .next ol li::marker { color: var(--yellow); font-variation-settings: "opsz" 14, "wght" 700, "ROND" 70; }
+  .next .fine { border-top: 1px solid rgba(242, 238, 226, .22); padding-top: 16px; font-size: 15px; line-height: 1.45; color: rgba(242, 238, 226, .72); max-width: 50ch; }
+
+  footer { margin-top: clamp(64px, 8vw, 116px); padding-top: 22px; padding-bottom: 40px; border-top: 1.5px solid var(--line); display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; color: var(--soft); font-size: 15px; }
+
+  @media (max-width: 900px) {
+    .hero, .tavola-head, .decide { grid-template-columns: 1fr; }
+    .hero { align-items: start; }
+    .tavola-head { align-items: start; }
+    .moves { grid-template-columns: 1fr; }
+    .move.wide { grid-template-columns: 1fr; }
+    .move.wide .txt { padding-top: 4px; }
+    .move .pic { max-width: 560px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .shot-tab { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top wrap">
+  <div class="bar">
+    <span class="label">Virgola · Sistema dei personaggi · Proposta</span>
+    <span class="label" style="opacity:.55">Punto + Orecchia · dicembre 2026</span>
+  </div>
+  <nav class="sub" aria-label="Indice">
+    <a href="#sistema">Il sistema</a>
+    <a href="#punto">01 Punto</a>
+    <a href="#orecchia">02 Orecchia</a>
+    <a href="#insieme">Insieme</a>
+    <a href="#mappa">Dove e quando</a>
+    <a href="#momenti">Momenti dell’app</a>
+    <a href="#movimento">Movimento</a>
+    <a href="#decisione">Cosa decidere</a>
+  </nav>
+</header>
+
+<main>
+  <section class="wrap hero">
+    <h1 class="display">I segni sulla pagina.</h1>
+    <div>
+      <p class="lead"><strong>Punto</strong> è la guida di Virgola. <strong>Orecchia</strong> è il personaggio di Lezioni. Stessa carta, stesso inchiostro, stesso giallo: due ruoli distinti, una sola famiglia.</p>
+      <div class="stamps">
+        <span class="stamp">Proposta visiva</span>
+        <span class="stamp plain">Nessuna modifica all’app</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="sistema" aria-label="Tavola del sistema">
+    <figure class="wide">
+      <a href="00-sistema.png"><img src="00-sistema.png" alt="Tavola del sistema: Punto su fondo inchiostro e Orecchia su fondo banco, con le quattro regole comuni: stesso inchiostro, stesso giallo, due pesi, un ruolo alla volta." fetchpriority="high"></a>
+      <figcaption><span><span class="label">Tavola 00</span> &nbsp;Il sistema in una pagina</span><span>Punto e Orecchia · clicca per aprire il file</span></figcaption>
+    </figure>
+  </section>
+
+  <!-- 01 PUNTO -->
+  <section class="block wrap" id="punto">
+    <div class="tavola-head">
+      <div>
+        <div class="kicker"><span class="num">01</span><span class="label">La guida di Virgola</span></div>
+        <h2 class="display">Punto.</h2>
+      </div>
+      <div class="side">
+        <p><strong>Un punto fermo che non sta mai fermo.</strong> Giallo pieno, cade e si schiaccia sulla riga, firma i momenti in cui l’app ti prende per mano: pagina vuota, consiglio, conferma.</p>
+        <p class="look"><b>Da guardare sulla tavola</b>Corpo e volto, sei espressioni, cinque gesti, la prova di scala da 72 a 32 dp, la palette.</p>
+      </div>
+    </div>
+    <figure class="wide">
+      <a href="01-punto.png"><img src="01-punto.png" alt="Tavola di Punto: corpo giallo su fondo inchiostro, espressioni (riposo, ascolta, indica, pensa, dubbio, felice), cinque gesti, prova di dimensione da 72 a 32 dp e palette." loading="lazy"></a>
+      <figcaption><span><span class="label">Tavola 01</span> &nbsp;Punto · la guida</span><span>1600 × 1280 px · apri l’immagine</span></figcaption>
+    </figure>
+  </section>
+
+  <!-- 02 ORECCHIA -->
+  <section class="block wrap" id="orecchia">
+    <div class="tavola-head">
+      <div>
+        <div class="kicker"><span class="num">02</span><span class="label">Il personaggio di Lezioni</span></div>
+        <h2 class="display">Orecchia.</h2>
+      </div>
+      <div class="side">
+        <p><strong>La pagina che ti ascolta.</strong> Carta calda davanti, piega gialla dietro. Vive solo in Lezioni, sta sull’angolo del foglio e si muove d’aria: non parla, non invade.</p>
+        <p class="look"><b>Da guardare sulla tavola</b>Carta e piega, lo stesso volto di Punto su un altro corpo, sei espressioni, cinque gesti, la prova di scala, la palette.</p>
+      </div>
+    </div>
+    <figure class="wide">
+      <a href="02-orecchia.png"><img src="02-orecchia.png" alt="Tavola di Orecchia: pagina color carta con piega gialla su fondo banco, espressioni (riposo, sbircia, ascolta, pensa, dubbio, felice), cinque gesti, prova di dimensione da 72 a 32 dp e palette." loading="lazy"></a>
+      <figcaption><span><span class="label">Tavola 02</span> &nbsp;Orecchia · il personaggio di Lezioni</span><span>1600 × 1280 px · apri l’immagine</span></figcaption>
+    </figure>
+  </section>
+
+  <!-- INSIEME -->
+  <section class="block wrap" id="insieme">
+    <div class="tavola-head">
+      <div>
+        <div class="kicker"><span class="num">03</span><span class="label">Insieme, solo sulla soglia</span></div>
+        <h2 class="display">Sulla soglia.</h2>
+      </div>
+      <div class="side">
+        <p><strong>Un solo personaggio per schermata.</strong> Punto e Orecchia si incontrano soltanto quando l’app passa dal banco alla pagina: al primo ingresso in Lezioni, o al ritorno dopo un’assenza lunga.</p>
+        <p class="look"><b>Da guardare sulla tavola</b>I quattro fotogrammi del passaggio, le cinque regole, l’elenco dei momenti in cui NON stanno insieme.</p>
+      </div>
+    </div>
+    <figure class="wide">
+      <a href="03-insieme.png"><img src="03-insieme.png" alt="Tavola del passaggio sulla soglia: quattro fotogrammi (Punto guarda Lezioni, fa un cenno e si fa da parte, Orecchia si apre, Punto resta indietro), le regole del passaggio e i momenti in cui non si incontrano." loading="lazy"></a>
+      <figcaption><span><span class="label">Tavola 03</span> &nbsp;Insieme · il passaggio e le regole</span><span>1600 × 1320 px · apri l’immagine</span></figcaption>
+    </figure>
+  </section>
+
+  <!-- MAPPA -->
+  <section class="block wrap" id="mappa">
+    <div class="tavola-head">
+      <div>
+        <div class="kicker"><span class="num">04</span><span class="label">Presenze e regole di regia</span></div>
+        <h2 class="display">Chi c’è,<br>e quando.</h2>
+      </div>
+      <div class="side">
+        <p><strong>L’assenza è parte del carattere.</strong> La mappa incrocia dodici momenti dell’app con i due personaggi: presenza piena, presenza breve o nessuno. Se non serve, non c’è.</p>
+        <p class="look"><b>Da guardare sulla tavola</b>La tabella delle presenze, la legenda, le quattro regole di regia, il ritmo e le misure minime.</p>
+      </div>
+    </div>
+    <figure class="wide">
+      <a href="04-mappa.png"><img src="04-mappa.png" alt="Mappa delle presenze: dodici momenti dell'app (primo avvio, Libreria vuota, Libreria con note, ricerca, editor, Impostazioni, ingresso in Lezioni, lezione in corso, «Non ho capito», quiz, elenco lezioni, ritorno in Libreria) con presenza di Punto e Orecchia, regole di regia, ritmo e misure." loading="lazy"></a>
+      <figcaption><span><span class="label">Tavola 04</span> &nbsp;Mappa · chi c’è, e quando</span><span>1600 × 1100 px · apri l’immagine</span></figcaption>
+    </figure>
+  </section>
+
+  <!-- MOMENTI DELL'APP -->
+  <section class="block wrap" id="momenti">
+    <div class="kicker"><span class="num">05</span><span class="label">Esempi realistici nell’interfaccia</span></div>
+    <h2 class="display" style="margin:0 0 14px; font-size:clamp(40px,5.2vw,78px)">Otto momenti reali.</h2>
+    <p class="shots-intro">Schermate costruite sui testi, i componenti e le icone veri di Virgola. <strong>Scegli un momento:</strong> l’immagine e la nota dicono chi c’è, dove sta e perché.</p>
+
+    <div class="shots-nav" role="group" aria-label="Scegli un momento">
+      <button class="shot-tab" type="button" data-shot="1" data-role="punto" aria-pressed="true"><span class="n">01</span><span class="dot" aria-hidden="true"></span>Libreria vuota</button>
+      <button class="shot-tab" type="button" data-shot="2" data-role="punto" aria-pressed="false"><span class="n">02</span><span class="dot" aria-hidden="true"></span>Un consiglio</button>
+      <button class="shot-tab" type="button" data-shot="3" data-role="punto" aria-pressed="false"><span class="n">03</span><span class="dot" aria-hidden="true"></span>Backup riuscito</button>
+      <button class="shot-tab" type="button" data-shot="4" data-role="punto" aria-pressed="false"><span class="n">04</span><span class="dot" aria-hidden="true"></span>Backup non riuscito</button>
+      <button class="shot-tab" type="button" data-shot="5" data-role="orecchia" aria-pressed="false"><span class="n">05</span><span class="dot" aria-hidden="true"></span>Le tue lezioni</button>
+      <button class="shot-tab" type="button" data-shot="6" data-role="orecchia" aria-pressed="false"><span class="n">06</span><span class="dot" aria-hidden="true"></span>Lezione in corso</button>
+      <button class="shot-tab" type="button" data-shot="7" data-role="orecchia" aria-pressed="false"><span class="n">07</span><span class="dot" aria-hidden="true"></span>Fine lezione</button>
+      <button class="shot-tab" type="button" data-shot="8" data-role="both" aria-pressed="false"><span class="n">08</span><span class="dot" aria-hidden="true"></span>La soglia</button>
+    </div>
+
+    <figure class="shot" data-panel="1">
+      <a class="frame" href="ui-01-libreria-vuota.png"><img src="ui-01-libreria-vuota.png" alt="Libreria vuota dell'app: Punto al centro sulla sua riga, al posto del cerchio con la matita; titolo «Nessuna nota qui» e il FAB «Nuova nota»."></a>
+      <figcaption class="shot-meta">
+        <span class="role">Punto <small>· al centro, sulla riga</small></span>
+        <h3>Una presenza al posto dell’icona.</h3>
+        <p>Nella Libreria vuota Punto prende il posto del cerchio con la matita. La pagina non è un errore da riempire: è un posto dove qualcuno ti aspetta. Il testo e il FAB restano quelli veri dell’app.</p>
+        <p class="watch"><b>Cosa guardare</b> &nbsp;Punto sta su una linea di base, come un punto fermo in fondo a una frase. È l’unico elemento nuovo: la schermata resta calma e leggibile.</p>
+      </figcaption>
+    </figure>
+
+    <figure class="shot" data-panel="2" hidden>
+      <a class="frame" href="ui-02-suggerimento.png"><img src="ui-02-suggerimento.png" alt="Libreria con cinque note e, in cima, un foglietto «Un consiglio» con Punto piccolo sulla riga; il consiglio propone di creare un notebook per ogni materia."></a>
+      <figcaption class="shot-meta">
+        <span class="role">Punto <small>· piccolo, accanto al testo</small></span>
+        <h3>Un foglietto, non un pop-up.</h3>
+        <p>Il consiglio sta in cima alla Libreria, su un foglietto che si chiude con una ×. Punto è piccolo, guarda il testo e non l’utente: accompagna l’informazione senza rubare la scena alle note.</p>
+        <p class="watch"><b>Cosa guardare</b> &nbsp;Punto entra solo quando c’è un consiglio vero da dare. La sua riga è corta, lo sguardo è rivolto al testo: non chiede attenzione, la accompagna.</p>
+      </figcaption>
+    </figure>
+
+    <figure class="shot" data-panel="3" hidden>
+      <a class="frame" href="ui-03-conferma.png"><img src="ui-03-conferma.png" alt="Impostazioni con la sezione Backup oscurata e un pannello di conferma: «Fatto. Backup salvato con 12 note.» con Punto felice e il pulsante Chiudi."></a>
+      <figcaption class="shot-meta">
+        <span class="role">Punto <small>· conferma, felice</small></span>
+        <h3>Un saltino, non un’icona verde.</h3>
+        <p>La conferma del backup si apre sopra le Impostazioni. Punto è felice: occhi chiusi, bocca aperta, corpo sollevato di poco. Il messaggio resta quello vero: «Backup salvato con 12 note.»</p>
+        <p class="watch"><b>Cosa guardare</b> &nbsp;La gioia dura un attimo e non è mai rumorosa. Il pulsante «Chiudi» resta l’azione più chiara del pannello.</p>
+      </figcaption>
+    </figure>
+
+    <figure class="shot" data-panel="4" hidden>
+      <a class="frame" href="ui-04-errore.png"><img src="ui-04-errore.png" alt="Impostazioni con la sezione Backup oscurata e un pannello di errore: «Non è riuscito. Controlla lo spazio libero e riprova. Le note sono ancora qui.» con Punto dispiaciuto e i pulsanti Riprova e Chiudi."></a>
+      <figcaption class="shot-meta">
+        <span class="role">Punto <small>· errore, dispiaciuto</small></span>
+        <h3>Calmo anche quando qualcosa non va.</h3>
+        <p>Nell’errore Punto si fa piccolo e dispiaciuto, senza allarmare. Il testo dice cosa fare e rassicura: le note sono ancora lì. I pulsanti restano chiari: «Riprova» e «Chiudi».</p>
+        <p class="watch"><b>Cosa guardare</b> &nbsp;Niente faccina da tragedia: solo occhi un po’ bassi e bocca rivolta in giù. La tristezza è proporzionata al problema.</p>
+      </figcaption>
+    </figure>
+
+    <figure class="shot" data-panel="5" hidden>
+      <a class="frame" href="ui-05-lezioni-hub.png"><img src="ui-05-lezioni-hub.png" alt="Hub Lezioni: pannello «Le tue lezioni» con Orecchia sull’angolo in alto a destra, il pulsante Nuova lezione, il messaggio «Nessuna lezione salvata ancora» e tre domande di esempio."></a>
+      <figcaption class="shot-meta">
+        <span class="role orecchia">Orecchia <small>· angolo del foglio</small></span>
+        <h3>L’angolo del foglio.</h3>
+        <p>Nel hub di Lezioni Orecchia abita l’angolo in alto a destra del pannello, come la piega di una pagina. Il pulsante «Nuova lezione» le lascia spazio. Tre domande di esempio aiutano a cominciare.</p>
+        <p class="watch"><b>Cosa guardare</b> &nbsp;Orecchia è fatta di carta calda su carta chiara: si legge grazie all’ombra piana e alla piega gialla. Non copre né il titolo né i pulsanti.</p>
+      </figcaption>
+    </figure>
+
+    <figure class="shot" data-panel="6" hidden>
+      <a class="frame" href="ui-06-lezione-in-corso.png"><img src="ui-06-lezione-in-corso.png" alt="Lezione in corso: Lavagna con appunti a mano su «Le frazioni», Orecchia piccola sull’angolo in alto a destra della Lavagna, pannello «Chiedi» a destra con i pulsanti Non ho capito, Un esempio, Più a fondo, Esercizio, Riassumi, Condividi, Mettimi alla prova, PDF."></a>
+      <figcaption class="shot-meta">
+        <span class="role orecchia">Orecchia <small>· sul bordo, zitta</small></span>
+        <h3>Piccola, zitta, sul bordo della Lavagna.</h3>
+        <p>Durante la spiegazione Orecchia sta sull’angolo del foglio, attenta: un piccolo «o» di bocca, la piega socchiusa. Non entra nel pannello «Chiedi» e non si sovrappone mai agli appunti.</p>
+        <p class="watch"><b>Cosa guardare</b> &nbsp;La Lavagna resta la protagonista. Orecchia è un segno sul bordo: se la togli, la schermata funziona; se c’è, lo studio fa meno fatica.</p>
+      </figcaption>
+    </figure>
+
+    <figure class="shot" data-panel="7" hidden>
+      <a class="frame" href="ui-07-fine-lezione.png"><img src="ui-07-fine-lezione.png" alt="Risultato del quiz: pannello «Mettiti alla prova» con «Hai risposto bene a 4 domande su 5.», quattro barre gialle su cinque, Orecchia felice sull’angolo del pannello, pulsanti Chiudi e Altre domande."></a>
+      <figcaption class="shot-meta">
+        <span class="role orecchia">Orecchia <small>· reazione breve</small></span>
+        <h3>Si illumina, e poi basta.</h3>
+        <p>Nel risultato del quiz Orecchia è felice: occhi chiusi, piega aperta, un saltino. La reazione è breve e resta fuori dai pulsanti. Il testo reale è «Hai risposto bene a 4 domande su 5.»</p>
+        <p class="watch"><b>Cosa guardare</b> &nbsp;Anche qui comanda il contenuto: prima il risultato, poi i pulsanti. Orecchia è l’angolo del pannello, non un premio da collezionare.</p>
+      </figcaption>
+    </figure>
+
+    <figure class="shot" data-panel="8" hidden>
+      <a class="frame" href="ui-08-soglia.png"><img src="ui-08-soglia.png" alt="La soglia: Punto a sinistra del pannello Le tue lezioni, sulla sua riga, con la frase «Ti lascio con Orecchia.»; Orecchia sbircia dall’angolo del pannello. È l’unica schermata in cui compaiono entrambi."></a>
+      <figcaption class="shot-meta">
+        <span class="role both">Punto + Orecchia <small>· solo sulla soglia</small></span>
+        <h3>L’unico momento in cui si vedono insieme.</h3>
+        <p>Primo ingresso in Lezioni, o ritorno dopo un’assenza lunga. Punto accompagna lo sguardo alla pagina con una riga — «Ti lascio con Orecchia.» — poi si fa da parte; Orecchia esce per la prima volta dall’angolo. Se apri Lezioni e scrivi subito, il passaggio si salta.</p>
+        <p class="watch"><b>Cosa guardare</b> &nbsp;Punto sta fuori dal foglio, su una riga; Orecchia sta dentro il foglio, sull’angolo. Sono separati anche quando sono insieme.</p>
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- MOVIMENTO -->
+  <section class="block wrap" id="movimento">
+    <div class="kicker"><span class="num">06</span><span class="label">Prove di movimento</span></div>
+    <h2 class="display" style="margin:0 0 14px; font-size:clamp(40px,5.2vw,78px)">Come si muovono.</h2>
+    <p class="moves-intro">Tre animazioni in loop, registrate a 25 fps dai vettori. Il ritmo è parte del carattere: respiro lento, reazioni brevi, nessun gesto casuale. Tra un movimento e l’altro c’è silenzio.</p>
+    <div class="moves">
+      <figure class="move">
+        <a class="pic" href="moto-punto-guida.gif"><img src="moto-punto-guida.gif" alt="Animazione di Punto: in attesa respira e sbatte le palpebre, poi si inclina per indicare e infine fa un saltino di conferma." loading="lazy"></a>
+        <div class="txt">
+          <h3>Punto · la guida</h3>
+          <p>In attesa → ti indica → conferma → di nuovo fermo. Un solo saltino, con anticipo e atterraggio morbido. Tra un gesto e l’altro Punto respira: non riempie mai il silenzio.</p>
+          <div class="spec"><span>Loop 4 s</span><span>25 fps</span><span>respiro 3,6–4,2 s</span><span>reazione 180–420 ms</span></div>
+        </div>
+      </figure>
+      <figure class="move">
+        <a class="pic" href="moto-orecchia-lezione.gif"><img src="moto-orecchia-lezione.gif" alt="Animazione di Orecchia sull’angolo di una pagina di appunti: in ascolto, pensa, ha un dubbio, poi si illumina con un saltino e torna sul bordo." loading="lazy"></a>
+        <div class="txt">
+          <h3>Orecchia · in Lezioni</h3>
+          <p>In ascolto → pensa → dubbio → si illumina → di nuovo sul bordo. Non salta quasi mai: si apre, si inclina, trema. Il ritmo è quello della carta mossa dall’aria.</p>
+          <div class="spec"><span>Loop 4 s</span><span>25 fps</span><span>palpebre 120 ms</span><span>ritorno 500–700 ms</span></div>
+        </div>
+      </figure>
+      <figure class="move wide">
+        <a class="pic" href="moto-soglia.gif"><img src="moto-soglia.gif" alt="Animazione del passaggio sulla soglia: Punto guarda la pagina, fa un cenno e si fa da parte; la piega gialla si apre e Orecchia esce dall’angolo; Punto resta indietro, sbiadito." loading="lazy"></a>
+        <div class="txt">
+          <h3>Il passaggio sulla soglia</h3>
+          <p>Punto guarda la pagina, fa un cenno e si fa da parte. La piega gialla si apre e Orecchia esce dall’angolo. Punto resta indietro, più piccolo e leggero: la pagina ora è di Orecchia.</p>
+          <p style="margin-top:12px">Succede solo al primo ingresso in Lezioni e dopo un’assenza lunga. Le altre volte il cambio di pagina è silenzioso.</p>
+          <div class="spec"><span>Loop 4 s</span><span>25 fps</span><span>handoff ≈ 2,2 s</span><span>poi silenzio</span></div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <!-- DECISIONE -->
+  <section class="block wrap" id="decisione">
+    <div class="decide">
+      <div>
+        <div class="kicker"><span class="num">07</span><span class="label">Prima di toccare l’app</span></div>
+        <h2 class="display">Cosa decidere adesso.</h2>
+        <p class="intro">Questa proposta serve a capire se i due personaggi funzionano davvero. Tre domande per valutarla.</p>
+        <ol class="qs">
+          <li><b>Punto al posto del cerchio nella Libreria vuota convince?</b><span>È il punto in cui si vede se la guida scalda la pagina senza sembrare una mascotte. Se funziona lì, funziona in tutta l’app.</span></li>
+          <li><b>Orecchia sull’angolo del foglio è abbastanza piccola?</b><span>Nel hub e sulla Lavagna occupa 56–72 dp. Deve leggersi come il bordo della pagina, non come un’appiccicata. Se dà fastidio, si riduce o si toglie.</span></li>
+          <li><b>Il passaggio sulla soglia serve solo la prima volta?</b><span>Si può mostrare al primo ingresso e dopo un’assenza lunga. Se anche così è troppo, resta un’idea da tenere per i momenti speciali.</span></li>
+        </ol>
+      </div>
+      <aside class="next" aria-label="Prossimi passi">
+        <span class="label">Se il sistema funziona</span>
+        <h3>Il prossimo passo è una prova nell’app.</h3>
+        <p>Meglio introdurli in due tempi, senza animazioni all’inizio: prima si verifica che i personaggi stiano al posto giusto, poi si aggiunge il movimento.</p>
+        <ol>
+          <li>Punto nella Libreria vuota e nella conferma di backup: statico, sulla sua riga.</li>
+          <li>Orecchia nel hub di Lezioni e sull’angolo della Lavagna: statica, con la carta calda.</li>
+          <li>Solo dopo: respiro, espressioni, il passaggio sulla soglia.</li>
+        </ol>
+        <p class="fine">Nessun personaggio è stato implementato e nessun file dell’app è stato modificato. Questa è una proposta visiva: le tavole, i mockup e le GIF restano fuori dal codice e non sono tracciati.</p>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <span>Virgola · Punto e Orecchia · proposta di sistema · dicembre 2026</span>
+  <span>Tavole, mockup e GIF non tracciati · nessun commit</span>
+</footer>
+
+<script>
+  (function () {
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('.shot-tab'));
+    var panels = Array.prototype.slice.call(document.querySelectorAll('.shot[data-panel]'));
+    function show(id) {
+      tabs.forEach(function (t) { t.setAttribute('aria-pressed', String(t.getAttribute('data-shot') === id)); });
+      panels.forEach(function (p) { if (p.getAttribute('data-panel') === id) { p.removeAttribute('hidden'); } else { p.setAttribute('hidden', ''); } });
+    }
+    tabs.forEach(function (t) {
+      t.addEventListener('click', function () {
+        var id = t.getAttribute('data-shot');
+        show(id);
+        if (history.replaceState) history.replaceState(null, '', '#momenti');
+      });
+    });
+  })();
+</script>
+</body>
+</html>
