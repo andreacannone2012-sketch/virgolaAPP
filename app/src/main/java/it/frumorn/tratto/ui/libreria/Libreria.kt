@@ -142,6 +142,8 @@ import it.frumorn.tratto.ui.Filtro
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
+import it.frumorn.tratto.ui.personaggi.Espressione
+import it.frumorn.tratto.ui.personaggi.Punto
 import it.frumorn.tratto.ui.premibile
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
 import it.frumorn.tratto.ui.theme.TrattoMotion
@@ -643,9 +645,15 @@ private fun Vuoto(stato: StatoApp) {
         else -> "Tocca «Nuova nota» oppure premi due volte il tasto della penna\ntenendola vicina allo schermo."
     }
     Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(128.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-            Icona(R.drawable.ic_draw, null, dimensione = 56.dp, tinta = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
+        // La guida prende il posto del cerchio con la matita: un punto fermo sulla riga.
+        Punto(
+            modifier = Modifier.size(124.dp),
+            espressione = when {
+                stato.ricerca.isNotBlank() -> Espressione.DUBBIO
+                filtro == Filtro.Cestino -> Espressione.DISPIACIUTO
+                else -> Espressione.RIPOSO
+            },
+        )
         Spacer(Modifier.height(24.dp))
         Text(titolo, style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))

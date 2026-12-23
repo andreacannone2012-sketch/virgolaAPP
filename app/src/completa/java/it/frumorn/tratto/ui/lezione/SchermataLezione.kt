@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -126,11 +127,17 @@ import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
+import it.frumorn.tratto.ui.personaggi.Espressione
+import it.frumorn.tratto.ui.personaggi.Orecchia
+import it.frumorn.tratto.ui.personaggi.Soglia
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
 import it.frumorn.tratto.ui.theme.VirgolaGiallo
 import it.frumorn.tratto.ui.theme.accentoTesto
 import java.text.DateFormat
 import java.util.Date
+
+/** Dopo due settimane senza Lezioni, il passaggio sulla soglia torna una volta. */
+private const val ASSENZA_LUNGA_MS = 14L * 24 * 60 * 60 * 1000
 
 /**
  * La sezione Lezioni: in alto i controlli, al centro la lavagna dove il testo dell'AI si scrive
@@ -144,6 +151,17 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
     // Nella libreria la scheda Lezioni si apre sull'elenco delle lezioni, come le note.
     var elenco by remember { mutableStateOf(incorporata && stato.lezioneDaAprire == null && stato.richiestaLezione == null) }
     LaunchedEffect(Unit) { s.ricaricaElenco() }
+    // Passaggio sulla soglia: al primo ingresso in Lezioni o dopo una lunga assenza.
+    var mostraSoglia by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!incorporata) return@LaunchedEffect
+        val ora = System.currentTimeMillis()
+        val primaVolta = !stato.preferenze.sogliaVista
+        val assenzaLunga = ora - stato.preferenze.ultimaVisitaLezioni() > ASSENZA_LUNGA_MS
+        stato.preferenze.segnaSogliaVista()
+        stato.preferenze.segnaVisitaLezioni()
+        if (elenco && (primaVolta || assenzaLunga)) mostraSoglia = true
+    }
     // Ripasso a carte dalle lezioni salvate.
     val ripasso = remember { Ripasso(contesto, stato.archivio.radice) }
     var inRipasso by remember { mutableStateOf(false) }
@@ -195,6 +213,11 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
             }
         }
         if (elenco) ElencoLezioni(s, incorporato = incorporata, nRipasso = nDaRivedere, onRipasso = { inRipasso = true }, onChiudi = { elenco = false }, onNuova = { s.svuota(); elenco = false })
+        Soglia(
+            visibile = mostraSoglia,
+            onFine = { mostraSoglia = false },
+            modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 10.dp),
+        )
         if (inRipasso) SchermataRipasso(ripasso, s.salvate, onChiudi = { inRipasso = false })
         if (s.chiediDove) DialogNotebook(s)
         s.quiz?.let { QuizUi(s, it) }
@@ -297,8 +320,20 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier) {
             // Se tocchi la lavagna smette di seguire la scrittura; "Segui" la riprende.
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); segui = false } },
     ) {
+        // Orecchia sta nell'angolo del foglio, mezzo fuori dal bordo: la striscia in alto
+        // è il margine della pagina e tiene il testo lontano da lei.
+        Orecchia(
+            Modifier.align(Alignment.TopEnd).padding(top = 6.dp).offset(x = 12.dp).size(58.dp),
+            espressione = when {
+                s.attesa != null -> Espressione.PENSA
+                s.parlando && !s.inPausa -> Espressione.ASCOLTA
+                else -> Espressione.RIPOSO
+            },
+            // Sulla lavagna ferma non serve un respiro continuo: si muove solo mentre si studia.
+            animato = s.inEsecuzione || s.attesa != null,
+        )
         Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
+            Modifier.fillMaxSize().padding(top = 62.dp).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -595,6 +630,7 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
             if (incorporato) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Le tue lezioni", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Orecchia(Modifier.padding(start = 8.dp, end = 4.dp).size(40.dp), espressione = Espressione.RIPOSO, entrata = false)
                     if (s.salvate.isNotEmpty()) FilledTonalButton(onClick = onRipasso, modifier = Modifier.padding(end = 8.dp)) {
                         Text(if (nRipasso > 0) "Ripasso · $nRipasso" else "Ripasso")
                     }
