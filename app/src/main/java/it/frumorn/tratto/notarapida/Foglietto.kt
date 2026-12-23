@@ -302,14 +302,14 @@ private fun BarraFoglietto(
                     VerticalDivider(Modifier.height(28.dp).padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     if (azioniLarghe) {
                         TextButton(onApriInTratto) {
-                            Icona(R.drawable.ic_fullscreen, null, dimensione = 18.dp)
+                            Icona(R.drawable.ic_open_in_new, null, dimensione = 18.dp)
                             Spacer(Modifier.width(8.dp))
                             Text("Apri in Virgola")
                         }
                         Spacer(Modifier.width(4.dp))
                         Button(onChiudi) { Text("Fatto") }
                     } else {
-                        BottoneIcona(R.drawable.ic_fullscreen, "Apri in Virgola", onClick = onApriInTratto)
+                        BottoneIcona(R.drawable.ic_open_in_new, "Apri in Virgola", onClick = onApriInTratto)
                         BottoneIcona(R.drawable.ic_check, "Fatto", selezionato = true, onClick = onChiudi)
                     }
                 }
@@ -327,7 +327,7 @@ private fun BarraFoglietto(
                     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         SceltaNotebook(s, Modifier.weight(1f))
                         annullaRipeti()
-                        BottoneIcona(R.drawable.ic_fullscreen, "Apri in Virgola", onClick = onApriInTratto)
+                        BottoneIcona(R.drawable.ic_open_in_new, "Apri in Virgola", onClick = onApriInTratto)
                         BottoneIcona(R.drawable.ic_check, "Fatto", selezionato = true, onClick = onChiudi)
                     }
                 }

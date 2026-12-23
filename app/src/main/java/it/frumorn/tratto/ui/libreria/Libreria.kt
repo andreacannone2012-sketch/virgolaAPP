@@ -371,7 +371,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     onClick = { menuNuovo = false; it.frumorn.tratto.notarapida.NotaRapidaActivity.apri(contestoLibreria) })
                 androidx.compose.material3.DropdownMenuItem(text = { Text("PDF") }, leadingIcon = { Icona(R.drawable.ic_picture_as_pdf, null, dimensione = 20.dp) },
                     onClick = { menuNuovo = false; importa.launch(arrayOf("application/pdf")) })
-                androidx.compose.material3.DropdownMenuItem(text = { Text("Notebook") }, leadingIcon = { Icona(R.drawable.ic_edit_note, null, dimensione = 20.dp) },
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Notebook") }, leadingIcon = { Icona(R.drawable.ic_folder, null, dimensione = 20.dp) },
                     onClick = { menuNuovo = false; mostraNuovaCartella = true })
             }
             }
@@ -508,7 +508,7 @@ private fun Intestazione(
                             }
                         }
                     }
-                    if (onModificaNotebook != null) BottoneIcona(R.drawable.ic_edit_note, "Modifica il notebook", onClick = onModificaNotebook)
+                    if (onModificaNotebook != null) BottoneIcona(R.drawable.ic_edit, "Modifica il notebook", onClick = onModificaNotebook)
                     // Nel cestino lo svuotamento e' una parola, non un'altra icona del cestino accanto alla linguetta.
                     if (stato.filtro == Filtro.Cestino) Box {
                         TextButton(onClick = { confermaSvuota = true }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }

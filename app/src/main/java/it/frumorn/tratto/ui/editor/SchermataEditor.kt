@@ -716,8 +716,8 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
         GruppoStrumenti {
             BottoneIcona(R.drawable.ic_add_photo_alternate, "Inserisci immagine") { scegliImmagine(null) }
             BottoneIcona(
-                R.drawable.ic_pan_tool,
-                if (s.disegnaConDita) "Disegna con il dito: attivo" else "Disegna con il dito",
+                R.drawable.ic_gesture,
+                "Disegna con il dito",
                 selezionato = s.disegnaConDita, intenso = true,
             ) { s.alternaDita() }
         }
