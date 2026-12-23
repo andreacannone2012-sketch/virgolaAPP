@@ -788,8 +788,8 @@ private fun PulsanteFoto(s: SessioneLezione) {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Scatta una foto") }, onClick = {
                 menu = false
-                val cartella = File(contesto.cacheDir, "condivisi").apply { mkdirs() }
-                val f = File(cartella, "esercizio.jpg").apply { delete(); createNewFile() }
+                val cartella = it.frumorn.tratto.ui.esporta.Esporta.cartellaCondivisi(contesto)
+                val f = File(cartella, "esercizio-${System.nanoTime()}.jpg").apply { createNewFile() }
                 val u = FileProvider.getUriForFile(contesto, contesto.packageName + ".file", f)
                 scatto = u
                 camera.launch(u)

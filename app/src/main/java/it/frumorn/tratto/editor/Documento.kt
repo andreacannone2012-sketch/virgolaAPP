@@ -325,6 +325,14 @@ class Documento(private val archivio: Archivio, info: NotaInfo) {
 
     /** Salva su disco le pagine cambiate. Da chiamare fuori dal thread principale. */
     fun salva() {
+        // Tutto il salvataggio tiene il lock dell'archivio: un ripristino di backup non puo' scambiare
+        // la cartella tra la scrittura dei tratti e l'aggiornamento dell'indice (i blocchi sono rientranti).
+        synchronized(archivio) {
+            salvaBloccato()
+        }
+    }
+
+    private fun salvaBloccato() {
         // Una pagina si segna "pulita" solo se la scrittura riesce: se fallisce (disco pieno...) resta da salvare
         // e il prossimo tentativo la riscrive. L'errore si rilancia alla fine, dopo aver provato tutto il resto.
         var errore: Exception? = null

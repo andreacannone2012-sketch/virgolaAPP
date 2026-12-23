@@ -34,6 +34,10 @@ import java.security.MessageDigest
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+/** Tetti e formato degli id nel file di stato del backup su Drive. */
+private const val MAX_STATO_BYTE = 8L shl 20
+private val ID_FILE_DRIVE = Regex("[A-Za-z0-9_-]{1,200}")
+
 /** Errore dell'autorizzazione Google, con messaggio in italiano. */
 internal class ErroreAccesso(messaggio: String, causa: Throwable?, val temporaneo: Boolean) : IOException(messaggio, causa)
 
@@ -197,7 +201,9 @@ class DriveBackup(context: Context) {
         for (f in remoti.sortedByDescending { it.modificata }) f.notaId?.let { perNota.putIfAbsent(it, f) }
 
         val radice = archivio.radice
-        val datiIndice = withContext(Dispatchers.IO) { File(radice, "indice.json").takeIf { it.isFile }?.readBytes() }
+        val datiIndice = withContext(Dispatchers.IO) {
+            File(radice, "indice.json").takeIf { it.isFile && it.length() <= MAX_INDICE_BYTE }?.readBytes()
+        }
         val voci = try {
             datiIndice?.let { JSONObject(String(it, Charsets.UTF_8)) }?.elenco("note") ?: emptyList()
         } catch (e: JSONException) {
@@ -302,12 +308,14 @@ class DriveBackup(context: Context) {
                 val dest = File(lavoro, "indice.json")
                 rest.scarica(f.id, dest)
                 withContext(Dispatchers.IO) {
-                    try { JSONObject(dest.readText()) } catch (_: JSONException) { null }
+                    try {
+                        if (dest.length() > MAX_INDICE_BYTE) null else JSONObject(dest.readText())
+                    } catch (_: JSONException) { null }
                 }
             }
-            val vociIndice = indiceRemoto?.elenco("note")?.associateBy { it.id } ?: emptyMap()
+            val vociIndice = indiceRemoto?.elenco("note")?.filter { ID_VALIDO.matches(it.id) }?.associateBy { it.id } ?: emptyMap()
             val cartelle = LinkedHashMap<String, JSONObject>()
-            indiceRemoto?.elenco("cartelle")?.forEach { if (it.id.isNotEmpty()) cartelle.putIfAbsent(it.id, it) }
+            indiceRemoto?.elenco("cartelle")?.forEach { if (ID_VALIDO.matches(it.id)) cartelle.putIfAbsent(it.id, it) }
 
             // Una nota per id: se su Drive ce n'e' piu' d'una si prende la piu' recente.
             val daScaricare = remoti
@@ -434,6 +442,7 @@ class DriveBackup(context: Context) {
         private const val TIPO_ACCOUNT = "com.google"
         private const val NOME_CARTELLA = "Tratto"
         private const val NOME_INDICE = "indice.tratto-indice"
+        private const val MAX_INDICE_BYTE = 16L shl 20
         private const val MIME_NOTA = "application/zip"
         private const val MIME_INDICE = "application/json"
 
@@ -474,13 +483,21 @@ private class StatoDrive(
 
     companion object {
         fun leggi(f: File): StatoDrive {
-            if (!f.isFile) return StatoDrive()
+            if (!f.isFile || f.length() > MAX_STATO_BYTE) return StatoDrive()
             val j = try { JSONObject(f.readText()) } catch (_: JSONException) { return StatoDrive() }
-            val s = StatoDrive(j.testo("account"), j.testo("cartella"), j.testo("indice"), j.testo("indiceImpronta"))
+            fun idValido(id: String?) = id != null && ID_FILE_DRIVE.matches(id)
+            val s = StatoDrive(
+                j.testo("account"),
+                j.testo("cartella")?.takeIf(::idValido),
+                j.testo("indice")?.takeIf(::idValido),
+                j.testo("indiceImpronta"),
+            )
             val n = j.optJSONObject("note") ?: return s
             n.keys().forEach { id ->
+                if (!ID_VALIDO.matches(id)) return@forEach
                 val v = n.optJSONObject(id) ?: return@forEach
-                s.note[id] = Voce(v.optString("file"), v.optLong("modificata"), v.optString("nome"))
+                val file = v.optString("file").takeIf(::idValido) ?: return@forEach
+                s.note[id] = Voce(file, v.optLong("modificata"), v.optString("nome"))
             }
             return s
         }

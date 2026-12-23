@@ -14,7 +14,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,6 +29,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 import kotlin.math.abs
 
 /**
@@ -41,6 +44,11 @@ class VoceNeurale(private val context: Context) : Voce {
         private const val FILE_MODELLO = "it_IT-paola-medium.onnx"
         private const val URL_MODELLO = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$NOME.tar.bz2"
 
+        /** Tetti del download e dell'estrazione: un archivio o un server impazzito non devono riempire il tablet. */
+        private const val MAX_ARCHIVIO_BYTE = 256L shl 20
+        private const val MAX_ESTRATTI_BYTE = 512L shl 20
+        private const val MAX_VOCI_TAR = 10_000
+
         private fun cartella(c: Context) = File(c.applicationContext.filesDir, "voce")
         private fun modello(c: Context) = File(cartella(c), "$NOME/$FILE_MODELLO")
         /** Ultimo problema di riproduzione, mostrato nelle impostazioni. */
@@ -54,53 +62,115 @@ class VoceNeurale(private val context: Context) : Voce {
 
         suspend fun elimina(c: Context) = withContext(Dispatchers.IO) { cartella(c).deleteRecursively(); Unit }
 
+        /** Apre una connessione https seguendo a mano i reindirizzamenti, per rifiutare quelli in chiaro. */
+        private fun apriHttps(indirizzo: String): HttpURLConnection {
+            var corrente = URL(indirizzo)
+            repeat(5) {
+                if (corrente.protocol != "https") throw IOException("Il download della voce deve usare https")
+                val conn = corrente.openConnection() as HttpURLConnection
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 30_000
+                conn.instanceFollowRedirects = false
+                val codice = conn.responseCode
+                if (codice in 200..299) return conn
+                if (codice in 300..399) {
+                    val dove = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    corrente = URL(corrente, dove ?: throw IOException("Download non riuscito ($codice)"))
+                } else {
+                    conn.disconnect()
+                    throw IOException("Download non riuscito ($codice)")
+                }
+            }
+            throw IOException("Troppi reindirizzamenti")
+        }
+
         /** Scarica e decomprime il modello. [progresso] va da 0 a 1. */
         suspend fun scarica(c: Context, progresso: (Float) -> Unit) = withContext(Dispatchers.IO) {
             val app = c.applicationContext
-            val archivio = File(app.cacheDir, "$NOME.tar.bz2")
-            val temp = File(app.filesDir, "voce.tmp")
+            val archivio = File.createTempFile("voce-", ".tar.bz2", app.cacheDir)
+            val temp = File(app.filesDir, "voce-" + UUID.randomUUID().toString().take(8) + ".tmp")
+            val destinazione = cartella(app)
             try {
-                val conn = URL(URL_MODELLO).openConnection() as HttpURLConnection
+                val conn = apriHttps(URL_MODELLO)
                 try {
-                    conn.connectTimeout = 15_000
-                    conn.readTimeout = 30_000
-                    if (conn.responseCode !in 200..299) throw IOException("Download non riuscito (${conn.responseCode})")
-                    val totale = conn.contentLengthLong.coerceAtLeast(1L)
+                    val atteso = conn.contentLengthLong
+                    if (atteso > MAX_ARCHIVIO_BYTE) throw IOException("Il pacchetto della voce è troppo grande")
+                    val totale = atteso.coerceAtLeast(1L)
                     conn.inputStream.use { entrata ->
                         FileOutputStream(archivio).use { uscita ->
                             val buf = ByteArray(64 * 1024)
                             var letti = 0L
                             while (true) {
+                                currentCoroutineContext().ensureActive()
                                 val n = entrata.read(buf)
                                 if (n < 0) break
-                                uscita.write(buf, 0, n)
                                 letti += n
-                                progresso((letti.toFloat() / totale) * 0.9f)
+                                if (letti > MAX_ARCHIVIO_BYTE) throw IOException("Il pacchetto della voce è troppo grande")
+                                uscita.write(buf, 0, n)
+                                progresso((letti.toFloat() / totale).coerceIn(0f, 1f) * 0.9f)
                             }
+                            if (atteso > 0 && letti != atteso) throw IOException("Download della voce incompleto")
+                            uscita.fd.sync()
                         }
                     }
                 } finally {
                     conn.disconnect()
                 }
                 temp.deleteRecursively()
-                temp.mkdirs()
+                if (!temp.mkdirs()) throw IOException("Impossibile preparare la cartella della voce")
                 val radice = temp.canonicalPath + File.separator
+                var voci = 0
+                var scritti = 0L
                 TarArchiveInputStream(BZip2CompressorInputStream(BufferedInputStream(FileInputStream(archivio)))).use { tar ->
                     var voce = tar.nextEntry
                     while (voce != null) {
-                        val f = File(temp, voce.name)
-                        // Un archivio non deve poter scrivere fuori dalla cartella.
-                        if (!f.canonicalPath.startsWith(radice)) throw IOException("Archivio non valido")
-                        if (voce.isDirectory) f.mkdirs() else {
+                        currentCoroutineContext().ensureActive()
+                        if (++voci > MAX_VOCI_TAR) throw IOException("Archivio della voce non valido")
+                        val nome = voce.name
+                        val f = File(temp, nome).canonicalFile
+                        // Un archivio non deve poter scrivere fuori dalla cartella, ne' piazzare link.
+                        if (nome.isEmpty() || nome.startsWith("/") || '\\' in nome || '\u0000' in nome || !f.path.startsWith(radice)) {
+                            throw IOException("Archivio della voce non valido")
+                        }
+                        if (voce.isSymbolicLink || voce.isLink) throw IOException("Archivio della voce non valido")
+                        if (voce.isDirectory) {
+                            f.mkdirs()
+                        } else if (voce.isFile) {
                             f.parentFile?.mkdirs()
-                            FileOutputStream(f).use { tar.copyTo(it) }
+                            FileOutputStream(f).use { uscita ->
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    val n = tar.read(buf)
+                                    if (n < 0) break
+                                    scritti += n
+                                    if (scritti > MAX_ESTRATTI_BYTE) throw IOException("Archivio della voce troppo grande")
+                                    uscita.write(buf, 0, n)
+                                }
+                            }
+                        } else {
+                            throw IOException("Archivio della voce non valido")
                         }
                         voce = tar.nextEntry
                     }
                 }
+                // Il pacchetto deve contenere davvero modello, token e dati di eSpeak.
+                val nuova = File(temp, NOME)
+                val modelloOk = File(nuova, FILE_MODELLO).let { it.isFile && it.length() > (1L shl 20) }
+                val tokenOk = File(nuova, "tokens.txt").let { it.isFile && it.length() > 0L }
+                val espeakOk = File(nuova, "espeak-ng-data").let { d -> d.isDirectory && d.walkTopDown().any { it.isFile } }
+                if (!modelloOk || !tokenOk || !espeakOk) throw IOException("Il pacchetto scaricato non contiene la voce italiana")
                 progresso(0.97f)
-                cartella(app).deleteRecursively()
-                if (!temp.renameTo(cartella(app))) throw IOException("Impossibile installare la voce")
+                // Prima si mette da parte la voce vecchia; si cancella solo quando la nuova e' al suo posto.
+                app.filesDir.listFiles { f -> f.name.startsWith("voce-vecchia-") }?.forEach { it.deleteRecursively() }
+                val vecchia = File(app.filesDir, "voce-vecchia-" + UUID.randomUUID().toString().take(8))
+                val avevaVecchia = destinazione.exists() && destinazione.renameTo(vecchia)
+                if (!temp.renameTo(destinazione)) {
+                    if (avevaVecchia) vecchia.renameTo(destinazione)
+                    throw IOException("Impossibile installare la voce")
+                }
+                vecchia.deleteRecursively()
+                temp.deleteRecursively()
                 progresso(1f)
             } finally {
                 archivio.delete()

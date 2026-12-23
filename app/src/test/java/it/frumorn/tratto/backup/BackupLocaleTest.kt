@@ -202,6 +202,81 @@ class BackupLocaleTest {
         }
     }
 
+    @Test
+    fun manifestTroppoGrandeVieneRifiutato() {
+        val prima = archivioDiProva()
+        val dati = zip(
+            "manifest.json" to ByteArray(17 shl 20) { ' '.code.toByte() },
+            "tratto/indice.json" to indiceCon(indiceVuoto(), emptyList(), emptyList()).toString().toByteArray(),
+        )
+
+        val e = erroreDi { ripristina(dati, ModoRipristino.SOSTITUISCI) }
+
+        assertEquals(BackupLocale.NON_E_UN_BACKUP, e.message)
+        assertEquals(prima, File(radice, "indice.json").readText())
+        assertPulito()
+    }
+
+    @Test
+    fun notaConJsonTroppoGrandeSiSalta() {
+        val altro = File(tmp.root, "altro/tratto")
+        nota(altro, "aaaa", "A")
+        nota(altro, "bbbb", "B")
+        scriviIndice(altro, listOf(voce("aaaa", "A", 1), voce("bbbb", "B", 1)))
+        val dati = zip(
+            "manifest.json" to BackupLocale.manifest(2).toString().toByteArray(),
+            "tratto/indice.json" to File(altro, "indice.json").readBytes(),
+            "tratto/note/aaaa/nota.json" to File(altro, "note/aaaa/nota.json").readBytes(),
+            "tratto/note/aaaa/pagine/p1.tp" to "A".toByteArray(),
+            "tratto/note/bbbb/nota.json" to ByteArray(17 shl 20) { ' '.code.toByte() },
+        )
+
+        val r = ripristina(dati, ModoRipristino.SOSTITUISCI)
+
+        assertEquals(1, r.aggiunte)
+        assertEquals(1, r.saltate)
+        assertEquals(listOf("aaaa"), indice().elenco("note").map { it.id })
+        assertFalse(File(radice, "note/bbbb").exists())
+        assertPulito()
+    }
+
+    @Test
+    fun cartelleConIdNonValidiSiScartano() {
+        val altro = File(tmp.root, "altro/tratto")
+        nota(altro, "aaaa", "A")
+        nota(altro, "bbbb", "B")
+        scriviIndice(
+            altro,
+            listOf(voce("aaaa", "A", 10, cartella = "../fuori"), voce("bbbb", "B", 10, cartella = "buona")),
+            listOf(cartella("../fuori", "Cattiva"), cartella("buona", "Buona"), cartella("buona", "Doppia")),
+        )
+
+        val r = ripristina(backupDi(altro), ModoRipristino.SOSTITUISCI)
+
+        assertEquals(2, r.aggiunte)
+        assertEquals(1, r.cartelleAggiunte)
+        assertEquals(listOf("buona"), indice().elenco("cartelle").map { it.id })
+        assertNull(voceLocale("aaaa").testo("cartella"))
+        assertEquals("buona", voceLocale("bbbb").getString("cartella"))
+        assertFalse(File(tmp.root, "fuori").exists())
+        assertPulito()
+    }
+
+    @Test
+    fun esportaScartaCartelleConIdNonValidi() {
+        nota(radice, "aaaa", "A")
+        scriviIndice(
+            radice,
+            listOf(voce("aaaa", "A", 10, cartella = "../fuori")),
+            listOf(cartella("../fuori", "Cattiva"), cartella("buona", "Buona")),
+        )
+
+        val voci = vociZip(esportaPubblico())
+        val indice = JSONObject(String(voci.getValue("tratto/indice.json")))
+
+        assertEquals(listOf("buona"), indice.elenco("cartelle").map { it.id })
+    }
+
     // ------------------------------------------------------------ UNISCI
 
     @Test

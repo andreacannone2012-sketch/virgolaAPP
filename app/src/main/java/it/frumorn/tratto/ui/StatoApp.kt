@@ -174,8 +174,12 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
         Pennelli.sensibilita = preferenze.sensibilita
     }
 
+    private var caricamentoIndice: Job? = null
+
+    /** Un solo caricamento alla volta: MainActivity e la prima schermata possono chiederlo quasi insieme. */
     fun caricaIndice() {
-        scope.launch {
+        if (caricamentoIndice?.isActive == true) return
+        caricamentoIndice = scope.launch {
             withContext(Dispatchers.IO) { archivio.caricaIndice(); archivio.svuotaScaduti() }
             indiceCaricato = true
             rigeneraAnteprimeMancanti()

@@ -34,7 +34,13 @@ class PdfSfondo(file: File, private val pronto: () -> Unit, private val errorePa
         data class Esterno(val uri: Uri) : Collegamento
     }
     private val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    private val renderer = PdfRenderer(fd)
+    private val renderer: PdfRenderer = try {
+        PdfRenderer(fd)
+    } catch (e: Exception) {
+        // Se il PDF non si apre il descrittore va chiuso subito, altrimenti resta aperto fino alla GC.
+        runCatching { fd.close() }
+        throw e
+    }
     private val esecutore = Executors.newSingleThreadExecutor { r -> Thread(r, "tratto-pdf").apply { priority = Thread.NORM_PRIORITY - 1 } }
     private val inCorso = HashSet<String>()
     /** Ultimo istante in cui una chiave mancante e' stata chiesta dal disegno: se e' passato troppo, nessuno la guarda piu'. */
@@ -42,7 +48,8 @@ class PdfSfondo(file: File, private val pronto: () -> Unit, private val errorePa
     private val prefisso = file.absolutePath + "@" + file.lastModified() + "/"
     @Volatile private var chiuso = false
 
-    val pagine: Int get() = renderer.pageCount
+    val pagine: Int
+        get() = runCatching { if (chiuso) 0 else renderer.pageCount }.getOrDefault(0)
 
     private fun chiave(pagina: Int, gradino: Int) = "$prefisso$pagina/$gradino"
 
@@ -58,7 +65,7 @@ class PdfSfondo(file: File, private val pronto: () -> Unit, private val errorePa
         runCatching {
             esecutore.execute {
                 val risultato = runCatching { cercaCollegamento(pagina, x, y) }.getOrNull()
-                if (!chiuso) pronto(risultato)
+                if (!chiuso) runCatching { pronto(risultato) }
             }
         }
     }
@@ -100,6 +107,7 @@ class PdfSfondo(file: File, private val pronto: () -> Unit, private val errorePa
 
     /** Restituisce subito l'immagine migliore disponibile e, se serve, ne chiede una piu' nitida. */
     fun immagine(pagina: Int, larghezzaPx: Int): Bitmap? {
+        if (chiuso) return null
         val gradino = gradino(larghezzaPx)
         val esatta = chiave(pagina, gradino)
         cache.get(esatta)?.let { return it }
@@ -115,54 +123,62 @@ class PdfSfondo(file: File, private val pronto: () -> Unit, private val errorePa
     }
 
     private fun richiedi(pagina: Int, larghezza: Int, chiave: String) {
+        if (chiuso) return
         synchronized(inCorso) { if (!inCorso.add(chiave)) return }
-        esecutore.execute {
-            try {
-                if (chiuso) return@execute
-                // Durante uno zoom o uno scorrimento veloce si accodano molte scale che non servono piu'.
-                // Chi ha chiesto la pagina non ha ancora ricevuto nulla: si avvisa la vista perche' ridisegni e richieda di nuovo,
-                // altrimenti la pagina resterebbe bianca finche' l'utente non tocca lo schermo.
-                val chiesta = ultimaRichiesta[chiave] ?: return@execute
-                if (SystemClock.uptimeMillis() - chiesta > SCADENZA_RICHIESTA_MS) {
-                    pronto()
-                    return@execute
-                }
-                val bmp = renderer.openPage(pagina).use { p ->
-                    val h = (larghezza.toFloat() * p.height / p.width).toInt().coerceAtLeast(1)
-                    Bitmap.createBitmap(larghezza, h, Bitmap.Config.ARGB_8888).also {
-                        it.eraseColor(Color.WHITE)
-                        p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        val avviato = runCatching {
+            esecutore.execute {
+                try {
+                    if (chiuso) return@execute
+                    // Durante uno zoom o uno scorrimento veloce si accodano molte scale che non servono piu'.
+                    // Chi ha chiesto la pagina non ha ancora ricevuto nulla: si avvisa la vista perche' ridisegni e richieda di nuovo,
+                    // altrimenti la pagina resterebbe bianca finche' l'utente non tocca lo schermo.
+                    val chiesta = ultimaRichiesta[chiave] ?: return@execute
+                    if (SystemClock.uptimeMillis() - chiesta > SCADENZA_RICHIESTA_MS) {
+                        if (!chiuso) runCatching { pronto() }
+                        return@execute
                     }
+                    val bmp = renderer.openPage(pagina).use { p ->
+                        val h = (larghezza.toFloat() * p.height / p.width).toInt().coerceAtLeast(1)
+                        Bitmap.createBitmap(larghezza, h, Bitmap.Config.ARGB_8888).also {
+                            it.eraseColor(Color.WHITE)
+                            p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        }
+                    }
+                    if (!chiuso) cache.put(chiave, bmp)
+                    ultimaRichiesta.remove(chiave)
+                    if (!chiuso) runCatching { pronto() }
+                } catch (_: Exception) {
+                    // La pagina non si riesce a disegnare: chi mostra il PDF può spiegarlo invece di attendere all'infinito.
+                    if (!chiuso) runCatching { errorePagina(pagina) }
+                } finally {
+                    synchronized(inCorso) { inCorso.remove(chiave) }
                 }
-                if (!chiuso) cache.put(chiave, bmp)
-                ultimaRichiesta.remove(chiave)
-                pronto()
-            } catch (_: Exception) {
-                // La pagina non si riesce a disegnare: chi mostra il PDF può spiegarlo invece di attendere all'infinito.
-                if (!chiuso) runCatching { errorePagina(pagina) }
-            } finally {
-                synchronized(inCorso) { inCorso.remove(chiave) }
             }
+        }.isSuccess
+        if (!avviato) {
+            // Il renderer e' stato chiuso mentre si chiedeva l'immagine: nessun crash, si riprova alla riapertura.
+            synchronized(inCorso) { inCorso.remove(chiave) }
+            ultimaRichiesta.remove(chiave)
         }
     }
 
+    /** Chiude renderer e descrittore una volta sola, anche se chiamata da piu' thread insieme. */
+    @Synchronized
     override fun close() {
         if (chiuso) return
         chiuso = true
         // Le immagini di questo PDF non servono piu': si liberano subito invece di aspettare che la cache le scarti.
         cache.snapshot().keys.filter { it.startsWith(prefisso) }.forEach { cache.remove(it) }
         ultimaRichiesta.clear()
-        // Esegui la pulizia immediatamente se l'executor e' gia' chiuso, altrimenti fallo in modo sicuro.
-        if (esecutore.isShutdown) {
+        synchronized(inCorso) { inCorso.clear() }
+        // La chiusura vera avviene sull'executor dopo le richieste gia' in coda (che vedono "chiuso" e escono subito).
+        val chiudi = Runnable {
             runCatching { renderer.close() }
             runCatching { fd.close() }
-        } else {
-            esecutore.execute {
-                runCatching { renderer.close() }
-                runCatching { fd.close() }
-            }
-            esecutore.shutdown()
         }
+        val inviata = runCatching { esecutore.execute(chiudi) }.isSuccess
+        if (!inviata) chiudi.run()
+        esecutore.shutdown()
     }
 
     companion object {

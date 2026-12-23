@@ -30,7 +30,7 @@ internal fun pianificaUnione(
     stessoContenuto: (idLocale: String, idBackup: String) -> Boolean,
     nuovoId: () -> String = { Archivio.nuovoId() },
 ): Piano {
-    val cartelle = locale.elenco("cartelle").toMutableList()
+    val cartelle = locale.elenco("cartelle").filter { ID_VALIDO.matches(it.id) }.distinctBy { it.id }.toMutableList()
     val idCartelle = cartelle.mapTo(HashSet()) { it.id }
     val perNome = cartelle.filter { chiaveNome(it).isNotEmpty() }.associateBy { chiaveNome(it) }
     val rimappa = HashMap<String, String>()
@@ -55,7 +55,7 @@ internal fun pianificaUnione(
         return v
     }
 
-    val noteLocali = locale.elenco("note")
+    val noteLocali = locale.elenco("note").filter { ID_VALIDO.matches(it.id) }.distinctBy { it.id }
     val idLocali = noteLocali.mapTo(HashSet()) { it.id }
     val perIdBackup = sorgente.note.associateBy { it.id }
     val usati = HashSet(idLocali).apply { addAll(perIdBackup.keys) }

@@ -1,6 +1,7 @@
 package it.frumorn.tratto.lezione
 
 import android.content.Context
+import it.frumorn.tratto.data.scriviAtomico
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -22,6 +23,8 @@ class Ripasso(@Suppress("UNUSED_PARAMETER") contesto: Context, radice: File) {
 
     private companion object {
         const val GIORNO = 86_400_000L
+        /** Oltre questa dimensione il file di stato e' rovinato: si ignora invece di leggere tutto in memoria. */
+        const val MAX_BYTE = 8L shl 20
         /** Giorni di attesa per scatola: dopo una risposta giusta la carta torna sempre piu' tardi. */
         val INTERVALLI = longArrayOf(0, 1, 3, 7, 16, 35)
     }
@@ -39,9 +42,11 @@ class Ripasso(@Suppress("UNUSED_PARAMETER") contesto: Context, radice: File) {
         Carta("${l.id}:$sigla", l.titolo, fronte, retro, b.esempio?.takeIf { it.isNotBlank() && b.tipo == "def" })
     }
 
+    @Synchronized
     private fun leggi(): MutableMap<String, Pair<Int, Long>> {
         val m = HashMap<String, Pair<Int, Long>>()
         runCatching {
+            if (file.length() > MAX_BYTE) return m
             val o = JSONObject(file.readText())
             for (k in o.keys()) { val a = o.getJSONArray(k); m[k] = a.getInt(0) to a.getLong(1) }
         }
@@ -70,9 +75,8 @@ class Ripasso(@Suppress("UNUSED_PARAMETER") contesto: Context, radice: File) {
             stato[c.id] = nuova to (if (e == Esito.NON_LA_SO) ora else ora + INTERVALLI[nuova] * GIORNO)
             val o = JSONObject()
             for ((k, v) in stato) o.put(k, JSONArray().put(v.first).put(v.second))
-            val temp = File(file.parentFile, "ripasso.tmp")
-            temp.writeText(o.toString())
-            temp.renameTo(file)
+            // Scrittura atomica con nome temporaneo univoco: un'interruzione non lascia lo stato a meta'.
+            scriviAtomico(file, o.toString().toByteArray(Charsets.UTF_8))
         }
         Unit
     }

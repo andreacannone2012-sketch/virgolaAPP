@@ -75,6 +75,12 @@ object BackupLocale {
     private const val CONTROLLO_SPAZIO = 8L shl 20
 
     /**
+     * Tetri di sicurezza per i JSON letti da un backup (manifest, indice, nota): uno zip costruito ad
+     * arte potrebbe contenere un documento enorme e far esaurire la memoria durante la lettura.
+     */
+    private const val MAX_JSON_BYTE = 16L shl 20
+
+    /**
      * Tetti alla dimensione una volta decompresso: uno zip costruito ad arte puo' essere piccolo e occupare
      * tutto lo spazio del dispositivo. Un singolo file (un PDF molto grande) sta comunque ampiamente sotto.
      */
@@ -134,10 +140,10 @@ object BackupLocale {
             .distinctBy { it.id }
         if (soloNota != null && note.isEmpty()) return note
         val cartelle = if (soloNota == null) {
-            indice.elenco("cartelle")
+            indice.elenco("cartelle").filter { ID_VALIDO.matches(it.id) }.distinctBy { it.id }
         } else {
             val c = note[0].testo("cartella")
-            indice.elenco("cartelle").filter { it.id == c }
+            indice.elenco("cartelle").filter { it.id == c && ID_VALIDO.matches(it.id) }
         }
 
         val zip = ZipOutputStream(BufferedOutputStream(out, BUFFER))
@@ -280,7 +286,10 @@ object BackupLocale {
         val cartelle: List<JSONObject>,
         val saltate: Int,
     ) {
-        fun cartellaNota(id: String) = File(cartella, "note/$id")
+        fun cartellaNota(id: String): File {
+            require(ID_VALIDO.matches(id)) { "Id nota non valido: $id" }
+            return File(cartella, "note/$id")
+        }
     }
 
     /** Controlla manifest, versioni e indice di un backup estratto in [estratto]. */
@@ -307,12 +316,12 @@ object BackupLocale {
             if (nota.optInt("versione", 1) > VERSIONE_NOTA) throw BackupNonValido(PIU_RECENTE)
             note += n
         }
-        val cartelle = indice.elenco("cartelle").filter { it.id.isNotEmpty() }.distinctBy { it.id }
+        val cartelle = indice.elenco("cartelle").filter { ID_VALIDO.matches(it.id) }.distinctBy { it.id }
         return Sorgente(tratto, indice, note, cartelle, saltate)
     }
 
     private fun leggiJson(f: File): JSONObject? {
-        if (!f.isFile) return null
+        if (!f.isFile || f.length() > MAX_JSON_BYTE) return null
         return try { JSONObject(f.readText()) } catch (_: JSONException) { null }
     }
 

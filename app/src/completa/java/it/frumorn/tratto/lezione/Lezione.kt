@@ -119,7 +119,12 @@ data class Lezione(
     }
 
     companion object {
-        fun nuovoId(): String = System.currentTimeMillis().toString(36) + (0..999).random().toString(36)
+        /** Id ammessi nel nome del file: niente separatori o ".." (come Archivio). */
+        private val ID_VALIDO = Regex("[A-Za-z0-9_-]{1,64}")
+
+        fun idValido(id: String): Boolean = ID_VALIDO.matches(id)
+
+        fun nuovoId(): String = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
 
         /** Un passo come lo manda il server (anche a flusso): la frase da dire e i blocchi da scrivere. */
         internal fun passoDa(p: JSONObject): Passo? {
@@ -204,13 +209,13 @@ data class Lezione(
                 for (i in 0 until a.length()) a.optString(i, "").takeIf { it.isNotBlank() }?.let { spunti += it }
             }
             return Lezione(
-                id = o.optString("id", "").ifBlank { nuovoId() },
+                id = o.optString("id", "").takeIf { idValido(it) } ?: nuovoId(),
                 titolo = o.optString("title", "").ifBlank { "Lezione" },
                 domanda = o.optString("domanda", domandaPredefinita),
                 creata = o.optLong("creata", System.currentTimeMillis()),
                 passi = passi,
                 spunti = spunti.take(3),
-                note = o.optJSONArray("note")?.let { a -> (0 until a.length()).map { a.optString(it, "") }.filter { it.isNotBlank() } }.orEmpty(),
+                note = o.optJSONArray("note")?.let { a -> (0 until a.length()).map { a.optString(it, "") }.filter { idValido(it) } }.orEmpty(),
                 annotazioni = o.optJSONArray("ann")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Annotazione::daJson) } }.orEmpty(),
             )
         }

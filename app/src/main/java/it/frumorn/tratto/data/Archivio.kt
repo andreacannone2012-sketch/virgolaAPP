@@ -1,20 +1,15 @@
 package it.frumorn.tratto.data
 
 import android.content.Context
-import android.util.JsonReader
-import android.util.JsonToken
-import android.util.JsonWriter
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.io.StringReader
-import java.io.StringWriter
 import java.util.UUID
 
 /**
@@ -39,29 +34,18 @@ class Archivio(
     val radice: File,
     /** Cartella per i file temporanei (la cacheDir), usata dal ripristino dei backup. */
     val temporanei: File,
-    scope: CoroutineScope? = null,
+    /** Conservato per compatibilità: l'indice viene scritto subito a ogni modifica. */
+    @Suppress("UNUSED_PARAMETER") scope: CoroutineScope? = null,
 ) {
-    /** Scope per il debounce del salvataggio indici (se null, il salvataggio è sincrono). */
-    private val scope = scope
-
-    /** Job per il debounce del salvataggio indici. */
-    private var salvataggioJob: Job? = null
-
-    /** Salva l'indice su disco con debounce (2 secondi di inattività). Richiede lo scope. */
+    /**
+     * Scrive subito l'indice su disco. Prima c'era un ritardo di due secondi con un job in background:
+     * se il processo moriva nel frattempo (o il ripristino scambiava l'archivio) si potevano perdere
+     * note nuove, rinomine o spostamenti. L'indice è piccolo e le scritture avvengono gia' fuori dal
+     * thread principale; la scrittura atomica lo rende sicuro anche in caso di interruzione.
+     */
+    @Synchronized
     private fun salvaIndiceDebounced() {
-        if (scope == null) {
-            salvaIndice()
-            return
-        }
-        indiceModificato = true
-        salvataggioJob?.cancel()
-        salvataggioJob = scope.launch {
-            kotlinx.coroutines.delay(2000)
-            if (indiceModificato) {
-                indiceModificato = false
-                salvaIndice()
-            }
-        }
+        salvaIndice()
     }
 
     constructor(context: Context) : this(
@@ -89,9 +73,6 @@ class Archivio(
 
     @Volatile private var caricato = false
 
-    /** Flag per sapere se c'e' una modifica in codice da salvare (debounce). */
-    @Volatile private var indiceModificato = false
-
     @Synchronized
     fun caricaIndice() {
         if (caricato) return
@@ -99,7 +80,10 @@ class Archivio(
         recuperaScambioInterrotto()
         val copia = File(fileIndice.path + ".bak")
         if (!fileIndice.exists() && !copia.exists()) return
-        val (note, cartelle) = leggiIndiceSicuro()
+        val (noteLette, cartelleLette) = leggiIndiceSicuro()
+        // Un indice manomesso non deve mai far finire un id (o un percorso) dentro i nomi dei file.
+        val cartelle = cartelleLette.filter { idSicuro(it.id) }.distinctBy { it.id }
+        val note = noteLette.filter { idSicuro(it.id) }.distinctBy { it.id }
         _cartelle.value = cartelle
         val (nelCestino, vive) = note.partition { it.eliminata > 0 }
         _note.value = vive.sortedByDescending { it.modificata }
@@ -114,6 +98,11 @@ class Archivio(
     private fun leggiIndiceSicuro(): Pair<List<NotaInfo>, List<Cartella>> {
         for (f in listOf(fileIndice, File(fileIndice.path + ".bak"))) {
             if (!f.exists()) continue
+            if (f.length() > MAX_INDICE_BYTE) {
+                android.util.Log.e("Archivio", "Indice troppo grande: ${f.name}")
+                if (f == fileIndice) fileIndice.renameTo(File(fileIndice.path + ".corrotto"))
+                continue
+            }
             try {
                 return leggiIndice(f.readText())
             } catch (e: Exception) {
@@ -121,7 +110,7 @@ class Archivio(
                 if (f == fileIndice) fileIndice.renameTo(File(fileIndice.path + ".corrotto"))
             }
         }
-        val note = cartellaNote.listFiles()?.filter { it.isDirectory && File(it, "nota.json").exists() }?.mapNotNull { d ->
+        val note = cartellaNote.listFiles()?.filter { it.isDirectory && idSicuro(it.name) && File(it, "nota.json").exists() }?.mapNotNull { d ->
             runCatching {
                 val elenco = pagine(d.name)
                 val t = File(d, "nota.json").lastModified()
@@ -135,7 +124,10 @@ class Archivio(
         return note to emptyList()
     }
 
-    fun cartellaNota(id: String) = File(cartellaNote, id)
+    fun cartellaNota(id: String): File {
+        require(idSicuro(id)) { "Id nota non valido" }
+        return File(cartellaNote, id)
+    }
     fun fileAnteprima(id: String) = File(cartellaNota(id), "anteprima.webp")
     fun filePdf(id: String) = File(cartellaNota(id), "allegato.pdf")
 
@@ -165,8 +157,12 @@ class Archivio(
     }
 
     /** File di un'immagine della nota; [file] e' il percorso relativo salvato nell'oggetto. */
-    fun fileImmagine(notaId: String, file: String) = File(cartellaNota(notaId), file)
+    fun fileImmagine(notaId: String, file: String): File {
+        require(FormatoOggetti.fileValido(file)) { "Percorso immagine non valido: $file" }
+        return File(cartellaNota(notaId), file)
+    }
 
+    @Synchronized
     fun nuovaNota(sfondo: Sfondo, cartellaId: String?, titolo: String = "", copertina: Boolean = false): NotaInfo {
         val ora = System.currentTimeMillis()
         val info = NotaInfo(
@@ -183,12 +179,15 @@ class Archivio(
      * Mette nell'indice una nota preparata altrove, con il suo id: la nota rapida esiste solo in
      * memoria finche' non si scrive il primo tratto. Le pagine le salva poi il suo Documento.
      */
+    @Synchronized
     fun aggiungiNota(info: NotaInfo) {
+        require(idSicuro(info.id)) { "Id nota non valido" }
         _note.update { l -> listOf(info) + l.filter { it.id != info.id } }
         salvaIndiceDebounced()
     }
 
     /** Crea una nota a partire da un PDF: una pagina di Tratto per ogni pagina del PDF. */
+    @Synchronized
     fun notaDaPdf(titolo: String, copiaPdf: (File) -> Unit, pagine: List<Pair<Float, Float>>): NotaInfo {
         val ora = System.currentTimeMillis()
         val id = nuovoId()
@@ -209,6 +208,7 @@ class Archivio(
      * Gli appunti di un libro (una nota da PDF): se non ci sono ancora si creano, con una pagina a righe per ogni
      * pagina del libro e della stessa altezza. I due collegamenti (libro -> appunti e appunti -> libro) stanno nell'indice.
      */
+    @Synchronized
     fun appuntiDelLibro(libroId: String): NotaInfo? {
         val libro = _note.value.firstOrNull { it.id == libroId } ?: return null
         if (!libro.conPdf) return null
@@ -223,12 +223,15 @@ class Archivio(
         return info
     }
 
+    @Synchronized
     fun pagine(notaId: String): List<Pagina> {
+        if (!idSicuro(notaId)) return emptyList()
         val f = File(cartellaNota(notaId), "nota.json")
-        if (!f.exists()) return emptyList()
+        if (!f.exists() || f.length() > MAX_NOTA_BYTE) return emptyList()
         return leggiPagine(f.readText())
     }
 
+    @Synchronized
     fun salvaPagine(notaId: String, pagine: List<Pagina>) {
         scriviAtomico(File(cartellaNota(notaId), "nota.json"), scriviPagine(pagine).toByteArray())
         // Ordine e composizione della nota possono essere cambiati: nessuna miniatura precedente e' affidabile.
@@ -237,6 +240,7 @@ class Archivio(
         aggiorna(notaId) { it.copy(pagine = pagine.size) }
     }
 
+    @Synchronized
     fun tratti(notaId: String, paginaId: String): MutableList<Tratto> {
         val f = filePagina(notaId, paginaId)
         return try {
@@ -249,12 +253,14 @@ class Archivio(
         }
     }
 
+    @Synchronized
     fun salvaTratti(notaId: String, paginaId: String, tratti: List<Tratto>) {
         FormatoPagina.scrivi(filePagina(notaId, paginaId), tratti)
         invalidaMiniaturaPagina(notaId, paginaId)
         tocca(notaId)
     }
 
+    @Synchronized
     fun eliminaPagina(notaId: String, paginaId: String) {
         filePagina(notaId, paginaId).delete()
         fileOggetti(notaId, paginaId).delete()
@@ -262,6 +268,7 @@ class Archivio(
     }
 
     /** Cancella i file delle pagine che non fanno piu' parte della nota. */
+    @Synchronized
     fun pagineOrfane(notaId: String, vive: Set<String>) {
         File(cartellaNota(notaId), "pagine").listFiles()?.forEach { f ->
             if (f.name.endsWith(".tp") && f.nameWithoutExtension !in vive) f.delete()
@@ -277,6 +284,7 @@ class Archivio(
      * la pagina ha solo tratti. Un file illeggibile si tratta come vuoto (e resta li' finche' la pagina
      * non cambia), per non bloccare l'apertura della nota.
      */
+    @Synchronized
     fun oggetti(notaId: String, paginaId: String): MutableList<Oggetto> {
         val f = fileOggetti(notaId, paginaId)
         if (!f.exists()) return mutableListOf()
@@ -289,6 +297,7 @@ class Archivio(
     }
 
     /** Salva gli oggetti di una pagina; senza oggetti il file si toglie, cosi' la pagina resta come prima. */
+    @Synchronized
     fun salvaOggetti(notaId: String, paginaId: String, oggetti: List<Oggetto>) {
         val f = fileOggetti(notaId, paginaId)
         if (oggetti.isEmpty()) f.delete() else scriviAtomico(f, FormatoOggetti.scrivi(oggetti).toByteArray())
@@ -300,17 +309,23 @@ class Archivio(
      * Scrive una nuova immagine nella nota con [scrivi] e restituisce il percorso da mettere
      * nell'oggetto. Le immagini non si modificano mai: una copia o un ridimensionamento usano lo stesso file.
      */
+    @Synchronized
     fun salvaImmagine(notaId: String, estensione: String = "webp", scrivi: (java.io.OutputStream) -> Unit): String {
-        val relativo = "immagini/${nuovoId()}.$estensione"
+        val ext = estensione.lowercase().takeIf { it in setOf("webp", "png", "jpg") } ?: "webp"
+        val relativo = "immagini/${nuovoId()}.$ext"
         val f = File(cartellaNota(notaId), relativo)
         f.parentFile?.mkdirs()
         val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.outputStream().use { out ->
-            scrivi(out)
-            out.flush()
-            out.fd.sync()
+        try {
+            tmp.outputStream().use { out ->
+                scrivi(out)
+                out.flush()
+                out.fd.sync()
+            }
+            if (!tmp.renameTo(f)) throw IOException("Impossibile salvare l'immagine")
+        } finally {
+            tmp.delete()
         }
-        if (!tmp.renameTo(f)) { tmp.delete(); throw IOException("Impossibile salvare l'immagine") }
         return relativo
     }
 
@@ -318,6 +333,7 @@ class Archivio(
      * Cancella le immagini che nessuna pagina usa piu'. Si chiama alla chiusura della nota: finche' e'
      * aperta, "annulla" puo' riportare in vita un'immagine tolta.
      */
+    @Synchronized
     fun immaginiOrfane(notaId: String) {
         val presenti = File(cartellaNota(notaId), "immagini").listFiles() ?: return
         val usate = HashSet<String>()
@@ -333,6 +349,7 @@ class Archivio(
      * Il testo di tutte le caselle di testo della nota, pagina per pagina e nell'ordine in cui sono
      * disegnate, separate da una riga vuota. Serve a chi indicizza o copia altrove il contenuto delle note.
      */
+    @Synchronized
     fun testoNota(notaId: String): String =
         pagine(notaId).flatMap { p -> oggetti(notaId, p.id).filterIsInstance<Testo>() }
             .map { it.contenuto.testoSemplice.trim() }
@@ -340,6 +357,7 @@ class Archivio(
             .joinToString("\n\n")
 
     /** Testo cercabile della nota (scrittura a mano trascritta + caselle di testo): prima riga = chi l'ha prodotto, il resto il testo. */
+    @Synchronized
     fun leggiRicerca(id: String): Pair<String, String>? {
         val f = File(cartellaNota(id), "ricerca.txt")
         if (!f.exists()) return null
@@ -348,22 +366,28 @@ class Archivio(
         return if (a < 0) null else righe.substring(0, a) to righe.substring(a + 1)
     }
 
+    @Synchronized
     fun salvaRicerca(id: String, stamp: String, testo: String) {
         if (!cartellaNota(id).isDirectory) return
         scriviAtomico(File(cartellaNota(id), "ricerca.txt"), (stamp + "\n" + testo).toByteArray())
     }
 
+    @Synchronized
     fun rinomina(id: String, titolo: String) = aggiorna(id) { it.copy(titolo = titolo) }
+    @Synchronized
     fun preferita(id: String, si: Boolean) = aggiorna(id) { it.copy(preferita = si) }
+    @Synchronized
     fun inLibri(id: String, si: Boolean) = aggiorna(id) { it.copy(inLibri = si) }
 
     /** Sposta una nota in un notebook. Gli appunti collegati a un libro restano nel loro libro. */
+    @Synchronized
     fun sposta(id: String, cartellaId: String?) {
         if (_note.value.firstOrNull { it.id == id }?.libroId != null) return
         aggiorna(id) { it.copy(cartellaId = cartellaId) }
     }
 
     /** Segna la nota come modificata e la porta in cima alla libreria. */
+    @Synchronized
     fun tocca(id: String) {
         val ora = System.currentTimeMillis()
         _note.update { lista ->
@@ -374,19 +398,23 @@ class Archivio(
     }
 
     /** Cancella le note per sempre (anche dal cestino). Per mandarle nel cestino c'e' [nelCestino]. */
+    @Synchronized
     fun elimina(ids: Set<String>) {
+        val validi = ids.filter { idSicuro(it) }.toSet()
+        if (validi.isEmpty()) return
         // Le note collegate (appunti di un libro, libro degli appunti) restano, ma senza il collegamento col libro che non c'e' piu'.
         fun scollega(n: NotaInfo) = n.copy(
-            libroId = n.libroId?.takeIf { it !in ids },
-            appuntiId = n.appuntiId?.takeIf { it !in ids },
+            libroId = n.libroId?.takeIf { it !in validi },
+            appuntiId = n.appuntiId?.takeIf { it !in validi },
         )
-        _note.update { l -> l.filter { it.id !in ids }.map(::scollega) }
-        _cestino.update { l -> l.filter { it.id !in ids }.map(::scollega) }
+        _note.update { l -> l.filter { it.id !in validi }.map(::scollega) }
+        _cestino.update { l -> l.filter { it.id !in validi }.map(::scollega) }
         salvaIndiceDebounced()
-        ids.forEach { cartellaNota(it).deleteRecursively() }
+        validi.forEach { cartellaNota(it).deleteRecursively() }
     }
 
     /** Toglie le note dalla libreria senza cancellarle: si recuperano con [ripristina] per [Cestino.GIORNI] giorni. */
+    @Synchronized
     fun nelCestino(ids: Set<String>, ora: Long = System.currentTimeMillis()) {
         // Gli appunti collegati a un libro non si eliminano dalla libreria: si gestiscono dal libro.
         val tolte = _note.value.filter { it.id in ids && !it.copertina && it.libroId == null }
@@ -398,6 +426,7 @@ class Archivio(
     }
 
     /** Rimette le note nella libreria. Se il loro notebook nel frattempo non c'e' piu', tornano sciolte. */
+    @Synchronized
     fun ripristina(ids: Set<String>) {
         val rimesse = _cestino.value.filter { it.id in ids }
         if (rimesse.isEmpty()) return
@@ -418,14 +447,17 @@ class Archivio(
         salvaIndiceDebounced()
     }
 
+    @Synchronized
     fun svuotaCestino() = elimina(_cestino.value.mapTo(HashSet()) { it.id })
 
     /** Cancella per sempre le note nel cestino da piu' di [Cestino.GIORNI] giorni. */
+    @Synchronized
     fun svuotaScaduti(ora: Long = System.currentTimeMillis()) {
         val scadute = _cestino.value.filter { Cestino.scaduta(it.eliminata, ora) }.mapTo(HashSet()) { it.id }
         if (scadute.isNotEmpty()) elimina(scadute)
     }
 
+    @Synchronized
     fun nuovaCartella(nome: String, colore: Int, sfondo: Sfondo? = null): Cartella {
         val c = Cartella(nuovoId(), nome, colore, sfondo)
         _cartelle.update { it + c }
@@ -434,11 +466,13 @@ class Archivio(
     }
 
     /** Scegli se il notebook mostra la copertina disegnata a mano o quella generata. */
+    @Synchronized
     fun usaCopertinaDisegnata(id: String, si: Boolean) {
         _cartelle.update { l -> l.map { if (it.id == id) it.copy(copertinaDisegnata = si) else it } }
         salvaIndiceDebounced()
     }
 
+    @Synchronized
     fun rinominaCartella(id: String, nome: String) {
         _cartelle.update { l -> l.map { if (it.id == id) it.copy(nome = nome) else it } }
         salvaIndiceDebounced()
@@ -448,11 +482,13 @@ class Archivio(
     fun copertinaDi(cartellaId: String): NotaInfo? = _note.value.find { it.copertina && it.cartellaId == cartellaId }
 
     /** Porta il notebook in cima all'elenco (l'ordine delle cartelle e' quello dell'indice). */
+    @Synchronized
     fun cartellaInAlto(id: String) {
         _cartelle.update { l -> l.find { it.id == id }?.let { c -> listOf(c) + l.filter { it.id != id } } ?: l }
         salvaIndiceDebounced()
     }
 
+    @Synchronized
     fun eliminaCartella(id: String) {
         // La copertina ha senso solo dentro il suo notebook: si sposta nel cestino, da dove si puo' recuperare.
         val nomeCartella = _cartelle.value.find { it.id == id }?.nome
@@ -507,12 +543,14 @@ class Archivio(
     private fun salvaIndice() {
         // Copia di sicurezza dell'indice precedente: se il nuovo si rovina, si riparte da quella.
         if (fileIndice.exists()) runCatching { fileIndice.copyTo(File(fileIndice.path + ".bak"), overwrite = true) }
-        scriviAtomico(fileIndice, scriviIndice(_note.value + _cestino.value, _cartelle.value).toByteArray())
+        val note = (_note.value + _cestino.value).filter { idSicuro(it.id) }
+        val cartelle = _cartelle.value.filter { idSicuro(it.id) }
+        scriviAtomico(fileIndice, scriviIndice(note, cartelle).toByteArray())
     }
 
-    /** Forza il salvataggio immediato dell'indice (es. prima di backup). */
+    /** Salva l'indice adesso (l'indice viene comunque scritto a ogni modifica). */
+    @Synchronized
     fun salvaIndiceOra() {
-        salvataggioJob?.cancel()
         salvaIndice()
     }
 
@@ -523,158 +561,118 @@ class Archivio(
         /** Id ammessi nei nomi dei file: lettere, cifre, - e _ (niente / ne' punti, quindi niente percorsi). */
         private val ID_SICURO = Regex("[A-Za-z0-9_-]{1,64}")
 
+        /** Tetti di lettura per i JSON dell'archivio: un file rovinato o enorme non deve esaurire la memoria. */
+        private const val MAX_INDICE_BYTE = 32L shl 20
+        private const val MAX_NOTA_BYTE = 8L shl 20
+
         fun idSicuro(id: String): Boolean = ID_SICURO.matches(id)
 
         fun nuovoId(): String = UUID.randomUUID().toString().replace("-", "").take(16)
 
+        // L'indice e le pagine si scrivono con org.json (gia' usato da FormatoOggetti): funziona uguale su
+        // Android e nei test JVM, cosi' la serializzazione dell'archivio si puo' provare davvero.
+
         fun scriviIndice(note: List<NotaInfo>, cartelle: List<Cartella>): String {
-            val sw = StringWriter()
-            JsonWriter(sw).use { w ->
-                w.beginObject()
-                w.name("versione").value(1)
-                w.name("cartelle").beginArray()
-                for (c in cartelle) {
-                    w.beginObject().name("id").value(c.id).name("nome").value(c.nome).name("colore").value(c.colore.toLong())
-                        .also { w -> if (c.sfondo != null) w.name("sfondo").value(c.sfondo.name) }
-                        .also { w -> if (c.copertinaDisegnata) w.name("disegnata").value(true) }.endObject()
-                }
-                w.endArray()
-                w.name("note").beginArray()
-                for (n in note) {
-                    w.beginObject()
-                    w.name("id").value(n.id)
-                    w.name("titolo").value(n.titolo)
-                    if (n.cartellaId != null) w.name("cartella").value(n.cartellaId)
-                    w.name("creata").value(n.creata)
-                    w.name("modificata").value(n.modificata)
-                    w.name("preferita").value(n.preferita)
-                    w.name("pagine").value(n.pagine.toLong())
-                    w.name("sfondo").value(n.sfondo.name)
-                    w.name("pdf").value(n.conPdf)
-                    if (n.copertina) w.name("copertina").value(true)
-                    if (n.eliminata > 0) w.name("eliminata").value(n.eliminata)
-                    n.libroId?.let { w.name("libro").value(it) }
-                    n.appuntiId?.let { w.name("appunti").value(it) }
-                    if (n.inLibri) w.name("inLibri").value(true)
-                    w.endObject()
-                }
-                w.endArray()
-                w.endObject()
+            val aCartelle = JSONArray()
+            for (c in cartelle) {
+                val o = JSONObject()
+                o.put("id", c.id)
+                o.put("nome", c.nome)
+                o.put("colore", c.colore.toLong())
+                c.sfondo?.let { o.put("sfondo", it.name) }
+                if (c.copertinaDisegnata) o.put("disegnata", true)
+                aCartelle.put(o)
             }
-            return sw.toString()
+            val aNote = JSONArray()
+            for (n in note) {
+                val o = JSONObject()
+                o.put("id", n.id)
+                o.put("titolo", n.titolo)
+                n.cartellaId?.let { o.put("cartella", it) }
+                o.put("creata", n.creata)
+                o.put("modificata", n.modificata)
+                o.put("preferita", n.preferita)
+                o.put("pagine", n.pagine)
+                o.put("sfondo", n.sfondo.name)
+                o.put("pdf", n.conPdf)
+                if (n.copertina) o.put("copertina", true)
+                if (n.eliminata > 0) o.put("eliminata", n.eliminata)
+                n.libroId?.let { o.put("libro", it) }
+                n.appuntiId?.let { o.put("appunti", it) }
+                if (n.inLibri) o.put("inLibri", true)
+                aNote.put(o)
+            }
+            return JSONObject().put("versione", 1).put("cartelle", aCartelle).put("note", aNote).toString()
         }
 
         fun leggiIndice(testo: String): Pair<List<NotaInfo>, List<Cartella>> {
+            val radice = JSONObject(testo)
             val note = ArrayList<NotaInfo>()
             val cartelle = ArrayList<Cartella>()
-            JsonReader(StringReader(testo)).use { r ->
-                r.beginObject()
-                while (r.hasNext()) {
-                    when (r.nextName()) {
-                        "cartelle" -> {
-                            r.beginArray()
-                            while (r.hasNext()) {
-                                var id = ""; var nome = ""; var colore = 0; var sfondo: Sfondo? = null; var disegnata = false
-                                r.beginObject()
-                                while (r.hasNext()) when (r.nextName()) {
-                                    "id" -> id = r.nextString()
-                                    "nome" -> nome = r.nextString()
-                                    "colore" -> colore = r.nextLong().toInt()
-                                    "sfondo" -> sfondo = runCatching { Sfondo.valueOf(r.nextString()) }.getOrNull()
-                                    "disegnata" -> disegnata = r.nextBoolean()
-                                    else -> r.skipValue()
-                                }
-                                r.endObject()
-                                cartelle += Cartella(id, nome, colore, sfondo, disegnata)
-                            }
-                            r.endArray()
-                        }
-                        "note" -> {
-                            r.beginArray()
-                            while (r.hasNext()) note += leggiNotaInfo(r)
-                            r.endArray()
-                        }
-                        else -> r.skipValue()
-                    }
-                }
-                r.endObject()
+            val aCartelle = radice.optJSONArray("cartelle")
+            if (aCartelle != null) for (i in 0 until aCartelle.length()) {
+                val o = aCartelle.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                val nome = o.optString("nome")
+                val colore = o.optLong("colore", 0L).toInt()
+                val sfondo = testoDi(o, "sfondo")?.let { s -> runCatching { Sfondo.valueOf(s) }.getOrNull() }
+                val disegnata = o.optBoolean("disegnata", false)
+                cartelle += Cartella(id, nome, colore, sfondo, disegnata)
+            }
+            val aNote = radice.optJSONArray("note")
+            if (aNote != null) for (i in 0 until aNote.length()) {
+                val o = aNote.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                val titolo = o.optString("titolo")
+                val cartella = testoDi(o, "cartella")
+                val creata = o.optLong("creata", 0L)
+                val modificata = o.optLong("modificata", 0L)
+                val preferita = o.optBoolean("preferita", false)
+                val pagine = o.optInt("pagine", 1)
+                val sfondo = testoDi(o, "sfondo")?.let { s -> runCatching { Sfondo.valueOf(s) }.getOrDefault(Sfondo.BIANCO) } ?: Sfondo.BIANCO
+                val pdf = o.optBoolean("pdf", false)
+                val copertina = o.optBoolean("copertina", false)
+                val eliminata = o.optLong("eliminata", 0L)
+                val libro = testoDi(o, "libro")
+                val appunti = testoDi(o, "appunti")
+                val inLibri = o.optBoolean("inLibri", false)
+                note += NotaInfo(id, titolo, cartella, creata, modificata, preferita, pagine, sfondo, pdf, copertina, eliminata, libro, appunti, inLibri)
             }
             return note to cartelle
         }
 
-        private fun leggiNotaInfo(r: JsonReader): NotaInfo {
-            var id = ""; var titolo = ""; var cartella: String? = null
-            var creata = 0L; var modificata = 0L; var preferita = false; var pagine = 1
-            var sfondo = Sfondo.BIANCO; var pdf = false; var copertina = false; var eliminata = 0L
-            var libro: String? = null; var appunti: String? = null; var inLibri = false
-            r.beginObject()
-            while (r.hasNext()) when (r.nextName()) {
-                "id" -> id = r.nextString()
-                "titolo" -> titolo = r.nextString()
-                "cartella" -> if (r.peek() == JsonToken.NULL) r.nextNull() else cartella = r.nextString()
-                "creata" -> creata = r.nextLong()
-                "modificata" -> modificata = r.nextLong()
-                "preferita" -> preferita = r.nextBoolean()
-                "pagine" -> pagine = r.nextInt()
-                "sfondo" -> sfondo = runCatching { Sfondo.valueOf(r.nextString()) }.getOrDefault(Sfondo.BIANCO)
-                "pdf" -> pdf = r.nextBoolean()
-                "copertina" -> copertina = r.nextBoolean()
-                "eliminata" -> eliminata = r.nextLong()
-                "libro" -> libro = r.nextString()
-                "appunti" -> appunti = r.nextString()
-                "inLibri" -> inLibri = r.nextBoolean()
-                else -> r.skipValue()
-            }
-            r.endObject()
-            return NotaInfo(id, titolo, cartella, creata, modificata, preferita, pagine, sfondo, pdf, copertina, eliminata, libro, appunti, inLibri)
-        }
+        /** Stringa o null: su Android optString restituisce "null" per i valori JSON null. */
+        private fun testoDi(o: JSONObject, nome: String): String? =
+            if (!o.has(nome) || o.isNull(nome)) null else o.optString(nome)
 
         fun scriviPagine(pagine: List<Pagina>): String {
-            val sw = StringWriter()
-            JsonWriter(sw).use { w ->
-                w.beginObject().name("versione").value(1).name("pagine").beginArray()
-                for (p in pagine) {
-                    w.beginObject()
-                    w.name("id").value(p.id)
-                    w.name("sfondo").value(p.sfondo.name)
-                    if (p.pdfPagina >= 0) w.name("pdf").value(p.pdfPagina.toLong())
-                    w.name("w").value(p.larghezza.toDouble())
-                    w.name("h").value(p.altezza.toDouble())
-                    if (p.colore != 0) w.name("colore").value(p.colore.toLong())
-                    w.endObject()
-                }
-                w.endArray().endObject()
+            val a = JSONArray()
+            for (p in pagine) {
+                val o = JSONObject()
+                o.put("id", p.id)
+                o.put("sfondo", p.sfondo.name)
+                if (p.pdfPagina >= 0) o.put("pdf", p.pdfPagina)
+                o.put("w", p.larghezza.toDouble())
+                o.put("h", p.altezza.toDouble())
+                if (p.colore != 0) o.put("colore", p.colore.toLong())
+                a.put(o)
             }
-            return sw.toString()
+            return JSONObject().put("versione", 1).put("pagine", a).toString()
         }
 
         /** Le pagine con un id non sicuro (un backup manomesso) vengono scartate: il loro id non deve mai finire in un percorso. */
         fun leggiPagine(testo: String): List<Pagina> {
             val out = ArrayList<Pagina>()
-            JsonReader(StringReader(testo)).use { r ->
-                r.beginObject()
-                while (r.hasNext()) {
-                    if (r.nextName() != "pagine") { r.skipValue(); continue }
-                    r.beginArray()
-                    while (r.hasNext()) {
-                        var id = ""; var sfondo = Sfondo.BIANCO; var pdf = -1
-                        var w = Foglio.LARGHEZZA; var h = Foglio.ALTEZZA; var colore = 0
-                        r.beginObject()
-                        while (r.hasNext()) when (r.nextName()) {
-                            "id" -> id = r.nextString()
-                            "sfondo" -> sfondo = runCatching { Sfondo.valueOf(r.nextString()) }.getOrDefault(Sfondo.BIANCO)
-                            "pdf" -> pdf = r.nextInt()
-                            "w" -> w = r.nextDouble().toFloat()
-                            "h" -> h = r.nextDouble().toFloat()
-                            "colore" -> colore = r.nextLong().toInt()
-                            else -> r.skipValue()
-                        }
-                        r.endObject()
-                        if (idSicuro(id)) out += Pagina(id, sfondo, pdf, w, h, colore)
-                    }
-                    r.endArray()
-                }
-                r.endObject()
+            val a = JSONObject(testo).optJSONArray("pagine") ?: return out
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                val sfondo = testoDi(o, "sfondo")?.let { s -> runCatching { Sfondo.valueOf(s) }.getOrDefault(Sfondo.BIANCO) } ?: Sfondo.BIANCO
+                val pdf = o.optInt("pdf", -1)
+                val w = o.optDouble("w", Foglio.LARGHEZZA.toDouble()).toFloat().takeIf { it.isFinite() && it > 0f } ?: Foglio.LARGHEZZA
+                val h = o.optDouble("h", Foglio.ALTEZZA.toDouble()).toFloat().takeIf { it.isFinite() && it > 0f } ?: Foglio.ALTEZZA
+                val colore = o.optLong("colore", 0L).toInt()
+                if (idSicuro(id)) out += Pagina(id, sfondo, pdf, w, h, colore)
             }
             return out
         }

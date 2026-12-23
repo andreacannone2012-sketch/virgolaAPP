@@ -63,6 +63,9 @@ object EsportaPdf {
     /** Oltre questa soglia PdfBox appoggia il documento su un file temporaneo nella cache. */
     private const val MEMORIA_MAX = 16L * 1024 * 1024
 
+    /** Sottocartella della cache per i file temporanei di PdfBox (ripulita da Esporta). */
+    const val CARTELLA_TEMP = "pdfbox"
+
     /** Lato massimo delle immagini: oltre, alcune GPU non ce la fanno a disegnarle. */
     const val LATO_MAX_PX = 4096
 
@@ -83,7 +86,7 @@ object EsportaPdf {
         if (!PDFBoxResourceLoader.isReady()) PDFBoxResourceLoader.init(context.applicationContext)
         val pagine = archivio.pagine(info.id)
         val file = archivio.filePdf(info.id)
-        val memoria = MemoryUsageSetting.setupMixed(MEMORIA_MAX).setTempDir(context.cacheDir)
+        val memoria = MemoryUsageSetting.setupMixed(MEMORIA_MAX).setTempDir(File(context.cacheDir, CARTELLA_TEMP).apply { mkdirs() })
         val allegato = file.exists()
         val doc = if (allegato) apri(file, memoria) else PDDocument(memoria)
         // I PDF dei livelli di testo restano aperti fino al salvataggio: il documento li riferisce.

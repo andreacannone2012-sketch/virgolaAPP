@@ -1,9 +1,11 @@
 package it.frumorn.tratto.data
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.UUID
 
 /**
  * Formato binario dei tratti di una pagina (file .tp).
@@ -58,12 +60,24 @@ object FormatoPagina {
 }
 
 fun scriviAtomico(file: File, dati: ByteArray) {
-    file.parentFile?.mkdirs()
-    val tmp = File(file.parentFile, file.name + ".tmp")
-    tmp.outputStream().use { out ->
-        out.write(dati)
-        out.fd.sync()
+    val cartella = file.parentFile
+    cartella?.mkdirs()
+    // Nome univoco: due scritture concorrenti sullo stesso file non devono condividere il .tmp.
+    val tmp = File(cartella, file.name + "." + UUID.randomUUID().toString().take(8) + ".tmp")
+    try {
+        FileOutputStream(tmp).use { out ->
+            out.write(dati)
+            out.flush()
+            out.fd.sync()
+        }
+        if (!tmp.renameTo(file)) {
+            // Alcuni filesystem non sostituiscono un file esistente con renameTo: si prova a sostituirlo.
+            if (file.exists() && !file.delete()) throw IOException("Impossibile salvare ${file.name}")
+            if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
+        }
+    } finally {
+        // Se qualcosa e' andato storto il file a meta' non deve restare in giro.
+        tmp.delete()
     }
-    if (!tmp.renameTo(file)) throw IOException("Impossibile salvare ${file.name}")
 }
 

@@ -44,6 +44,18 @@ class LezioneTest {
         Lezione.daJson("""{"title":"x","steps":[]}""")
     }
 
+    @Test fun idNonValidoDiventaUnIdNuovo() {
+        val l = Lezione.daJson("""{"id":"../fuori","title":"T","steps":[{"say":"ciao","draw":[]}],"note":["../x","buona"]}""")
+        org.junit.Assert.assertTrue(l.id, Lezione.idValido(l.id))
+        assertEquals(listOf("buona"), l.note)
+    }
+
+    @Test fun idValidoResta() {
+        val l = Lezione.daJson("""{"id":"lezione_1-a","title":"T","steps":[{"say":"ciao","draw":[]}]}""")
+        assertEquals("lezione_1-a", l.id)
+        org.junit.Assert.assertTrue(Lezione.idValido(l.id))
+    }
+
     private val ricca = """
         {"title":"Cellula","steps":[{"say":"ok","draw":[
           {"t":"def","text":"Nucleo","body":"Contiene il DNA.","ex":"Nelle cellule umane ce n'e' uno."},

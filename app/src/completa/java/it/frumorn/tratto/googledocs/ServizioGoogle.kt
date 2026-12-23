@@ -45,11 +45,21 @@ internal class CartelleDocs(private val rest: DriveRest, tratto: String?, immagi
     /** La cartella delle immagini; con [verifica] si controlla che non sia stata cancellata o cestinata. */
     suspend fun immagini(verifica: Boolean = false): String {
         idImmagini?.let { if (!verifica || esiste(it)) return it }
-        val q = "mimeType = '${DriveRest.MIME_CARTELLA}' and appProperties has { key='tratto' and value='$PROPRIETA_IMMAGINI' } and trashed = false"
-        val id = rest.cerca(q).firstOrNull()?.id
+        val id = cercaCartellaImmagini()
             ?: rest.creaCartella(NOME_IMMAGINI, JSONObject().put("tratto", PROPRIETA_IMMAGINI), genitore = tratto())
         idImmagini = id
         return id
+    }
+
+    /** La cartella delle immagini se esiste gia' su Drive, senza crearla (per la pulizia degli avanzi). */
+    suspend fun immaginiEsistenti(): String? {
+        idImmagini?.let { if (esiste(it)) return it }
+        return cercaCartellaImmagini()?.also { idImmagini = it }
+    }
+
+    private suspend fun cercaCartellaImmagini(): String? {
+        val q = "mimeType = '${DriveRest.MIME_CARTELLA}' and appProperties has { key='tratto' and value='$PROPRIETA_IMMAGINI' } and trashed = false"
+        return rest.cerca(q).firstOrNull()?.id
     }
 
     fun dimenticaImmagini() {
@@ -129,10 +139,13 @@ internal class ServizioGoogle(private val rest: DriveRest, val cartelle: Cartell
         return id
     }
 
-    /** Cancella le immagini temporanee rimaste da un aggiornamento interrotto (e quindi forse ancora pubbliche). */
+    /**
+     * Cancella le immagini temporanee rimaste da un aggiornamento interrotto (e quindi forse ancora pubbliche).
+     * Cerca la cartella anche quando l'id non e' ancora stato salvato: dopo un crash od un'installazione nuova
+     * le immagini pubbliche residue vanno comunque ritirate.
+     */
     suspend fun pulisciAvanzi() {
-        if (cartelle.idImmagini == null) return
-        val cartella = cartelle.immagini(verifica = true)
+        val cartella = cartelle.immaginiEsistenti() ?: return
         for (f in rest.cerca("'$cartella' in parents and trashed = false")) rest.elimina(f.id)
     }
 

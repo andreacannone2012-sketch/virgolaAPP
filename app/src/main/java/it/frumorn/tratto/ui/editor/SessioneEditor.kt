@@ -718,6 +718,21 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         }
     }
 
+    /** Salva subito gli appunti se sono cambiati, senza aspettare il ritardo di un secondo (app in pausa). */
+    private fun salvaAppuntiSubito() {
+        val d = docAppunti ?: return
+        if (!d.modificato) return
+        salvataggioAppunti?.cancel()
+        salvataggioAppunti = stato.scopeSalvataggi.launch {
+            val riuscito = runCatching { d.salva() }
+                .onFailure { android.util.Log.e("Editor", "Salvataggio appunti non riuscito", it) }
+                .isSuccess
+            if (!riuscito) withContext(Dispatchers.Main.immediate) {
+                stato.salvataggioFallito { salvaAppuntiDopoErrore(d) }
+            }
+        }
+    }
+
     /** Salva gli appunti e ne aggiorna la copertina (all'uscita dalla modalita' libro e alla chiusura della nota). */
     private fun salvaAppuntiOra() {
         val d = docAppunti ?: return
@@ -1837,11 +1852,13 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         return p.caricata && p.tratti.isEmpty() && p.oggetti.isEmpty() && p.pagina.pdfPagina < 0
     }
 
-    /** Salvataggio immediato quando l'app va in secondo piano (anche la casella di testo aperta). */
+    /** Salvataggio immediato quando l'app va in secondo piano (anche la casella di testo aperta e gli appunti). */
     fun salvaOra() {
         vista.chiudiTesto()
         // Anche la pagina letta: se il processo viene chiuso in background, la posizione non si perde.
         ricordaPaginaOra()
+        // Gli appunti avevano un ritardo di un secondo: in pausa si salvano subito come il resto.
+        salvaAppuntiSubito()
         salvataggio?.cancel()
         documento?.let { avviaSalvataggio(it, ritenta = false) }
     }
