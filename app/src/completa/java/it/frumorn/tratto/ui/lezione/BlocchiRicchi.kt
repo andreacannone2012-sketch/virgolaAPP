@@ -94,7 +94,7 @@ internal fun BloccoRicco(b: Blocco, scritti: Int, attivo: Boolean, c: Caratteri)
         Column(
             Modifier.fillMaxWidth().padding(vertical = 8.dp)
                 .background(giallo.copy(alpha = 0.12f), scheda)
-                .border(2.5.dp, inchiostro, scheda)
+                .border(1.5.dp, giallo, scheda)
                 .padding(horizontal = 22.dp, vertical = 14.dp),
         ) { contenuto() }
     }

@@ -1,5 +1,8 @@
 package it.frumorn.tratto.ui.lezione
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.draw.shadow
@@ -196,7 +199,7 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
             else Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
         ) {
             val barra: @Composable () -> Unit = {
-                BarraLezione(s, onElenco = { vaiAElenco() }, onIndietro = { stato.schermata = Schermata.Libreria }, conIndietro = !incorporata)
+                BarraLezione(s, onElenco = { vaiAElenco() }, onIndietro = { stato.schermata = Schermata.Libreria }, conIndietro = !incorporata, stretta = maxWidth < 600.dp)
             }
             if (maxWidth >= 680.dp && maxHeight >= 420.dp) {
                 // Tablet: la lezione a sinistra, le domande e la scrittura a destra.
@@ -211,7 +214,7 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     barra()
                     Lavagna(s, Modifier.weight(1f).fillMaxWidth())
-                    PannelloDomanda(s, Modifier.fillMaxWidth().height(340.dp))
+                    PannelloDomanda(s, Modifier.fillMaxWidth().height(340.dp), compatto = true)
                 }
             }
         }
@@ -233,17 +236,41 @@ private fun etichettaVelocita(v: Float): String {
 }
 
 @Composable
-private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: () -> Unit, conIndietro: Boolean = true) {
+private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: () -> Unit, conIndietro: Boolean = true, stretta: Boolean = false) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (conIndietro) BottoneIcona(R.drawable.ic_arrow_back, "Indietro", onClick = onIndietro)
-        Text(
-            s.lezione?.titolo ?: "Nuova lezione",
-            style = MaterialTheme.typography.headlineSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(start = 8.dp),
+        // Orecchia è la voce della lezione: sta accanto al titolo e dice cosa sta succedendo,
+        // senza togliere spazio né coprire la lavagna.
+        Orecchia(
+            Modifier.size(if (stretta) 36.dp else 52.dp),
+            espressione = when {
+                s.errore != null -> Espressione.DISPIACIUTO
+                s.attesa != null -> Espressione.PENSA
+                s.inEsecuzione && s.inPausa -> Espressione.ASCOLTA
+                s.parlando -> Espressione.PARLA
+                !s.inEsecuzione && s.spunti.isNotEmpty() -> Espressione.FELICE
+                else -> Espressione.RIPOSO
+            },
+            vivace = s.inEsecuzione || s.attesa != null,
+            toccabile = true,
         )
-        Onde(s.parlando && !s.inPausa)
+        Column(Modifier.weight(1f)) {
+            Text(
+                s.lezione?.titolo ?: "Nuova lezione",
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val stato = when {
+                s.errore != null -> "Qualcosa non va"
+                s.attesa != null -> "Ci sto pensando"
+                s.inEsecuzione && s.inPausa -> "In pausa"
+                s.inEsecuzione -> "Sto spiegando"
+                s.lezione != null -> "Puoi chiedermi ancora"
+                else -> "Di cosa parliamo?"
+            }
+            if (!stretta) Text(stato, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 1.dp) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalButton(
@@ -263,25 +290,6 @@ private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: (
                 ) { if (!s.inEsecuzione) s.rileggi() else s.alternaPausa() }
                 BottoneIcona(R.drawable.ic_history, "Tutte le lezioni", onClick = onElenco)
             }
-        }
-    }
-}
-
-/** Tre barrette che si muovono mentre la voce parla. */
-@Composable
-private fun Onde(attive: Boolean) {
-    Row(Modifier.height(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (attive) {
-            val t = rememberInfiniteTransition(label = "onde")
-            val a by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "a")
-            val b by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "b")
-            val c by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "c")
-            // Altezza fissa e scala in fase di disegno: mentre la voce parla non c'e' nessuna ricomposizione.
-            Box(Modifier.width(3.dp).height(20.dp).graphicsLayer { scaleY = a }.background(VirgolaGiallo, RoundedCornerShape(2.dp)))
-            Box(Modifier.width(3.dp).height(20.dp).graphicsLayer { scaleY = b }.background(VirgolaGiallo, RoundedCornerShape(2.dp)))
-            Box(Modifier.width(3.dp).height(20.dp).graphicsLayer { scaleY = c }.background(VirgolaGiallo, RoundedCornerShape(2.dp)))
-        } else {
-            repeat(3) { Box(Modifier.width(3.dp).height(5.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(2.dp))) }
         }
     }
 }
@@ -323,23 +331,8 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier) {
             // Se tocchi la lavagna smette di seguire la scrittura; "Segui" la riprende.
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); segui = false } },
     ) {
-        // Orecchia sta nell'angolo del foglio, dentro il bordo arrotondato perché l'orecchio dritto
-        // non venga tagliato: la striscia in alto è il margine della pagina e tiene il testo lontano.
-        Orecchia(
-            Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 10.dp).size(62.dp),
-            espressione = when {
-                s.errore != null -> Espressione.DISPIACIUTO
-                s.attesa != null -> Espressione.PENSA
-                s.inEsecuzione && s.inPausa -> Espressione.ASCOLTA
-                s.parlando -> Espressione.PARLA
-                !s.inEsecuzione && s.spunti.isNotEmpty() -> Espressione.FELICE
-                else -> Espressione.RIPOSO
-            },
-            // Sulla lavagna ferma non serve un respiro continuo: si muove solo mentre si studia.
-            vivace = s.inEsecuzione || s.attesa != null,
-        )
         Column(
-            Modifier.fillMaxSize().padding(top = 62.dp).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -468,15 +461,12 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier) {
 }
 
 
-/** Porta "3x^2" a "3x" con il 2 in apice. */
+/** Scrive esponenti e moltiplicazioni come su un quaderno (vedi [pezziFormula]). */
 internal fun formatta(s: String): AnnotatedString = buildAnnotatedString {
-    var ultimo = 0
-    for (m in Regex("\\^([0-9a-zA-Z]+)").findAll(s)) {
-        append(s.substring(ultimo, m.range.first))
-        withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.65.em)) { append(m.groupValues[1]) }
-        ultimo = m.range.last + 1
+    for (p in pezziFormula(s)) {
+        if (p.apice) withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.65.em)) { append(p.testo) }
+        else append(p.testo)
     }
-    append(s.substring(ultimo))
 }
 
 @Composable
@@ -536,7 +526,7 @@ private fun BloccoUi(v: BloccoVisibile, c: Caratteri, attivo: Boolean) {
 
 /** Il pannello a destra: scegli come chiedere (a mano o con la tastiera), azioni rapide, suggerimenti, e la zona di scrittura che occupa tutto il resto. */
 @Composable
-private fun PannelloDomanda(s: SessioneLezione, modifier: Modifier) {
+private fun PannelloDomanda(s: SessioneLezione, modifier: Modifier, compatto: Boolean = false) {
     var amano by rememberSaveable { mutableStateOf(true) }
     var testo by rememberSaveable { mutableStateOf("") }
     val invia = { s.chiedi(testo); testo = "" }
@@ -547,8 +537,9 @@ private fun PannelloDomanda(s: SessioneLezione, modifier: Modifier) {
                 ModoIngresso(amano) { amano = it }
             }
             AzioniLezione(s)
-            SpuntiLezione(s)
             if (amano) {
+                // Nel pannello basso del telefono lo spazio va tutto al foglio su cui si scrive.
+                if (!compatto) SpuntiLezione(s, Modifier.heightIn(max = 180.dp))
                 // Niente ritaglio: l'inchiostro in corso resta visibile fino ai bordi del pad.
                 Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.large)) {
                     key(s.pad) { AndroidView(factory = { s.pad.vista }, modifier = Modifier.fillMaxSize()) }
@@ -560,9 +551,12 @@ private fun PannelloDomanda(s: SessioneLezione, modifier: Modifier) {
                     PulsanteInvia(s.pad.haScritto && s.attesa == null, s::inviaScrittura)
                 }
             } else {
+                // Sopra le proposte, in fondo il campo: cresce con il testo invece di restare un riquadro vuoto.
+                Box(Modifier.weight(1f).fillMaxWidth()) { SpuntiLezione(s, Modifier.fillMaxSize()) }
                 OutlinedTextField(
-                    value = testo, onValueChange = { testo = it }, modifier = Modifier.weight(1f).fillMaxWidth(),
+                    value = testo, onValueChange = { testo = it }, modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Chiedi qualcosa…") }, shape = MaterialTheme.shapes.large,
+                    maxLines = if (compatto) 2 else 5,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { invia() }),
                 )
@@ -615,9 +609,9 @@ private fun SegmentoIngresso(testo: String, icona: Int, attivo: Boolean, onClick
 
 /** Dopo la lezione: idee per continuare, come pillole su cui toccare. */
 @Composable
-private fun SpuntiLezione(s: SessioneLezione) {
+private fun SpuntiLezione(s: SessioneLezione, modifier: Modifier = Modifier) {
     if (s.spunti.isEmpty() || s.inEsecuzione) return
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Vuoi continuare?", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         s.spunti.forEach { spunto ->
             Surface(onClick = { s.chiedi(spunto) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
@@ -768,42 +762,48 @@ private fun DialogNotebook(s: SessioneLezione) {
 }
 
 /** Sotto la lavagna: rispiega, ripasso, PDF. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AzioniLezione(s: SessioneLezione) {
     val l = s.lezione ?: return
     if (s.visibili.isEmpty()) return
     val creaPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> if (uri != null) s.esportaPdf(uri) }
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
+    var altro by remember { mutableStateOf(false) }
+    val libero = s.attesa == null
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (s.inEsecuzione) FilledTonalButton(onClick = s::saltaPasso) { Text("Salta ⏭") }
-        FilledTonalButton(onClick = s::nonHoCapito, enabled = s.attesa == null) { Text("Non ho capito") }
+        FilledTonalButton(onClick = s::nonHoCapito, enabled = libero) { Text("Non ho capito") }
         if (!s.inEsecuzione) {
-            FilledTonalButton(onClick = s::alternaPenna) { Text(if (s.penna) "Penna ✓" else "Penna") }
-            if (s.penna) BarraPenna(s)
-            val libero = s.attesa == null
             FilledTonalButton(onClick = { s.approfondisci("esempio") }, enabled = libero) { Text("Un esempio") }
             FilledTonalButton(onClick = { s.approfondisci("approfondisci") }, enabled = libero) { Text("Più a fondo") }
-            FilledTonalButton(onClick = { s.approfondisci("esercizio") }, enabled = libero) { Text("Esercizio") }
-            FilledTonalButton(onClick = { s.approfondisci("riassunto") }, enabled = libero) { Text("Riassumi") }
-            FilledTonalButton(onClick = s::condividi) { Text("Condividi") }
             FilledTonalButton(
-                onClick = s::avviaQuiz, enabled = s.attesa == null && !s.quizInCaricamento,
+                onClick = s::avviaQuiz, enabled = libero && !s.quizInCaricamento,
                 colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
             ) {
                 Text(if (s.quizInCaricamento) "Preparo il quiz…" else "Mettimi alla prova")
             }
-            FilledTonalButton(onClick = {
-                creaPdf.launch(l.titolo.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "Lezione" } + ".pdf")
-            }) {
-                Icona(R.drawable.ic_picture_as_pdf, null, dimensione = 18.dp)
-                Spacer(Modifier.width(6.dp))
-                Text("PDF")
+            Box {
+                OutlinedButton(onClick = { altro = true }) { Text("Altro") }
+                DropdownMenu(expanded = altro, onDismissRequest = { altro = false }) {
+                    fun chiudiE(azione: () -> Unit): () -> Unit = { altro = false; azione() }
+                    DropdownMenuItem({ Text(if (s.penna) "Chiudi la penna" else "Scrivi sulla lavagna") }, chiudiE(s::alternaPenna))
+                    DropdownMenuItem({ Text("Esercizio") }, chiudiE { s.approfondisci("esercizio") }, enabled = libero)
+                    DropdownMenuItem({ Text("Riassumi") }, chiudiE { s.approfondisci("riassunto") }, enabled = libero)
+                    DropdownMenuItem({ Text("Condividi") }, chiudiE(s::condividi))
+                    DropdownMenuItem({ Text("Salva in PDF") }, chiudiE {
+                        creaPdf.launch(l.titolo.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "Lezione" } + ".pdf")
+                    })
+                }
             }
         }
-        s.info?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
+    if (s.penna && !s.inEsecuzione) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) { BarraPenna(s) }
+    }
+    s.info?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 /** Colori, evidenziatore, annulla e cancella: gli strumenti della penna sulla lavagna. */
