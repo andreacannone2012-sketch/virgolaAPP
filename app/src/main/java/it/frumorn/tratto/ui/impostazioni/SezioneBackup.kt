@@ -26,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,9 +39,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.R
 import it.frumorn.tratto.backup.BackupLocale
+import it.frumorn.tratto.backup.DatiBackup
 import it.frumorn.tratto.backup.ModoRipristino
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.StatoApp
+import it.frumorn.tratto.ui.libreria.quando
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,7 +56,10 @@ import kotlinx.coroutines.withContext
 fun SezioneBackup(stato: StatoApp) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var daRipristinare by remember { mutableStateOf<android.net.Uri?>(null) }
+    val noteLocali by stato.archivio.note.collectAsState()
+    var fileScelto by remember { mutableStateOf<android.net.Uri?>(null) }
+    var datiBackup by remember { mutableStateOf<DatiBackup?>(null) }
+    var fase by remember { mutableStateOf(FaseRipristino.SCELTA) }
     var lavoro by remember { mutableStateOf<String?>(null) }
 
     fun avviso(t: String) = Toast.makeText(context, t, Toast.LENGTH_LONG).show()
@@ -72,7 +78,49 @@ fun SezioneBackup(stato: StatoApp) {
             lavoro = null
         }
     }
-    val apri = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> daRipristinare = uri }
+    // Prima si legge solo il manifest: quante note contiene, quando e' stato creato. Poi si chiede cosa fare.
+    val apri = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            lavoro = "Controllo il backup…"
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: error("Impossibile leggere il file scelto")
+                    input.use { BackupLocale.ispeziona(it) }
+                }
+            }.onSuccess { d ->
+                fileScelto = uri
+                datiBackup = d
+                fase = FaseRipristino.SCELTA
+            }.onFailure { avviso(it.message ?: "Il file scelto non è un backup di Virgola.") }
+            lavoro = null
+        }
+    }
+
+    fun eseguiRipristino(modo: ModoRipristino) {
+        val uri = fileScelto ?: return
+        fileScelto = null
+        datiBackup = null
+        fase = FaseRipristino.SCELTA
+        scope.launch {
+            lavoro = if (modo == ModoRipristino.SOSTITUISCI) "Sostituzione in corso…" else "Ripristino…"
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: error("Impossibile leggere il file scelto")
+                    input.use { BackupLocale.ripristina(stato.archivio, it, modo) }
+                }
+            }.onSuccess { r ->
+                avviso(
+                    "Ripristino completato: ${r.aggiunte} note aggiunte, ${r.aggiornate} aggiornate" +
+                        (if (r.copie > 0) ", ${r.copie} copie" else "") +
+                        (if (r.saltate > 0) ", ${r.saltate} non leggibili" else ""),
+                )
+                stato.invalidaAnteprime()
+            }.onFailure { avviso(it.message ?: "Ripristino non riuscito") }
+            lavoro = null
+        }
+    }
 
     Text("Salva tutte le note in un unico file di backup di Virgola (.tratto), da tenere dove vuoi (anche su Drive o sul PC).",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -100,41 +148,77 @@ fun SezioneBackup(stato: StatoApp) {
     Spacer(Modifier.height(12.dp))
     SezioneCloud(stato, lavoro) { lavoro = it }
 
-    daRipristinare?.let { uri ->
+    DialoghiRipristino(
+        info = datiBackup,
+        noteLocali = noteLocali.size,
+        fase = fase,
+        onFase = { fase = it },
+        onChiudi = { datiBackup = null; fileScelto = null; fase = FaseRipristino.SCELTA },
+        onUnisci = { eseguiRipristino(ModoRipristino.UNISCI) },
+        onSostituisci = { eseguiRipristino(ModoRipristino.SOSTITUISCI) },
+    )
+}
+
+/** Le due domande del ripristino: prima cosa fare, poi la conferma esplicita per «Sostituisci». */
+internal enum class FaseRipristino { SCELTA, CONFERMA_SOSTITUISCI }
+
+/**
+ * Dialoghi condivisi da «Ripristina da file» e «Ripristina da Drive»: mostrano quanta roba contiene il
+ * backup e quante note ci sono sul dispositivo. «Sostituisci» richiede sempre una seconda conferma.
+ */
+@Composable
+internal fun DialoghiRipristino(
+    info: DatiBackup?,
+    noteLocali: Int,
+    fase: FaseRipristino,
+    onFase: (FaseRipristino) -> Unit,
+    onChiudi: () -> Unit,
+    onUnisci: () -> Unit,
+    onSostituisci: () -> Unit,
+) {
+    val d = info ?: return
+    val creato = if (d.creato > 0) " creato ${quando(d.creato).replaceFirstChar { it.lowercase() }}" else ""
+    val da = d.dispositivo?.let { " da $it" } ?: ""
+    val contenuto = "Il backup contiene ${d.note} ${if (d.note == 1) "nota" else "note"}$creato$da. Sul dispositivo ci sono ${noteLocali} ${if (noteLocali == 1) "nota" else "note"}."
+    if (fase == FaseRipristino.SCELTA) {
         AlertDialog(
-            onDismissRequest = { daRipristinare = null },
+            onDismissRequest = onChiudi,
             title = { Text("Ripristinare il backup?") },
             text = {
-                Text("«Unisci» aggiunge le note del backup a quelle che hai: se una nota esiste in entrambi, tiene la versione piu' recente e conserva l'altra come copia.\n\n«Sostituisci» cancella le note attuali e mette quelle del backup.")
-            },
-            confirmButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    listOf(ModoRipristino.UNISCI to "Unisci", ModoRipristino.SOSTITUISCI to "Sostituisci").forEach { (modo, nome) ->
-                        TextButton(onClick = {
-                            daRipristinare = null
-                            scope.launch {
-                                lavoro = "Ripristino…"
-                                runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        val input = context.contentResolver.openInputStream(uri)
-                                            ?: error("Impossibile leggere il file scelto")
-                                        input.use { BackupLocale.ripristina(stato.archivio, it, modo) }
-                                    }
-                                }.onSuccess { r ->
-                                    avviso(
-                                        "Ripristino completato: ${r.aggiunte} note aggiunte, ${r.aggiornate} aggiornate" +
-                                            (if (r.copie > 0) ", ${r.copie} copie" else "") +
-                                            (if (r.saltate > 0) ", ${r.saltate} non leggibili" else ""),
-                                    )
-                                    stato.invalidaAnteprime()
-                                }.onFailure { avviso(it.message ?: "Ripristino non riuscito") }
-                                lavoro = null
-                            }
-                        }) { Text(nome, color = if (modo == ModoRipristino.SOSTITUISCI) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.accentoTesto) }
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(contenuto)
+                    Text("«Unisci» aggiunge le note del backup a quelle che hai: se una nota esiste in entrambi, tiene la versione più recente e conserva l'altra come copia.")
+                    Text("«Sostituisci» cancella le note attuali e mette quelle del backup.")
                 }
             },
-            dismissButton = { TextButton({ daRipristinare = null }) { Text("Annulla") } },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { onFase(FaseRipristino.CONFERMA_SOSTITUISCI) }) {
+                        Text("Sostituisci…", color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = onUnisci) { Text("Unisci", color = MaterialTheme.colorScheme.accentoTesto) }
+                }
+            },
+            dismissButton = { TextButton(onClick = onChiudi) { Text("Annulla") } },
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onChiudi,
+            title = { Text("Sostituire tutte le note?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(contenuto)
+                    Text(
+                        if (noteLocali == 0) "Le note attuali e il cestino vengono cancellati e sostituiti con le ${d.note} note del backup. L'operazione non si può annullare."
+                        else "Le $noteLocali note attuali e il cestino vengono cancellati e sostituiti con le ${d.note} note del backup. L'operazione non si può annullare.",
+                    )
+                    Text("Se vuoi tenere le note attuali, usa «Unisci».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onSostituisci) { Text("Sostituisci", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { onFase(FaseRipristino.SCELTA) }) { Text("Torna indietro") } },
         )
     }
 }

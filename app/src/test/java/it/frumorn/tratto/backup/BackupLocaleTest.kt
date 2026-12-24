@@ -133,6 +133,31 @@ class BackupLocaleTest {
     // ------------------------------------------------------------ validazione
 
     @Test
+    fun ispezionaDiceQuanteNoteEContiene() {
+        nota(radice, "aaaa", "pagine A")
+        nota(radice, "bbbb", "pagine B")
+        scriviIndice(radice, listOf(voce("aaaa", "A", 10), voce("bbbb", "B", 20)))
+
+        val info = BackupLocale.ispeziona(ByteArrayInputStream(esportaPubblico()))
+
+        assertEquals(2, info.note)
+        assertTrue(info.creato > 0)
+        assertTrue(info.dispositivo != null)
+    }
+
+    @Test
+    fun ispezionaRifiutaChiNonEUnBackup() {
+        val errore = try {
+            BackupLocale.ispeziona(ByteArrayInputStream("non sono uno zip".toByteArray()))
+            fail("serviva un BackupNonValido")
+            throw AssertionError()
+        } catch (e: BackupNonValido) {
+            e
+        }
+        assertEquals(BackupLocale.NON_E_UN_BACKUP, errore.message)
+    }
+
+    @Test
     fun manifestMancante() {
         val prima = archivioDiProva()
         val dati = zip("tratto/indice.json" to indiceCon(indiceVuoto(), emptyList(), emptyList()).toString().toByteArray())

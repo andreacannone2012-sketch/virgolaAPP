@@ -7,6 +7,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
@@ -43,6 +44,14 @@ data class RiepilogoRipristino(
     val cartelleAggiunte: Int = 0,
     /** Note dell'indice del backup senza pagine leggibili: non ripristinate. */
     val saltate: Int = 0,
+)
+
+/** Cosa contiene un backup, letto dal solo manifest: serve a chiedere conferma prima di ripristinarlo. */
+data class DatiBackup(
+    val note: Int,
+    /** Data di creazione in millisecondi, o 0 se il manifest non la indica. */
+    val creato: Long,
+    val dispositivo: String?,
 )
 
 /** Il file non e' un backup di Virgola utilizzabile. Il messaggio e' pronto da mostrare all'utente. */
@@ -290,6 +299,51 @@ object BackupLocale {
             require(ID_VALIDO.matches(id)) { "Id nota non valido: $id" }
             return File(cartella, "note/$id")
         }
+    }
+
+    /**
+     * Legge il manifest di un backup senza estrarre il resto: dice quante note contiene, quando e' stato
+     * creato e da quale dispositivo. Lancia [BackupNonValido] se il file non va bene.
+     */
+    internal fun ispeziona(input: InputStream): DatiBackup {
+        val testo = try {
+            ZipInputStream(BufferedInputStream(input, BUFFER)).use { zip ->
+                var voce = zip.nextEntry ?: throw BackupNonValido(NON_E_UN_BACKUP)
+                var trovato: String? = null
+                val buf = ByteArray(BUFFER)
+                while (voce != null && trovato == null) {
+                    if (!voce.isDirectory && voce.name == "manifest.json") {
+                        val out = ByteArrayOutputStream()
+                        while (true) {
+                            val n = zip.read(buf)
+                            if (n < 0) break
+                            if (out.size() + n > MAX_JSON_BYTE) throw BackupNonValido(NON_E_UN_BACKUP)
+                            out.write(buf, 0, n)
+                        }
+                        trovato = out.toString(Charsets.UTF_8.name())
+                    } else {
+                        voce = zip.nextEntry
+                    }
+                }
+                trovato ?: throw BackupNonValido(NON_E_UN_BACKUP)
+            }
+        } catch (e: BackupNonValido) {
+            throw e
+        } catch (e: ZipException) {
+            throw BackupNonValido(DANNEGGIATO, e)
+        } catch (e: EOFException) {
+            throw BackupNonValido("Il file del backup è incompleto o danneggiato.", e)
+        }
+        val m = try { JSONObject(testo) } catch (_: JSONException) { throw BackupNonValido(NON_E_UN_BACKUP) }
+        if (m.optString("app") != "Tratto") throw BackupNonValido(NON_E_UN_BACKUP)
+        val formato = m.optInt("formato", 0)
+        if (formato < 1) throw BackupNonValido("Il backup non indica la versione del formato: il file è danneggiato.")
+        if (formato > FORMATO) throw BackupNonValido(PIU_RECENTE)
+        return DatiBackup(
+            note = m.optInt("note", 0).coerceAtLeast(0),
+            creato = m.optLong("creato", 0L).coerceAtLeast(0L),
+            dispositivo = m.optString("dispositivo").takeIf { it.isNotBlank() },
+        )
     }
 
     /** Controlla manifest, versioni e indice di un backup estratto in [estratto]. */

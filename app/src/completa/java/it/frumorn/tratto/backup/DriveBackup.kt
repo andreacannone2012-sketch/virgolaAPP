@@ -288,10 +288,33 @@ class DriveBackup(context: Context) {
     }
 
     /**
-     * Scarica tutte le note dalla cartella "Tratto" di Drive e le unisce all'archivio con le regole
-     * di [ModoRipristino.UNISCI]: nessuna nota locale va persa.
+     * Guarda cosa c'e' su Drive senza scaricare le note: quante sono e quando e' stato fatto l'ultimo
+     * caricamento. Serve a mostrare il conteggio e chiedere conferma prima di ripristinare.
      */
-    suspend fun ripristinaDaDrive(archivio: Archivio = TrattoApp.archivio(app)): RiepilogoRipristino = conStato {
+    suspend fun ispezionaDrive(): DatiBackup = conStato {
+        val rest = connetti()
+        val stato = withContext(Dispatchers.IO) { StatoDrive.leggi(fileStato) }
+        controllaAccount(rest, stato)
+        val cartella = cartella(rest, stato, crea = false)
+            ?: throw IOException("Su Google Drive non c'è nessun backup di Virgola per questo account.")
+        val remoti = rest.cerca("'$cartella' in parents and trashed = false")
+        val note = remoti.filter { f -> f.notaId?.let { ID_VALIDO.matches(it) } == true }.distinctBy { it.notaId }
+        DatiBackup(
+            note = note.size,
+            creato = remoti.maxOfOrNull { it.modificata } ?: 0L,
+            dispositivo = null,
+        )
+    }
+
+    /**
+     * Scarica tutte le note dalla cartella "Tratto" di Drive e le applica all'archivio con [modo]: con
+     * [ModoRipristino.UNISCI] (il valore predefinito) nessuna nota locale va persa; con
+     * [ModoRipristino.SOSTITUISCI] l'archivio locale viene rimpiazzato da quello di Drive.
+     */
+    suspend fun ripristinaDaDrive(
+        archivio: Archivio = TrattoApp.archivio(app),
+        modo: ModoRipristino = ModoRipristino.UNISCI,
+    ): RiepilogoRipristino = conStato {
         val rest = connetti()
         val stato = withContext(Dispatchers.IO) { StatoDrive.leggi(fileStato) }
         controllaAccount(rest, stato)
@@ -342,7 +365,7 @@ class DriveBackup(context: Context) {
                 val indice = indiceCon(indiceRemoto ?: indiceVuoto(), cartelle.values.toList(), note)
                 scriviAtomico(File(unito, "indice.json"), indice.toString().toByteArray())
                 val sorgente = BackupLocale.Sorgente(unito, indice, note, cartelle.values.toList(), saltate)
-                BackupLocale.applica(archivio.radice, sorgente, ModoRipristino.UNISCI, archivio) { archivio.ricarica() }
+                BackupLocale.applica(archivio.radice, sorgente, modo, archivio) { archivio.ricarica() }
             }
 
             // Le note che ora sono identiche a quelle su Drive non vanno ricaricate al prossimo backup.
