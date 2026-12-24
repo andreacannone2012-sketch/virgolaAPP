@@ -105,8 +105,10 @@ val TrattoType = Typography(
  * la personalità del glifo del logo con gli assi reali di Allo (wght 900, ROND 100, opsz 32).
  * 34sp invece di 36sp: il peso Black e il ROND 100 allargano i glifi, così il titolo resta
  * della stessa larghezza di prima e lascia spazio alle linguette anche su telefono.
+ * Interlinea 42: l'altezza naturale del carattere a 34sp (33 sopra la base + 9 sotto), così
+ * la coda di p e g di "Impostazioni" e "Preferite" non viene tagliata dalla riga singola.
  */
-val TitoloPrincipale = s(AlloTitolo, 34, 38, FontWeight.Black, -0.035)
+val TitoloPrincipale = s(AlloTitolo, 34, 42, FontWeight.Black, -0.035)
 
 /** Sopratitolo in maiuscolo per le etichette di sezione. */
 val Eyebrow = s(AlloLabel, 11, 14, FontWeight.Bold, 0.16)

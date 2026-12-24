@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icona di Virgola: logo virgola-v.svg (V, Punto e Orecchia) sul giallo Virgola. Geometria originale, scalata in modo uniforme nella zona sicura dell'icona adattiva. -->
+<!-- Icona di Virgola: la V di Virgola con Punto e Orecchia (ui/personaggi), sul giallo Virgola. Geometria scalata in modo uniforme dentro la zona sicura dell'icona adattiva. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
