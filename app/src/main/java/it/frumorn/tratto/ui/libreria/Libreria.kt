@@ -835,11 +835,12 @@ private fun Modifier.comparsaMolla(): Modifier = composed {
     val comparsa = remember { Animatable(if (Comparse.gia) 1f else 0f) }
     LaunchedEffect(Unit) {
         // Solo le schede della prima schermata si animano; quelle che compaiono scorrendo sono gia' ferme
-        // e non avviano un timer in piu' ciascuna.
+        // e non avviano un timer in piu' ciascuna. Da qui in poi la cascata e' partita: una scheda che
+        // entra scorrendo mentre le altre stanno ancora entrando non deve partire trasparente.
         if (comparsa.value < 1f) {
             delay((Comparse.prossimo++).coerceAtMost(8) * 16L)
-            comparsa.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 700f))
             Comparse.gia = true
+            comparsa.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 700f))
         }
     }
     val dy = with(LocalDensity.current) { 28.dp.toPx() }
@@ -861,7 +862,11 @@ private object Comparse {
 /** Titolo di un gruppo di libri (un notebook) nella sezione Libri. */
 private class IntestazioneGruppo(val chiave: String, val testo: String)
 
-private val cacheAnteprime = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
+// Piu' di una schermata di copertine: tornando indietro con lo scorrimento le schede ritrovano
+// subito la loro immagine, invece di mostrare per un attimo il segnaposto mentre la rileggono.
+private val cacheAnteprime = object : LruCache<String, ImageBitmap>(
+    (Runtime.getRuntime().maxMemory() / 8).coerceIn(48L * 1024 * 1024, 128L * 1024 * 1024).toInt()
+) {
     override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
 }
 
