@@ -115,6 +115,9 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
 
     /** Testo cercabile di ogni nota, in minuscolo: scrittura a mano trascritta e caselle di testo. */
     val testiRicerca = mutableStateMapOf<String, String>()
+    /** Vero se l'ultima indicizzazione ha letto anche la scrittura a mano (modello OCR pronto). */
+    var ocrPronto by mutableStateOf(false)
+        private set
     private var indicizzando = false
     private var indicizzaDiNuovo = false
     private var primaIndicizzazione = true
@@ -130,7 +133,7 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
         scope.launch {
             try {
                 if (primaIndicizzazione) { primaIndicizzazione = false; delay(3000) }
-                withContext(Dispatchers.IO) {
+                val ocr = withContext(Dispatchers.IO) {
                     val ocr = Trascrittore.DISPONIBILE && runCatching { Trascrittore.modelloPronto(context) }.getOrDefault(false)
                     for (n in archivio.note.value.toList()) {
                         val stamp = "${n.modificata}:${if (ocr) 1 else 0}"
@@ -157,7 +160,9 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                             versioneTestiRicerca++
                         }
                     }
+                    ocr
                 }
+                ocrPronto = ocr
             } finally {
                 indicizzando = false
                 if (indicizzaDiNuovo) {

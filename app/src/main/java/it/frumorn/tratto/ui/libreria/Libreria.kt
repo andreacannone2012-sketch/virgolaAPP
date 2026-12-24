@@ -117,8 +117,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -138,6 +140,7 @@ import it.frumorn.tratto.editor.Anteprima
 import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.pdf.CopertinaPdf
 import it.frumorn.tratto.pdf.PdfSfondo
+import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.ui.Filtro
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
@@ -597,26 +600,40 @@ private fun Ricerca(stato: StatoApp) {
             focus.clearFocus()
         }
     }
+    // La ricerca include la scrittura a mano solo se il modello di lettura e' pronto: se non lo e', lo si dice.
+    val notaScrittura = when {
+        !Trascrittore.DISPONIBILE -> "La scrittura a mano non è inclusa nella ricerca"
+        !stato.ocrPronto -> "La scrittura a mano non è ancora indicizzata"
+        else -> null
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         AnimatedVisibility(
             visible = aperta,
             enter = expandHorizontally(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) + fadeIn(),
             exit = shrinkHorizontally(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) + fadeOut(),
         ) {
-            Box(
-                // Stessa altezza dei pulsanti accanto: la pillola non cambia dimensione quando si apre la ricerca.
-                Modifier.width(260.dp).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(horizontal = 18.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (stato.ricerca.isEmpty()) Text("Cerca nelle note", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                BasicTextField(
-                    value = stato.ricerca, onValueChange = { stato.ricerca = it }, singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
-                        .semantics { contentDescription = "Cerca nelle note" },
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    // Stessa altezza dei pulsanti accanto: la pillola non cambia dimensione quando si apre la ricerca.
+                    Modifier.width(260.dp).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (stato.ricerca.isEmpty()) Text("Cerca nelle note", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    BasicTextField(
+                        value = stato.ricerca, onValueChange = { stato.ricerca = it }, singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
+                            .semantics { contentDescription = if (notaScrittura == null) "Cerca nelle note" else "Cerca nelle note. $notaScrittura" },
+                    )
+                }
+                if (notaScrittura != null) Text(
+                    notaScrittura,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(260.dp).padding(top = 2.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }
