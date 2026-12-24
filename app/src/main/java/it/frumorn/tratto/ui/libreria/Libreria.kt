@@ -782,7 +782,7 @@ private fun SharedTransitionScope.SchedaNota(
                     progress = { ((letta + 1f) / n.pagine).coerceIn(0f, 1f) },
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = Color.White.copy(alpha = 0.55f),
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
                 )
             }
             if (n.preferita) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)), contentAlignment = Alignment.Center) {

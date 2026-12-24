@@ -31,6 +31,12 @@ object Esporta {
         return dir
     }
 
+    /** Toglie dalla cache i file condivisi e temporanei piu' vecchi di un giorno; da chiamare anche all'avvio. */
+    fun pulisciCache(context: Context) {
+        pulisciVecchi(File(context.cacheDir, "condivisi"))
+        pulisciVecchi(File(context.cacheDir, EsportaPdf.CARTELLA_TEMP))
+    }
+
     private fun pulisciVecchi(dir: File) {
         val limite = System.currentTimeMillis() - CONSERVAZIONE_MS
         dir.listFiles()?.forEach { if (it.lastModified() < limite) it.deleteRecursively() }

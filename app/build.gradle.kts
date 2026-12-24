@@ -48,7 +48,8 @@ android {
             if (firma != null) signingConfig = signingConfigs.getByName("release")
         }
     }
-    buildFeatures { compose = true }
+    // BuildConfig.DEBUG tiene accese le diagnostiche solo nelle build di debug.
+    buildFeatures { compose = true; buildConfig = true }
 
     // Due versioni con lo stesso applicationId. "completa" ha il riconoscimento della scrittura
     // (ML Kit) e il backup su Google Drive (Play services), librerie non libere. "libera" e' solo
