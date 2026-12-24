@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import it.frumorn.tratto.BuildConfig
 import it.frumorn.tratto.R
 import it.frumorn.tratto.data.DoppioClic
 import it.frumorn.tratto.data.Sfondo
@@ -308,6 +309,9 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
             }
 
             Gruppo("Informazioni su Virgola", R.drawable.ic_settings_filled, richiesta) {
+                Voce("Versione", "Numero della build installata") {
+                    Text(BuildConfig.VERSION_NAME, style = MaterialTheme.typography.titleMedium)
+                }
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f),

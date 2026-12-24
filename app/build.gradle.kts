@@ -19,8 +19,8 @@ android {
         applicationId = "it.virgola.app"
         minSdk = 34
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 12
+        versionName = "1.12"
         ndk { abiFilters += "arm64-v8a" }
     }
 
