@@ -83,7 +83,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -127,6 +126,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import it.frumorn.tratto.R
 import it.frumorn.tratto.lezione.BloccoVisibile
 import it.frumorn.tratto.lezione.SessioneLezione
+import it.frumorn.tratto.lezione.sessioneLezione
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
@@ -150,10 +150,13 @@ private const val ASSENZA_LUNGA_MS = 14L * 24 * 60 * 60 * 1000
 @Composable
 fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
     val contesto = LocalContext.current
-    val s = remember { SessioneLezione(contesto, stato) }
-    DisposableEffect(s) { onDispose { s.chiudi() } }
+    // La sessione resta viva cambiando sezione o scheda: al ritorno la lezione riprende da dove era.
+    val s = remember(stato) { sessioneLezione(contesto, stato) }
     // Nella libreria la scheda Lezioni si apre sull'elenco delle lezioni, come le note.
-    var elenco by remember { mutableStateOf(incorporata && stato.lezioneDaAprire == null && stato.richiestaLezione == null) }
+    var elenco by remember(s) {
+        mutableStateOf(s.mostraElenco ?: (incorporata && stato.lezioneDaAprire == null && stato.richiestaLezione == null))
+    }
+    LaunchedEffect(elenco) { s.mostraElenco = elenco }
     LaunchedEffect(Unit) { s.ricaricaElenco() }
     // Passaggio sulla soglia: al primo ingresso in Lezioni o dopo una lunga assenza.
     var mostraSoglia by remember { mutableStateOf(false) }

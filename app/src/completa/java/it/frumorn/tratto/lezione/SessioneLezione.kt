@@ -26,6 +26,22 @@ import it.frumorn.tratto.data.NotaInfo
 import it.frumorn.tratto.editor.Anteprima
 import it.frumorn.tratto.editor.Documento
 
+private val sessioniLezione = java.util.WeakHashMap<StatoApp, SessioneLezione>()
+
+/**
+ * Una sola sessione per app: resta viva cambiando sezione o scheda e si chiude quando l'activity finisce.
+ * Cosi' una lezione in corso non si perde uscendo da Lezioni e tornando indietro.
+ */
+fun sessioneLezione(contesto: Context, stato: StatoApp): SessioneLezione =
+    sessioniLezione.getOrPut(stato) {
+        SessioneLezione(contesto, stato).also { sessione ->
+            stato.registraAllaChiusura {
+                sessioniLezione.remove(stato)
+                sessione.chiudi()
+            }
+        }
+    }
+
 /** Un blocco della lavagna e quanti caratteri ne sono gia' stati scritti. */
 class BloccoVisibile(val blocco: Blocco) {
     var scritti by mutableIntStateOf(0)
@@ -40,6 +56,9 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     private val prefs = PreferenzeLezioni.di(app)
     private val archivio = ArchivioLezioni(app, stato.archivio.radice)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** Vero se l'ultima vista della sezione Lezioni era l'elenco: si ricorda tornando da un'altra sezione. */
+    var mostraElenco: Boolean? = null
 
     val visibili = mutableStateListOf<BloccoVisibile>()
     var lezione by mutableStateOf<Lezione?>(null)

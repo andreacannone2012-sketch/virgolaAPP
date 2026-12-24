@@ -88,6 +88,13 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
         azione?.invoke()
     }
 
+    private val azioniAllaChiusura = mutableListOf<() -> Unit>()
+
+    /** Registra un'azione da eseguire quando l'activity finisce (es. chiudere una sessione condivisa tra sezioni). */
+    fun registraAllaChiusura(azione: () -> Unit) {
+        azioniAllaChiusura += azione
+    }
+
     var schermata by mutableStateOf<Schermata>(Schermata.Libreria)
     /** Un'immagine da far spiegare alla sezione Lezioni (arriva dalla selezione col lazo nell'editor). */
     var richiestaLezione by mutableStateOf<RichiestaLezione?>(null)
@@ -461,6 +468,9 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     fun chiudi() {
         jobAnteprime?.cancel()
         scope.cancel()
+        val azioni = azioniAllaChiusura.toList()
+        azioniAllaChiusura.clear()
+        azioni.forEach { runCatching { it() } }
     }
 
     private companion object {
