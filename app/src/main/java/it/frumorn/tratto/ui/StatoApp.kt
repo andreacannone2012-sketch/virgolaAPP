@@ -29,8 +29,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Job
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -201,7 +201,8 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     /** Job iniziale: mette in coda tutte le note, non soltanto un campione delle prime dieci. */
     private var jobAnteprime: Job? = null
     private val anteprimeInCorso = ConcurrentHashMap.newKeySet<String>()
-    private val lockGenerazioneAnteprime = Mutex()
+    /** Al massimo due anteprime insieme: ogni nota resta serializzata dal set [anteprimeInCorso]. */
+    private val semaforoAnteprime = Semaphore(2)
     private val revisioniAnteprime = mutableStateMapOf<String, Int>()
     private val erroriAnteprima = mutableStateMapOf<String, String>()
 
@@ -241,7 +242,7 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
             try {
                 repeat(2) { tentativo ->
                     if (pronta) return@repeat
-                    lockGenerazioneAnteprime.withLock {
+                    semaforoAnteprime.withPermit {
                         val file = archivio.fileAnteprima(nota.id)
                         if (Anteprima.valida(file)) {
                             pronta = true

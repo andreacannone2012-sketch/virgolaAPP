@@ -734,7 +734,22 @@ class FoglioView(context: Context) : View(context) {
         c.drawText(testo, cx, cy + raggio + 26 * densita, pTesto)
     }
 
-    private val cacheModelli = HashMap<Pair<Sfondo, Float>, FloatArray>()
+    /** LRU: al massimo 8 modelli (sfondo, altezza) in memoria; i piu' vecchi si rifanno quando servono. */
+    private val cacheModelli = LinkedHashMap<Pair<Sfondo, Float>, FloatArray>(16, 0.75f, true)
+
+    private fun lineeModello(sfondo: Sfondo, altezza: Float): FloatArray {
+        val chiave = sfondo to altezza
+        cacheModelli[chiave]?.let { return it }
+        val l = it.frumorn.tratto.pdf.lineeSfondo(sfondo, altezza)
+        cacheModelli[chiave] = l
+        while (cacheModelli.size > 8) {
+            val it = cacheModelli.entries.iterator()
+            if (!it.hasNext()) break
+            it.next()
+            it.remove()
+        }
+        return l
+    }
 
     private fun disegnaSfondo(c: Canvas, sfondo: Sfondo, sx: Float, sy: Float, altezza: Float) {
         when (sfondo) {
@@ -754,7 +769,7 @@ class FoglioView(context: Context) : View(context) {
                 while (y < altezza) { c.drawLine(sx, sy + y * scala, sx + LARGHEZZA * scala, sy + y * scala, pRighe); y += PASSO_QUADRETTI }
             }
             Sfondo.CORNELL, Sfondo.AGENDA, Sfondo.PLANNER -> {
-                val l = cacheModelli.getOrPut(sfondo to altezza) { it.frumorn.tratto.pdf.lineeSfondo(sfondo, altezza) }
+                val l = lineeModello(sfondo, altezza)
                 var i = 0
                 while (i < l.size) { c.drawLine(sx + l[i] * scala, sy + l[i + 1] * scala, sx + l[i + 2] * scala, sy + l[i + 3] * scala, pRighe); i += 4 }
             }
