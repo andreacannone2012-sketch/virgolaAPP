@@ -146,6 +146,7 @@ import it.frumorn.tratto.ui.personaggi.Espressione
 import it.frumorn.tratto.ui.personaggi.Punto
 import it.frumorn.tratto.ui.premibile
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
+import it.frumorn.tratto.ui.theme.TitoloPrincipale
 import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -437,6 +438,8 @@ private fun Intestazione(
         Filtro.Cestino -> "Cestino"
         is Filtro.InCartella -> cartelle.find { it.id == f.id }?.nome ?: "Notebook"
     }
+    // I sei titoli delle sezioni hanno il trattamento del logo; il nome di un notebook resta com'era.
+    val stileTitolo = if (sezione == 0 && stato.filtro is Filtro.InCartella) MaterialTheme.typography.headlineLarge else TitoloPrincipale
     Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 24.dp, end = 24.dp, top = su, bottom = 8.dp)) {
         AnimatedContent(
             targetState = selezionate.isNotEmpty(),
@@ -495,7 +498,7 @@ private fun Intestazione(
                         (slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 } + fadeIn(tween(220))) togetherWith
                             (slideOutVertically(tween(150)) { -it / 2 } + fadeOut(tween(110)))
                     }, label = "titolo") {
-                        Text(it, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(it, style = stileTitolo, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     // Le sezioni dell'app, come linguette: la scelta attiva e' la pillola bianca.
                     Row(

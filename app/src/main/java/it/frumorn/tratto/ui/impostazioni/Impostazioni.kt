@@ -54,6 +54,7 @@ import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
 import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.Tema
+import it.frumorn.tratto.ui.theme.TitoloPrincipale
 import it.frumorn.tratto.ui.theme.VirgolaGiallo
 import it.frumorn.tratto.ui.theme.accentoTesto
 
@@ -78,7 +79,7 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("IL TUO SPAZIO", style = Eyebrow, color = MaterialTheme.colorScheme.accentoTesto)
-                    Text("Impostazioni", style = MaterialTheme.typography.headlineLarge)
+                    Text("Impostazioni", style = TitoloPrincipale)
                 }
             }
 

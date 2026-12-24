@@ -20,10 +20,11 @@ import it.frumorn.tratto.R
  * - dimensione e interlinea: titoli grandi e compatti, testi più piccoli e ariosi;
  * - peso: Regular 400 per i testi, Medium 500 per i controlli, SemiBold 600 per
  *   titoli brevi ed etichette, Bold 700 per sezioni e dialoghi, ExtraBold 800 per
- *   i titoli principali;
+ *   display e titoli di sezione, Black 900 per i titoli principali;
  * - spaziatura: negativa e stretta sui titoli, aperta su testi piccoli ed etichette;
  * - opsz: 32 per i titoli, 20 per i sottotitoli, 14 per i testi, 11–12 per il testo piccolo;
- * - ROND: 40 netto sui titoli, 58 sui sottotitoli, 72–86 più morbido su testi ed etichette.
+ * - ROND: 40 netto sui titoli, 58 sui sottotitoli, 72–86 più morbido su testi ed etichette,
+ *   100 tondo sui titoli principali (gli stessi assi del glifo del logo).
  * Ogni stile usa pesi reali del file, senza grassetti sintetici.
  */
 @OptIn(ExperimentalTextApi::class)
@@ -55,6 +56,8 @@ private fun allo(opticalSize: Float, roundness: Float): FontFamily {
 }
 
 private val AlloDisplay = allo(opticalSize = 32f, roundness = 40f)
+// Stessi assi del glifo del logo: wght 900, ROND 100, opsz 32 (usato solo dai titoli principali).
+private val AlloTitolo = allo(opticalSize = 32f, roundness = 100f)
 private val AlloTitle = allo(opticalSize = 20f, roundness = 58f)
 private val AlloText = allo(opticalSize = 14f, roundness = 72f)
 private val AlloSmall = allo(opticalSize = 12f, roundness = 78f)
@@ -96,6 +99,14 @@ val TrattoType = Typography(
     labelMedium = s(AlloLabel, 12, 15, FontWeight.SemiBold, 0.09),
     labelSmall = s(AlloLabel, 11, 14, FontWeight.SemiBold, 0.07),
 )
+
+/**
+ * Titolo principale delle sezioni (Virgola, Preferite, Libri, Cestino, Lezioni, Impostazioni):
+ * la personalità del glifo del logo con gli assi reali di Allo (wght 900, ROND 100, opsz 32).
+ * 34sp invece di 36sp: il peso Black e il ROND 100 allargano i glifi, così il titolo resta
+ * della stessa larghezza di prima e lascia spazio alle linguette anche su telefono.
+ */
+val TitoloPrincipale = s(AlloTitolo, 34, 38, FontWeight.Black, -0.035)
 
 /** Sopratitolo in maiuscolo per le etichette di sezione. */
 val Eyebrow = s(AlloLabel, 11, 14, FontWeight.Bold, 0.16)
