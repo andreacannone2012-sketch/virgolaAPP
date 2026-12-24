@@ -6,6 +6,12 @@ import it.frumorn.tratto.ui.theme.accentoTesto
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -41,6 +47,7 @@ import it.frumorn.tratto.backup.BackupLocale
 import it.frumorn.tratto.backup.ModoRipristino
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.StatoApp
+import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,14 +93,23 @@ fun SezioneBackup(stato: StatoApp) {
         }
     }
     // Operazione in corso: la rotellina e il testo dicono subito che Virgola sta lavorando.
-    lavoro?.let {
-        Row(
-            Modifier.padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.accentoTesto)
+    // Compaiono e spariscono in dissolvenza, senza far saltare il contenuto sotto.
+    var ultimoLavoro by remember { mutableStateOf(lavoro) }
+    lavoro?.let { ultimoLavoro = it }
+    AnimatedVisibility(
+        visible = lavoro != null,
+        enter = expandVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) + fadeIn(tween(180)),
+        exit = shrinkVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) + fadeOut(tween(140)),
+    ) {
+        ultimoLavoro?.let {
+            Row(
+                Modifier.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.accentoTesto)
+            }
         }
     }
 

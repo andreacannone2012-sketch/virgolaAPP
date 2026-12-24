@@ -224,6 +224,10 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         is Filtro.InCartella -> 4
     }
     val chiaveVista = if (sezione == 0) indiceFiltro else sezione * 10
+    // Vero solo per le viste che mostrano davvero la griglia delle note: Tutte, Preferite, Libri,
+    // Cestino e i notebook (tutti con sezione == 0). Lezioni e Impostazioni non hanno una griglia,
+    // quindi li' l'intestazione non deve mai compattarsi ne' mostrare l'ombra.
+    val vistaGriglia = sezione == 0
 
     // L'elenco della griglia (con le intestazioni dei gruppi nella sezione Libri) si calcola una volta
     // per insieme di note visibili, non a ogni ricomposizione della griglia.
@@ -242,11 +246,23 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         } else visibili
     }
 
-    // Ogni filtro ha il suo stato di scorrimento (conservato anche ruotando lo schermo): cambiando
-    // sezione o filtro la griglia riparte dall'alto invece di ereditare la posizione di un'altra.
-    val statoGriglia = rememberSaveable(chiaveVista, saver = LazyGridState.Saver) { LazyGridState() }
+    // Ogni filtro (e ogni notebook) ha il suo stato di scorrimento, conservato anche ruotando lo schermo:
+    // cambiando sezione, filtro o notebook la griglia riparte dall'alto invece di ereditare la posizione
+    // di un'altra. La chiave include l'id del notebook: due notebook non condividono mai lo scorrimento.
+    val chiaveGriglia = when (val f = stato.filtro) {
+        is Filtro.InCartella -> "notebook-${f.id}"
+        else -> "filtro-$indiceFiltro"
+    }
+    val statoGriglia = rememberSaveable(chiaveGriglia, sezione, saver = LazyGridState.Saver) { LazyGridState() }
     // L'intestazione e' fissa in alto: scorrendo si compatta (titolo piu' piccolo, meno spazio) e si solleva con un'ombra.
-    val compatta by remember { derivedStateOf { statoGriglia.firstVisibleItemIndex > 0 || statoGriglia.firstVisibleItemScrollOffset > 24 } }
+    // Lo stato compatto va ricalcolato sulla griglia attiva e azzerato dove la griglia non c'e':
+    // senza queste chiavi restava legato alla LazyGridState precedente, quindi l'ombra poteva restare
+    // visibile cambiando filtro, notebook o sezione.
+    val compatta by remember(statoGriglia, vistaGriglia) {
+        derivedStateOf {
+            vistaGriglia && (statoGriglia.firstVisibleItemIndex > 0 || statoGriglia.firstVisibleItemScrollOffset > 24)
+        }
+    }
     val rialzo by animateDpAsState(if (compatta) 8.dp else 0.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "rialzo")
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
       Column(Modifier.fillMaxSize()) {
@@ -264,7 +280,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     onRipristina = { stato.ripristina(selezionate); selezionate = emptySet() },
                     onSvuota = { stato.svuotaCestino() },
                     onImporta = { importa.launch(arrayOf("application/pdf")) },
-                    onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { rinominaCartella = c } } }, compatta = compatta && sezione == 0)
+                    onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { rinominaCartella = c } } }, compatta = compatta)
         }
         AnimatedContent(
             targetState = chiaveVista,
@@ -550,10 +566,11 @@ private fun Linguetta(testo: String, icona: Int, attiva: Boolean, conteggio: Int
         spring(dampingRatio = 0.7f, stiffness = 320f), label = "coloreLinguetta",
     )
     val orizzontale by animateDpAsState(if (attiva) 20.dp else 14.dp, spring(dampingRatio = 0.5f, stiffness = 380f), label = "orizzontale")
+    val ombra by animateDpAsState(if (attiva) 4.dp else 1.dp, spring(dampingRatio = 0.7f, stiffness = 320f), label = "ombraLinguetta")
     // Nessun ingrandimento dell'icona: la pillola piena, il colore e l'etichetta bastano e il vettore resta nitido.
     Surface(
         onClick = onClick, interactionSource = interazione, shape = CircleShape, color = sfondo,
-        shadowElevation = if (attiva) 4.dp else 1.dp,
+        shadowElevation = ombra,
         // Una sola etichetta per TalkBack: la text del nome c'e' solo quando la linguetta e' attiva.
         modifier = Modifier.premibile(interazione).semantics {
             role = Role.Tab
@@ -644,7 +661,17 @@ private fun Vuoto(stato: StatoApp) {
         filtro == Filtro.Preferite -> "Tieni premuta una nota e tocca la stella per metterla qui."
         else -> "Tocca «Nuova nota» oppure premi due volte il tasto della penna\ntenendola vicina allo schermo."
     }
-    Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    // Lo stato vuoto entra con calma: fade e un piccolo salto verso l'alto, senza rimbalzi.
+    val comparsa = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { comparsa.animateTo(1f, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) }
+    val distanza = with(LocalDensity.current) { 16.dp.toPx() }
+    Column(
+        Modifier.fillMaxWidth().padding(top = 80.dp).graphicsLayer {
+            alpha = comparsa.value
+            translationY = (1f - comparsa.value) * distanza
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         // La guida prende il posto del cerchio con la matita: un punto fermo sulla riga.
         Punto(
             modifier = Modifier.size(124.dp),
@@ -685,6 +712,13 @@ private fun SharedTransitionScope.SchedaNota(
     val interazione = remember { MutableInteractionSource() }
     val colori = LocalTrattoColors.current
     val forma = MaterialTheme.shapes.large
+    // La selezione si legge con calma: bordo, colore e ombra si assestano insieme.
+    val spessore by animateDpAsState(if (selezionata) 4.dp else 1.dp, tween(180), label = "spessoreSelezione")
+    val ombra by animateDpAsState(if (selezionata) 0.dp else 1.dp, tween(180), label = "ombraSelezione")
+    val coloreBordo by androidx.compose.animation.animateColorAsState(
+        if (selezionata) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+        tween(180), label = "coloreSelezione",
+    )
     Column(
         modifier
             .comparsaMolla()
@@ -697,13 +731,10 @@ private fun SharedTransitionScope.SchedaNota(
                 .fillMaxWidth()
                 .aspectRatio(1000f / 1414f)
                 .sharedBounds(rememberSharedContentState("nota-${n.id}"), animazione, clipInOverlayDuringTransition = OverlayClip(forma))
-                .shadow(if (selezionata) 0.dp else 1.dp, forma, spotColor = Color(0x1F26231B))
+                .shadow(ombra, forma, spotColor = Color(0x1F26231B))
                 .clip(forma)
                 .background(colori.paper)
-                .border(
-                    if (selezionata) BorderStroke(4.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-                    forma,
-                ),
+                .border(BorderStroke(spessore, coloreBordo), forma),
         ) {
             val img = anteprima(stato, n)
             val erroreAnteprima = stato.erroreAnteprima(n.id)
@@ -771,10 +802,19 @@ private fun SharedTransitionScope.SchedaNota(
             if (n.preferita) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)), contentAlignment = Alignment.Center) {
                 Icona(R.drawable.ic_star_filled, "Preferita", tinta = VirgolaGiallo, dimensione = 18.dp)
             }
-            if (inSelezione) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = inSelezione,
+                modifier = Modifier.align(Alignment.TopStart),
+                enter = scaleIn(initialScale = 0.6f, animationSpec = tween(160)) + fadeIn(tween(140)),
+                exit = scaleOut(targetScale = 0.6f, animationSpec = tween(120)) + fadeOut(tween(100)),
+            ) {
+                val coloreCerchio by androidx.compose.animation.animateColorAsState(
+                    if (selezionata) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f),
+                    tween(160), label = "cerchioSelezione",
+                )
                 Box(
-                    Modifier.align(Alignment.TopStart).padding(8.dp).size(24.dp).clip(CircleShape)
-                        .background(if (selezionata) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f))
+                    Modifier.padding(8.dp).size(24.dp).clip(CircleShape)
+                        .background(coloreCerchio)
                         .border(1.5.dp, if (selezionata) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { if (selezionata) Icona(R.drawable.ic_check, null, tinta = MaterialTheme.colorScheme.onPrimary, dimensione = 16.dp) }
