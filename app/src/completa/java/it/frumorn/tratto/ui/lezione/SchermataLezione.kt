@@ -1,6 +1,13 @@
 package it.frumorn.tratto.ui.lezione
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -138,6 +145,7 @@ import it.frumorn.tratto.ui.personaggi.Espressione
 import it.frumorn.tratto.ui.personaggi.Orecchia
 import it.frumorn.tratto.ui.personaggi.Soglia
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
+import it.frumorn.tratto.ui.theme.TrattoMotion
 import it.frumorn.tratto.ui.theme.VirgolaGiallo
 import it.frumorn.tratto.ui.theme.accentoTesto
 import java.text.DateFormat
@@ -244,13 +252,22 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
                         barra()
                         lavagna(Modifier.weight(1f).fillMaxWidth())
                     }
-                    if (chiediAperto) pannello(Modifier.padding(start = 16.dp).width(larghezzaPannello).fillMaxHeight())
+                    // Il pannello Chiedi compare dal lato e sparisce con la stessa calma.
+                    AnimatedVisibility(
+                        visible = chiediAperto,
+                        enter = slideInHorizontally(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 } + fadeIn(tween(180)),
+                        exit = slideOutHorizontally(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it / 2 } + fadeOut(tween(140)),
+                    ) { pannello(Modifier.padding(start = 16.dp).width(larghezzaPannello).fillMaxHeight()) }
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     barra()
                     lavagna(Modifier.weight(1f).fillMaxWidth())
-                    if (chiediAperto) pannello(Modifier.fillMaxWidth().height(340.dp))
+                    AnimatedVisibility(
+                        visible = chiediAperto,
+                        enter = slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 } + fadeIn(tween(180)),
+                        exit = slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it / 2 } + fadeOut(tween(140)),
+                    ) { pannello(Modifier.fillMaxWidth().height(340.dp)) }
                 }
             }
         }
@@ -496,10 +513,15 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
             toccabile = true,
         )
         }
-        if (!segui && s.inEsecuzione) {
+        AnimatedVisibility(
+            visible = !segui && s.inEsecuzione,
+            modifier = Modifier.align(Alignment.BottomEnd),
+            enter = fadeIn(tween(200)) + slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 },
+            exit = fadeOut(tween(TrattoMotion.EXIT_MS)) + slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it / 2 },
+        ) {
             OutlinedButton(
                 onClick = { segui = true },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (pillola) 76.dp else 16.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (pillola) 76.dp else 16.dp),
                 colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.background),
             ) {
                 Icona(R.drawable.ic_keyboard_arrow_down, null, dimensione = 20.dp)

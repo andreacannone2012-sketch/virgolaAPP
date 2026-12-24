@@ -605,8 +605,16 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                     }
                 } }
             }
-            if (inCorso) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-            else Spacer(Modifier.height(2.dp))
+            // L'avanzamento dell'esportazione compare e sparisce con una dissolvenza, senza spostare la barra.
+            Box(Modifier.fillMaxWidth().height(2.dp)) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = inCorso,
+                    enter = fadeIn(tween(160)),
+                    exit = fadeOut(tween(TrattoMotion.EXIT_MS)),
+                ) {
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                }
+            }
         }
         }
     }

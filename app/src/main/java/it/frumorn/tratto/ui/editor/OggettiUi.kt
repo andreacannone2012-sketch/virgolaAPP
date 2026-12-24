@@ -5,8 +5,16 @@ import it.frumorn.tratto.ui.theme.accentoTesto
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,7 +71,9 @@ import it.frumorn.tratto.data.Testo
 import it.frumorn.tratto.editor.StatoStrumenti
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
+import it.frumorn.tratto.ui.premibile
 import it.frumorn.tratto.ui.theme.Manrope
+import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlin.math.roundToInt
 
 /**
@@ -163,40 +173,52 @@ private val SENZA_FUOCO = PopupProperties(focusable = false)
  */
 @Composable
 fun BarraTesto(s: SessioneEditor, modifier: Modifier) {
-    val campo = s.campoTesto ?: return
-    val f = s.formato
-    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp, modifier = modifier.fillMaxWidth()) {
-        Column {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    MenuStile(f.stile) { campo.stile(it) }
-                    Divisore()
-                    MenuCarattere(f.carattere) { campo.carattere(it) }
-                    Divisore()
-                    BottoneIcona(R.drawable.ic_remove, "Riduci la dimensione") { campo.dimensione(-1f) }
-                    MenuDimensione(f.punti) { campo.impostaDimensione(it) }
-                    BottoneIcona(R.drawable.ic_add, "Aumenta la dimensione") { campo.dimensione(1f) }
-                    Divisore()
-                    BottoneIcona(R.drawable.ic_format_bold, "Grassetto", selezionato = f.grassetto, annunciaSelezione = true) { campo.grassetto() }
-                    BottoneIcona(R.drawable.ic_format_italic, "Corsivo", selezionato = f.corsivo, annunciaSelezione = true) { campo.corsivo() }
-                    BottoneIcona(R.drawable.ic_format_underlined, "Sottolineato", selezionato = f.sottolineato, annunciaSelezione = true) { campo.sottolineato() }
-                    BottoneIcona(R.drawable.ic_format_strikethrough, "Barrato", selezionato = f.barrato, annunciaSelezione = true) { campo.barrato() }
-                    MenuColore(R.drawable.ic_format_color_text, "Colore del testo", f.colore, StatoStrumenti.TAVOLOZZA, "Automatico") { campo.colore(it) }
-                    MenuColore(R.drawable.ic_format_ink_highlighter, "Colore di evidenziazione", f.evidenziato, EVIDENZIATORI, "Nessuno") { campo.evidenzia(it) }
-                    Divisore()
-                    MenuAllineamento(f.allineamento) { campo.allineamento(it) }
-                    BottoneIcona(R.drawable.ic_format_list_bulleted, "Elenco puntato", selezionato = f.elenco == Elenco.PUNTATO, annunciaSelezione = true) { campo.elenco(Elenco.PUNTATO) }
-                    BottoneIcona(R.drawable.ic_format_list_numbered, "Elenco numerato", selezionato = f.elenco == Elenco.NUMERATO, annunciaSelezione = true) { campo.elenco(Elenco.NUMERATO) }
-                    Divisore()
-                    BottoneIcona(R.drawable.ic_format_clear, "Cancella formattazione") { campo.pulisci() }
+    val campo = s.campoTesto
+    // Tiene l'ultimo campo mentre la barra esce: l'animazione di chiusura non si svuota di colpo.
+    var ultimo by remember { mutableStateOf(campo) }
+    if (campo != null) ultimo = campo
+    AnimatedVisibility(
+        visible = campo != null,
+        modifier = modifier.fillMaxWidth(),
+        enter = slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it } + fadeIn(tween(160)),
+        exit = slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it } + fadeOut(tween(TrattoMotion.EXIT_MS)),
+    ) {
+        ultimo?.let { campo ->
+            val f = s.formato
+            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(Modifier.height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            MenuStile(f.stile) { campo.stile(it) }
+                            Divisore()
+                            MenuCarattere(f.carattere) { campo.carattere(it) }
+                            Divisore()
+                            BottoneIcona(R.drawable.ic_remove, "Riduci la dimensione") { campo.dimensione(-1f) }
+                            MenuDimensione(f.punti) { campo.impostaDimensione(it) }
+                            BottoneIcona(R.drawable.ic_add, "Aumenta la dimensione") { campo.dimensione(1f) }
+                            Divisore()
+                            BottoneIcona(R.drawable.ic_format_bold, "Grassetto", selezionato = f.grassetto, annunciaSelezione = true) { campo.grassetto() }
+                            BottoneIcona(R.drawable.ic_format_italic, "Corsivo", selezionato = f.corsivo, annunciaSelezione = true) { campo.corsivo() }
+                            BottoneIcona(R.drawable.ic_format_underlined, "Sottolineato", selezionato = f.sottolineato, annunciaSelezione = true) { campo.sottolineato() }
+                            BottoneIcona(R.drawable.ic_format_strikethrough, "Barrato", selezionato = f.barrato, annunciaSelezione = true) { campo.barrato() }
+                            MenuColore(R.drawable.ic_format_color_text, "Colore del testo", f.colore, StatoStrumenti.TAVOLOZZA, "Automatico") { campo.colore(it) }
+                            MenuColore(R.drawable.ic_format_ink_highlighter, "Colore di evidenziazione", f.evidenziato, EVIDENZIATORI, "Nessuno") { campo.evidenzia(it) }
+                            Divisore()
+                            MenuAllineamento(f.allineamento) { campo.allineamento(it) }
+                            BottoneIcona(R.drawable.ic_format_list_bulleted, "Elenco puntato", selezionato = f.elenco == Elenco.PUNTATO, annunciaSelezione = true) { campo.elenco(Elenco.PUNTATO) }
+                            BottoneIcona(R.drawable.ic_format_list_numbered, "Elenco numerato", selezionato = f.elenco == Elenco.NUMERATO, annunciaSelezione = true) { campo.elenco(Elenco.NUMERATO) }
+                            Divisore()
+                            BottoneIcona(R.drawable.ic_format_clear, "Cancella formattazione") { campo.pulisci() }
+                        }
+                        VerticalDivider(Modifier.height(28.dp).padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        BottoneIcona(R.drawable.ic_check, "Fatto", selezionato = true) { s.vista.chiudiTesto() }
+                    }
                 }
-                VerticalDivider(Modifier.height(28.dp).padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                BottoneIcona(R.drawable.ic_check, "Fatto", selezionato = true) { s.vista.chiudiTesto() }
             }
         }
     }
@@ -211,9 +233,10 @@ private fun Divisore() {
 @Composable
 private fun Tendina(etichetta: String, descrizione: String, larghezza: Int, stile: TextStyle = MaterialTheme.typography.labelLarge, menu: @Composable (chiudi: () -> Unit) -> Unit) {
     var aperto by remember { mutableStateOf(false) }
+    val interazione = remember { MutableInteractionSource() }
     Box {
         Row(
-            Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = descrizione, role = Role.Button) { aperto = true }
+            Modifier.clip(MaterialTheme.shapes.small).premibile(interazione).clickable(interazione, ripple(), onClickLabel = descrizione, role = Role.Button) { aperto = true }
                 .semantics { contentDescription = "$descrizione: $etichetta" }
                 // 48 dp di altezza: si tocca comodamente anche con il dito, non solo con la penna.
                 .heightIn(min = 48.dp).padding(horizontal = 8.dp).widthIn(min = larghezza.dp),
@@ -293,16 +316,19 @@ private fun MenuDimensione(attuale: Float?, onScelta: (Float) -> Unit) {
 @Composable
 private fun MenuColore(icona: Int, descrizione: String, attuale: Int?, colori: List<Int>, nessuno: String, onScelta: (Int?) -> Unit) {
     var aperto by remember { mutableStateOf(false) }
+    val interazione = remember { MutableInteractionSource() }
+    val coloreBarra by animateColorAsState(Color(attuale ?: 0), tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "coloreBarra")
     Box {
         Box(
-            Modifier.size(48.dp).clip(CircleShape).clickable(interactionSource = null, indication = ripple(), role = Role.Button) { aperto = true }
+            Modifier.size(48.dp).premibile(interazione).clip(CircleShape).clickable(interazione, ripple(), role = Role.Button) { aperto = true }
                 .semantics { contentDescription = descrizione },
             contentAlignment = Alignment.Center,
         ) {
             Icona(icona, null)
             // La barretta dell'icona e' in basso (da 800 a 960 su 960): la si copre con il colore scelto.
+            // Il colore cambia con una transizione breve, cosi' la scelta si legge subito.
             if (attuale != null) {
-                Box(Modifier.align(Alignment.Center).offset(y = 10.dp).width(20.dp).height(4.dp).background(Color(attuale)))
+                Box(Modifier.align(Alignment.Center).offset(y = 10.dp).width(20.dp).height(4.dp).clip(CircleShape).background(coloreBarra))
             }
         }
         DropdownMenu(aperto, { aperto = false }, properties = SENZA_FUOCO, shape = MaterialTheme.shapes.medium) {
@@ -334,9 +360,10 @@ private fun nomeAllineamento(a: Allineamento) = when (a) {
 @Composable
 private fun MenuAllineamento(attuale: Allineamento?, onScelta: (Allineamento) -> Unit) {
     var aperto by remember { mutableStateOf(false) }
+    val interazione = remember { MutableInteractionSource() }
     Box {
         Row(
-            Modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Button) { aperto = true }
+            Modifier.clip(MaterialTheme.shapes.small).premibile(interazione).clickable(interazione, ripple(), role = Role.Button) { aperto = true }
                 .semantics { contentDescription = "Allineamento" }
                 .heightIn(min = 48.dp).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
