@@ -523,7 +523,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                 val info = stato.archivio.note.value.find { it.id == s.id }
                                 if (info != null) salvaPdf.launch(it.frumorn.tratto.ui.esporta.Esporta.nomePdf(info))
                             })
-                        DropdownMenuItem(text = { Text("Condividi il testo (.txt)") }, leadingIcon = { Icona(R.drawable.ic_text_fields, null) },
+                        DropdownMenuItem(text = { Text("Condividi le caselle di testo (.txt)") }, leadingIcon = { Icona(R.drawable.ic_text_fields, null) },
                             onClick = { esporta { info -> it.frumorn.tratto.ui.esporta.Esporta.condividiTesto(context, stato.archivio, info) } })
                         if (!s.libro) DropdownMenuItem(text = { Text("Condividi pagina come immagine") }, leadingIcon = { Icona(R.drawable.ic_image, null) },
                             onClick = {

@@ -29,8 +29,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Job
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -88,6 +88,13 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
         azione?.invoke()
     }
 
+    private val azioniAllaChiusura = mutableListOf<() -> Unit>()
+
+    /** Registra un'azione da eseguire quando l'activity finisce (es. chiudere una sessione condivisa tra sezioni). */
+    fun registraAllaChiusura(azione: () -> Unit) {
+        azioniAllaChiusura += azione
+    }
+
     var schermata by mutableStateOf<Schermata>(Schermata.Libreria)
     /** Un'immagine da far spiegare alla sezione Lezioni (arriva dalla selezione col lazo nell'editor). */
     var richiestaLezione by mutableStateOf<RichiestaLezione?>(null)
@@ -108,6 +115,9 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
 
     /** Testo cercabile di ogni nota, in minuscolo: scrittura a mano trascritta e caselle di testo. */
     val testiRicerca = mutableStateMapOf<String, String>()
+    /** Vero se l'ultima indicizzazione ha letto anche la scrittura a mano (modello OCR pronto). */
+    var ocrPronto by mutableStateOf(false)
+        private set
     private var indicizzando = false
     private var indicizzaDiNuovo = false
     private var primaIndicizzazione = true
@@ -123,7 +133,7 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
         scope.launch {
             try {
                 if (primaIndicizzazione) { primaIndicizzazione = false; delay(3000) }
-                withContext(Dispatchers.IO) {
+                val ocr = withContext(Dispatchers.IO) {
                     val ocr = Trascrittore.DISPONIBILE && runCatching { Trascrittore.modelloPronto(context) }.getOrDefault(false)
                     for (n in archivio.note.value.toList()) {
                         val stamp = "${n.modificata}:${if (ocr) 1 else 0}"
@@ -150,7 +160,9 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
                             versioneTestiRicerca++
                         }
                     }
+                    ocr
                 }
+                ocrPronto = ocr
             } finally {
                 indicizzando = false
                 if (indicizzaDiNuovo) {
@@ -189,7 +201,8 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     /** Job iniziale: mette in coda tutte le note, non soltanto un campione delle prime dieci. */
     private var jobAnteprime: Job? = null
     private val anteprimeInCorso = ConcurrentHashMap.newKeySet<String>()
-    private val lockGenerazioneAnteprime = Mutex()
+    /** Al massimo due anteprime insieme: ogni nota resta serializzata dal set [anteprimeInCorso]. */
+    private val semaforoAnteprime = Semaphore(2)
     private val revisioniAnteprime = mutableStateMapOf<String, Int>()
     private val erroriAnteprima = mutableStateMapOf<String, String>()
 
@@ -229,7 +242,7 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
             try {
                 repeat(2) { tentativo ->
                     if (pronta) return@repeat
-                    lockGenerazioneAnteprime.withLock {
+                    semaforoAnteprime.withPermit {
                         val file = archivio.fileAnteprima(nota.id)
                         if (Anteprima.valida(file)) {
                             pronta = true
@@ -410,11 +423,12 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     fun rinomina(id: String, titolo: String) = inBackground { archivio.rinomina(id, titolo) }
 
     /** Crea il notebook e apre subito la sua copertina: una nota su cui scrivere e disegnare, che la libreria mostra come copertina. */
-    fun nuovaCartella(nome: String, colore: Int, sfondo: Sfondo? = null) {
+    fun nuovaCartella(nome: String, sfondo: Sfondo? = null) {
         scope.launch {
             val copertina = withContext(Dispatchers.IO) {
                 archivio.caricaIndice()
-                val c = archivio.nuovaCartella(nome, colore, sfondo)
+                // Un solo colore di marca per i notebook: Giallo Virgola.
+                val c = archivio.nuovaCartella(nome, 0xFFFFCA26.toInt(), sfondo)
                 archivio.nuovaNota(Sfondo.BIANCO, c.id, "Copertina", copertina = true)
             }
             indiceCaricato = true
@@ -461,6 +475,9 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     fun chiudi() {
         jobAnteprime?.cancel()
         scope.cancel()
+        val azioni = azioniAllaChiusura.toList()
+        azioniAllaChiusura.clear()
+        azioni.forEach { runCatching { it() } }
     }
 
     private companion object {

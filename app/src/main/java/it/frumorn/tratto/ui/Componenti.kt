@@ -42,7 +42,7 @@ fun Icona(@DrawableRes res: Int, descrizione: String?, modifier: Modifier = Modi
 /** Rimpicciolisce leggermente l'elemento mentre e' premuto. */
 fun Modifier.premibile(interazione: MutableInteractionSource): Modifier = composed {
     val premuto by interazione.collectIsPressedAsState()
-    val scala by animateFloatAsState(if (premuto) 0.9f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 650f), label = "pressione")
+    val scala by animateFloatAsState(if (premuto) TrattoMotion.PRESS_SCALE else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 650f), label = "pressione")
     graphicsLayer { scaleX = scala; scaleY = scala }
 }
 

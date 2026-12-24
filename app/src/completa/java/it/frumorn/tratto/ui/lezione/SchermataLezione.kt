@@ -90,7 +90,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -101,10 +100,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
@@ -134,6 +136,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import it.frumorn.tratto.R
 import it.frumorn.tratto.lezione.BloccoVisibile
 import it.frumorn.tratto.lezione.SessioneLezione
+import it.frumorn.tratto.lezione.sessioneLezione
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
@@ -158,10 +161,13 @@ private const val ASSENZA_LUNGA_MS = 14L * 24 * 60 * 60 * 1000
 @Composable
 fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
     val contesto = LocalContext.current
-    val s = remember { SessioneLezione(contesto, stato) }
-    DisposableEffect(s) { onDispose { s.chiudi() } }
+    // La sessione resta viva cambiando sezione o scheda: al ritorno la lezione riprende da dove era.
+    val s = remember(stato) { sessioneLezione(contesto, stato) }
     // Nella libreria la scheda Lezioni si apre sull'elenco delle lezioni, come le note.
-    var elenco by remember { mutableStateOf(incorporata && stato.lezioneDaAprire == null && stato.richiestaLezione == null) }
+    var elenco by remember(s) {
+        mutableStateOf(s.mostraElenco ?: (incorporata && stato.lezioneDaAprire == null && stato.richiestaLezione == null))
+    }
+    LaunchedEffect(elenco) { s.mostraElenco = elenco }
     LaunchedEffect(Unit) { s.ricaricaElenco() }
     // Passaggio sulla soglia: al primo ingresso in Lezioni o dopo una lunga assenza.
     var mostraSoglia by remember { mutableStateOf(false) }
@@ -301,7 +307,7 @@ private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: (
                 s.lezione != null -> "Puoi chiedermi ancora"
                 else -> "Di cosa parliamo?"
             }
-            Text(stato, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(stato, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 1.dp) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -363,8 +369,8 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
             // Se tocchi la lavagna smette di seguire la scrittura; "Segui" la riprende.
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); segui = false } },
     ) {
-        // Orecchia sta accanto al testo: grande mentre spiega, piccola quando aspetta. Usa il margine
-        // libero del foglio e, se non basta, il testo le fa posto: non lo copre mai.
+        // Orecchia sta accanto al testo: grande mentre spiega, piccola quando aspetta. La colonna
+        // riserva sempre lo spazio della misura grande: cosi' il testo non si sposta quando Orecchia cambia.
         val spiega = s.attesa != null || (s.inEsecuzione && !s.inPausa)
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val stretta = maxWidth < 600.dp
@@ -374,7 +380,7 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
             spring(dampingRatio = 0.75f, stiffness = 260f), label = "orecchia",
         )
         val margine = ((maxWidth - 760.dp) / 2).coerceAtLeast(24.dp)
-        val riserva = (lato + 12.dp - margine).coerceAtLeast(0.dp)
+        val riserva = (grande + 12.dp - margine).coerceAtLeast(0.dp)
         Column(
             Modifier.fillMaxSize().padding(start = riserva).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -458,14 +464,14 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
                     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(12.dp))
-                        Text(it, style = TextStyle(fontFamily = c.etichette, fontSize = 22.sp))
+                        Text(it, style = TextStyle(fontFamily = c.etichette, fontSize = 22.sp), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 }
                 s.errore?.let {
-                    Text(it, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
                 s.avvisoVoce?.let {
-                    Text(it, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (!s.inEsecuzione && s.lezione != null && s.visibili.isNotEmpty()) {
                     Spacer(Modifier.height(16.dp))
@@ -600,13 +606,26 @@ private fun PillolaChiedi(s: SessioneLezione, onApri: () -> Unit, modifier: Modi
                 Spacer(Modifier.width(8.dp))
                 Text("Chiedi", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
-            if (s.inEsecuzione) TextButton(onClick = s::saltaPasso, modifier = Modifier.height(48.dp)) { Text("Salta ⏭", maxLines = 1) }
+            if (s.inEsecuzione) TextButton(
+                onClick = s::saltaPasso,
+                modifier = Modifier.height(48.dp).semantics { contentDescription = "Salta il passaggio" },
+            ) {
+                Icona(R.drawable.ic_chevron_right, null, dimensione = 18.dp)
+                Spacer(Modifier.width(4.dp))
+                Text("Salta", maxLines = 1)
+            }
             if (s.lezione != null && s.visibili.isNotEmpty()) {
                 TextButton(onClick = s::nonHoCapito, enabled = s.attesa == null, modifier = Modifier.height(48.dp)) {
                     Text("Non ho capito", maxLines = 1)
                 }
             }
-            if (s.penna) TextButton(onClick = s::alternaPenna, modifier = Modifier.height(48.dp)) { Text("Penna ✓", maxLines = 1) }
+            if (s.penna) BottoneIcona(
+                R.drawable.ic_ink_pen,
+                "Spegni la penna",
+                selezionato = true,
+                annunciaSelezione = true,
+                onClick = s::alternaPenna,
+            )
         }
     }
 }
@@ -627,7 +646,7 @@ private fun PannelloDomanda(
     Surface(modifier, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 2.dp) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Chiedi", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text("Chiedi", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
                 ModoIngresso(amano, onModo)
                 BottoneIcona(R.drawable.ic_keyboard_arrow_down, "Chiudi Chiedi", onClick = onChiudi)
             }
@@ -866,7 +885,11 @@ private fun AzioniLezione(s: SessioneLezione) {
     var altro by remember { mutableStateOf(false) }
     val libero = s.attesa == null
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (s.inEsecuzione) FilledTonalButton(onClick = s::saltaPasso) { Text("Salta ⏭") }
+        if (s.inEsecuzione) FilledTonalButton(onClick = s::saltaPasso, modifier = Modifier.semantics { contentDescription = "Salta il passaggio" }) {
+            Icona(R.drawable.ic_chevron_right, null, dimensione = 18.dp)
+            Spacer(Modifier.width(4.dp))
+            Text("Salta")
+        }
         FilledTonalButton(onClick = s::nonHoCapito, enabled = libero) { Text("Non ho capito") }
         if (!s.inEsecuzione) {
             FilledTonalButton(onClick = { s.approfondisci("esempio") }, enabled = libero) { Text("Un esempio") }
@@ -925,7 +948,16 @@ private fun BarraPenna(s: SessioneLezione) {
             )
         }
     }
-    FilledTonalButton(onClick = s::alternaEvidenziatore) { Text(if (s.evidenziatore) "Evidenzia ✓" else "Evidenzia") }
+    FilledTonalButton(
+        onClick = s::alternaEvidenziatore,
+        modifier = Modifier.semantics { stateDescription = if (s.evidenziatore) "Attivo" else "Spento" },
+    ) {
+        if (s.evidenziatore) {
+            Icona(R.drawable.ic_check, null, dimensione = 18.dp)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text("Evidenzia")
+    }
     FilledTonalButton(onClick = s::annullaAnnotazione, enabled = s.annotazioni.isNotEmpty()) { Text("Annulla") }
     FilledTonalButton(onClick = s::cancellaAnnotazioni, enabled = s.annotazioni.isNotEmpty()) { Text("Cancella") }
 }
@@ -979,7 +1011,7 @@ private fun QuizUi(s: SessioneLezione, q: StatoQuiz) {
             ) {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                     if (q.finito) {
-                        Text("Hai risposto bene a ${q.punti} domande su ${q.domande.size}.", style = MaterialTheme.typography.headlineSmall)
+                        Text("Hai risposto bene a ${q.punti} domande su ${q.domande.size}.", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         Spacer(Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedButton(onClick = { s.chiudiQuiz(); s.avviaQuiz() }, enabled = !s.quizInCaricamento) { Text("Altre domande") }
@@ -1004,10 +1036,30 @@ private fun QuizUi(s: SessioneLezione, q: StatoQuiz) {
                                 sbagliata -> MaterialTheme.colorScheme.error
                                 else -> MaterialTheme.colorScheme.outline
                             }
+                            val statoRisposta = when {
+                                corretta -> "Risposta giusta"
+                                sbagliata -> "Risposta sbagliata"
+                                q.scelta == i -> "Selezionata"
+                                else -> "Non selezionata"
+                            }
                             Box(
                                 Modifier.fillMaxWidth().padding(top = 10.dp).background(sfondo, forma).border(1.5.dp, bordo, forma)
-                                    .clickable(enabled = q.scelta == null) { s.rispondi(i) }.padding(16.dp),
-                            ) { Text(formatta((if (corretta) "✓  " else if (sbagliata) "✗  " else "") + o), style = MaterialTheme.typography.bodyLarge) }
+                                    .clickable(enabled = q.scelta == null, role = Role.Button) { s.rispondi(i) }
+                                    .semantics {
+                                        stateDescription = statoRisposta
+                                        liveRegion = LiveRegionMode.Polite
+                                    }
+                                    .padding(16.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    when {
+                                        corretta -> Icona(R.drawable.ic_check, null, dimensione = 20.dp, tinta = verde)
+                                        sbagliata -> Icona(R.drawable.ic_close, null, dimensione = 20.dp, tinta = MaterialTheme.colorScheme.error)
+                                    }
+                                    if (corretta || sbagliata) Spacer(Modifier.width(8.dp))
+                                    Text(formatta(o), style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
                         }
                         if (q.scelta != null) {
                             Spacer(Modifier.height(16.dp))

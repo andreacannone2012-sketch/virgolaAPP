@@ -24,7 +24,7 @@ internal class DocsRest(private val rest: DriveRest) {
 }
 
 /**
- * Le cartelle su Drive: "Tratto", la stessa del backup (la si riconosce dalle appProperties), e
+ * Le cartelle su Drive: "Virgola", la stessa del backup (la si riconosce dalle appProperties), e
  * dentro ".immagini-docs" per le immagini temporanee. Gli id trovati o creati si ricordano in
  * [CollegamentiDocs].
  */
@@ -69,7 +69,7 @@ internal class CartelleDocs(private val rest: DriveRest, tratto: String?, immagi
     private suspend fun esiste(id: String): Boolean = rest.file(id, "id,trashed")?.optBoolean("trashed") == false
 
     companion object {
-        const val NOME_TRATTO = "Tratto"
+        const val NOME_TRATTO = "Virgola"
         const val NOME_IMMAGINI = ".immagini-docs"
         const val PROPRIETA_IMMAGINI = "docs-immagini"
     }
@@ -120,7 +120,7 @@ internal class ServizioGoogle(private val rest: DriveRest, val cartelle: Cartell
         rest.elimina(immagine.id)
     }
 
-    /** Crea il documento Google della nota nella cartella "Tratto", con le pagine A4. Restituisce il suo id. */
+    /** Crea il documento Google della nota nella cartella "Virgola", con le pagine A4. Restituisce il suo id. */
     suspend fun creaDocumento(info: NotaInfo): String {
         val meta = JSONObject()
             .put("name", SincroniaDocs.nomeDocumento(info))

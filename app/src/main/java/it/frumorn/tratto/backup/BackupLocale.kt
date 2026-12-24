@@ -7,6 +7,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
@@ -45,13 +46,21 @@ data class RiepilogoRipristino(
     val saltate: Int = 0,
 )
 
+/** Cosa contiene un backup, letto dal solo manifest: serve a chiedere conferma prima di ripristinarlo. */
+data class DatiBackup(
+    val note: Int,
+    /** Data di creazione in millisecondi, o 0 se il manifest non la indica. */
+    val creato: Long,
+    val dispositivo: String?,
+)
+
 /** Il file non e' un backup di Virgola utilizzabile. Il messaggio e' pronto da mostrare all'utente. */
 class BackupNonValido(messaggio: String, causa: Throwable? = null) : IOException(messaggio, causa)
 
 /**
  * Backup locale in un file ".tratto": uno zip con il manifest e l'albero dell'archivio.
  *
- *   manifest.json              {"app":"Tratto","formato":1,"creato":<ms>,"note":<n>,"dispositivo":"<modello>"}
+ *   manifest.json              {"app":"Virgola","formato":1,"creato":<ms>,"note":<n>,"dispositivo":"<modello>"}
  *   tratto/indice.json         note e cartelle
  *   tratto/note/<id>/...       nota.json, pagine/<p>.tp, pagine/<p>.oggetti.json, immagini/<i>.webp,
  *                              allegato.pdf, anteprima.webp (tutta la cartella della nota, cosi' com'e')
@@ -65,6 +74,10 @@ class BackupNonValido(messaggio: String, causa: Throwable? = null) : IOException
 object BackupLocale {
     const val FORMATO = 1
     const val ESTENSIONE = "tratto"
+    internal const val APP = "Virgola"
+
+    /** Nome dell'app nei backup delle versioni precedenti: si accetta ancora in lettura. */
+    internal const val APP_LEGACY = "Tratto"
 
     /** Tipo da usare con ACTION_CREATE_DOCUMENT: con "application/zip" alcuni provider aggiungerebbero ".zip". */
     const val MIME = "application/octet-stream"
@@ -151,7 +164,7 @@ object BackupLocale {
         zip.testo("tratto/indice.json", indiceCon(indice, cartelle, note).toString())
         for (n in note) zip.cartella(File(radice, "note/${n.id}"), "tratto/note/${n.id}/")
         if (soloNota == null) {
-            // Il resto dell'albero: file che versioni future di Tratto potrebbero mettere accanto all'indice.
+            // Il resto dell'albero: file che versioni future di Virgola potrebbero mettere accanto all'indice.
             radice.listFiles()?.sortedBy { it.name }?.forEach { f ->
                 when {
                     f.name.startsWith("indice.json") || f.name == "note" || f.name.endsWith(".tmp") -> Unit
@@ -166,7 +179,7 @@ object BackupLocale {
     }
 
     internal fun manifest(note: Int): JSONObject = JSONObject()
-        .put("app", "Tratto")
+        .put("app", APP)
         .put("formato", FORMATO)
         .put("creato", System.currentTimeMillis())
         .put("note", note)
@@ -292,10 +305,55 @@ object BackupLocale {
         }
     }
 
+    /**
+     * Legge il manifest di un backup senza estrarre il resto: dice quante note contiene, quando e' stato
+     * creato e da quale dispositivo. Lancia [BackupNonValido] se il file non va bene.
+     */
+    internal fun ispeziona(input: InputStream): DatiBackup {
+        val testo = try {
+            ZipInputStream(BufferedInputStream(input, BUFFER)).use { zip ->
+                var voce = zip.nextEntry ?: throw BackupNonValido(NON_E_UN_BACKUP)
+                var trovato: String? = null
+                val buf = ByteArray(BUFFER)
+                while (voce != null && trovato == null) {
+                    if (!voce.isDirectory && voce.name == "manifest.json") {
+                        val out = ByteArrayOutputStream()
+                        while (true) {
+                            val n = zip.read(buf)
+                            if (n < 0) break
+                            if (out.size() + n > MAX_JSON_BYTE) throw BackupNonValido(NON_E_UN_BACKUP)
+                            out.write(buf, 0, n)
+                        }
+                        trovato = out.toString(Charsets.UTF_8.name())
+                    } else {
+                        voce = zip.nextEntry
+                    }
+                }
+                trovato ?: throw BackupNonValido(NON_E_UN_BACKUP)
+            }
+        } catch (e: BackupNonValido) {
+            throw e
+        } catch (e: ZipException) {
+            throw BackupNonValido(DANNEGGIATO, e)
+        } catch (e: EOFException) {
+            throw BackupNonValido("Il file del backup è incompleto o danneggiato.", e)
+        }
+        val m = try { JSONObject(testo) } catch (_: JSONException) { throw BackupNonValido(NON_E_UN_BACKUP) }
+        if (m.optString("app") !in setOf(APP, APP_LEGACY)) throw BackupNonValido(NON_E_UN_BACKUP)
+        val formato = m.optInt("formato", 0)
+        if (formato < 1) throw BackupNonValido("Il backup non indica la versione del formato: il file è danneggiato.")
+        if (formato > FORMATO) throw BackupNonValido(PIU_RECENTE)
+        return DatiBackup(
+            note = m.optInt("note", 0).coerceAtLeast(0),
+            creato = m.optLong("creato", 0L).coerceAtLeast(0L),
+            dispositivo = m.optString("dispositivo").takeIf { it.isNotBlank() },
+        )
+    }
+
     /** Controlla manifest, versioni e indice di un backup estratto in [estratto]. */
     internal fun leggiSorgente(estratto: File): Sorgente {
         val m = leggiJson(File(estratto, "manifest.json")) ?: throw BackupNonValido(NON_E_UN_BACKUP)
-        if (m.optString("app") != "Tratto") throw BackupNonValido(NON_E_UN_BACKUP)
+        if (m.optString("app") !in setOf(APP, APP_LEGACY)) throw BackupNonValido(NON_E_UN_BACKUP)
         val formato = m.optInt("formato", 0)
         if (formato < 1) throw BackupNonValido("Il backup non indica la versione del formato: il file è danneggiato.")
         if (formato > FORMATO) throw BackupNonValido(PIU_RECENTE)

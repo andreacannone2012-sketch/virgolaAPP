@@ -101,7 +101,7 @@ Gli errori 401, 403 per troppe richieste, 429 e 5xx li gestisce `DriveRest` come
 
 L'API di Docs **non accetta immagini private**: `insertInlineImage` e `replaceImage` vogliono un indirizzo che Google possa scaricare senza autenticazione. Google scarica l'immagine una sola volta e ne tiene una copia dentro il documento. Per questo ogni immagine nuova fa questo giro:
 
-1. il PNG si carica su Drive nella cartella **`Tratto/.immagini-docs`** (`appProperties {"tratto":"docs-immagini"}`), con `files.create` multipart;
+1. il PNG si carica su Drive nella cartella **`Virgola/.immagini-docs`** (`appProperties {"tratto":"docs-immagini"}`), con `files.create` multipart;
 2. si dà il permesso **«chiunque abbia il link: lettore»** (`permissions.create`, `{"role":"reader","type":"anyone"}`);
 3. si manda `batchUpdate` con l'indirizzo dell'immagine;
 4. subito dopo, anche se qualcosa è andato storto, si **toglie il permesso** (`permissions.delete`) e si **cancella il file** (`files.delete`, definitivo, senza cestino).
