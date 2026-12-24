@@ -34,12 +34,12 @@ Il file `.oggetti.json` di una pagina (formato in `FormatoOggetti.kt`) elenca im
 `manifest.json` è la prima voce dello zip:
 
 ```json
-{"app": "Tratto", "formato": 1, "creato": 1790000000000, "note": 42, "dispositivo": "SM-P610"}
+{"app": "Virgola", "formato": 1, "creato": 1790000000000, "note": 42, "dispositivo": "SM-P610"}
 ```
 
 | Campo | Significato |
 |---|---|
-| `app` | sempre `"Tratto"`; un file senza questo valore non viene ripristinato |
+| `app` | `"Virgola"`; in lettura si accetta anche `"Tratto"` (backup delle versioni precedenti). Un file senza questo valore non viene ripristinato |
 | `formato` | versione del formato del backup (oggi 1); un formato più alto viene rifiutato con l'invito ad aggiornare l'app |
 | `creato` | data del backup in millisecondi |
 | `note` | numero di note contenute |
@@ -125,10 +125,10 @@ L'archivio del tablet viene sostituito per intero da quello del backup. Le note 
 
 ### Layout su Drive
 
-Scope `drive.file`: Tratto vede solo i file che ha creato lui. I file sono comunque visibili e scaricabili dall'utente nel suo Drive.
+Scope `drive.file`: Virgola vede solo i file che ha creato lei. I file sono comunque visibili e scaricabili dall'utente nel suo Drive.
 
 ```
-Tratto/                         cartella, appProperties {"tratto":"cartella"}
+Virgola/                        cartella, appProperties {"tratto":"cartella"}
   <titolo>.tratto               una nota (formato di esportaNota),
                                 appProperties {"tratto":"nota","notaId":"<id>","modificata":"<ms>"}
   indice.tratto-indice          indice.json del tablet (JSON), appProperties {"tratto":"indice"}
@@ -143,7 +143,7 @@ Nella stessa cartella ci sono anche i documenti delle note collegate a Google Do
 1. Il token si ottiene senza interfaccia con `AuthorizationClient.authorize()`.
    - Se Google chiede di nuovo il consenso, viene lanciata `AccessoNecessario` e lo stato diventa `serveAccesso = true`.
    - Su HTTP 401 il token viene cancellato (`clearToken`) e si riprova una volta.
-2. Si cerca la cartella "Tratto" per `appProperties` e, se manca, la si crea. Poi si elencano i suoi file.
+2. Si cerca la cartella per `appProperties` (anche una vecchia cartella "Tratto") e, se manca, la si crea col nome "Virgola". Poi si elencano i suoi file.
 3. Per ogni nota dell'indice, confrontandola con lo stato locale in `files/backup/drive.json` (nota → id del file su Drive, `modificata` caricata, nome):
    - se `modificata` è cambiata, o se il file su Drive non c'è più, si carica lo zip della nota;
    - se il file esiste già si fa un aggiornamento (PATCH), altrimenti lo si crea;

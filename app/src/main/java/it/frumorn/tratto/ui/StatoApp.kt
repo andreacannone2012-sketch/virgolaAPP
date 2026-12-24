@@ -422,11 +422,12 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     fun rinomina(id: String, titolo: String) = inBackground { archivio.rinomina(id, titolo) }
 
     /** Crea il notebook e apre subito la sua copertina: una nota su cui scrivere e disegnare, che la libreria mostra come copertina. */
-    fun nuovaCartella(nome: String, colore: Int, sfondo: Sfondo? = null) {
+    fun nuovaCartella(nome: String, sfondo: Sfondo? = null) {
         scope.launch {
             val copertina = withContext(Dispatchers.IO) {
                 archivio.caricaIndice()
-                val c = archivio.nuovaCartella(nome, colore, sfondo)
+                // Un solo colore di marca per i notebook: Giallo Virgola.
+                val c = archivio.nuovaCartella(nome, 0xFFFFCA26.toInt(), sfondo)
                 archivio.nuovaNota(Sfondo.BIANCO, c.id, "Copertina", copertina = true)
             }
             indiceCaricato = true

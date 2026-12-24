@@ -160,8 +160,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-val ColoriCartelle = listOf(0xFFFFCA26.toInt()) // Un solo colore di marca: Giallo Virgola.
-
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibilityScope) {
@@ -386,9 +384,9 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     if (mostraNuovaCartella) SchermataNuovoNotebook(
         suggerito = "Notebook-${cartelle.size + 1}", sfondoIniziale = stato.preferenze.sfondoPredefinito,
         onChiudi = { mostraNuovaCartella = false },
-    ) { nome, colore, sfondo -> stato.nuovaCartella(nome, colore, sfondo) }
+    ) { nome, sfondo -> stato.nuovaCartella(nome, sfondo) }
     rinominaCartella?.let { c ->
-        DialogoCartella(c, onChiudi = { rinominaCartella = null }, onElimina = { stato.eliminaCartella(c.id) }, onCopertina = { stato.modificaCopertina(c.id) }, copertinaDisegnata = c.copertinaDisegnata, onCopertinaGenerata = { stato.inBackground { stato.archivio.usaCopertinaDisegnata(c.id, false) } }, onInAlto = { stato.inBackground { stato.archivio.cartellaInAlto(c.id) } }, onPdf = { stato.esportaNotebook(c) }) { nome, _ -> stato.inBackground { stato.archivio.rinominaCartella(c.id, nome) } }
+        DialogoCartella(c, onChiudi = { rinominaCartella = null }, onElimina = { stato.eliminaCartella(c.id) }, onCopertina = { stato.modificaCopertina(c.id) }, copertinaDisegnata = c.copertinaDisegnata, onCopertinaGenerata = { stato.inBackground { stato.archivio.usaCopertinaDisegnata(c.id, false) } }, onInAlto = { stato.inBackground { stato.archivio.cartellaInAlto(c.id) } }, onPdf = { stato.esportaNotebook(c) }) { nome -> stato.inBackground { stato.archivio.rinominaCartella(c.id, nome) } }
     }
 }
 
@@ -891,9 +889,8 @@ fun quando(ms: Long): String {
 }
 
 @Composable
-private fun DialogoCartella(cartella: Cartella?, onChiudi: () -> Unit, onElimina: (() -> Unit)? = null, onCopertina: (() -> Unit)? = null, copertinaDisegnata: Boolean = false, onCopertinaGenerata: (() -> Unit)? = null, onInAlto: (() -> Unit)? = null, onPdf: (() -> Unit)? = null, onConferma: (String, Int) -> Unit) {
+private fun DialogoCartella(cartella: Cartella?, onChiudi: () -> Unit, onElimina: (() -> Unit)? = null, onCopertina: (() -> Unit)? = null, copertinaDisegnata: Boolean = false, onCopertinaGenerata: (() -> Unit)? = null, onInAlto: (() -> Unit)? = null, onPdf: (() -> Unit)? = null, onConferma: (String) -> Unit) {
     var nome by remember { mutableStateOf(cartella?.nome ?: "") }
-    var colore by remember { mutableStateOf(ColoriCartelle.first()) }
     var confermaEliminazione by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = {
@@ -928,7 +925,7 @@ private fun DialogoCartella(cartella: Cartella?, onChiudi: () -> Unit, onElimina
                 ) { Text("Elimina notebook", color = MaterialTheme.colorScheme.error) }
             } else {
                 TextButton(
-                    onClick = { if (nome.isNotBlank()) { onConferma(nome.trim(), colore); onChiudi() } },
+                    onClick = { if (nome.isNotBlank()) { onConferma(nome.trim()); onChiudi() } },
                     enabled = nome.isNotBlank(),
                 ) { Text(if (cartella == null) "Crea" else "Salva") }
             }
@@ -957,7 +954,7 @@ private fun nomeSfondo(s: it.frumorn.tratto.data.Sfondo) = when (s) {
 }
 
 /**
- * Schermata intera per creare un notebook: nome, colore e modello di pagina. La griglia dei modelli
+ * Schermata intera per creare un notebook: nome e modello di pagina. La griglia dei modelli
  * si adatta da sola: poche colonne in verticale, di piu' in orizzontale.
  */
 @Composable
@@ -965,10 +962,9 @@ private fun SchermataNuovoNotebook(
     suggerito: String,
     sfondoIniziale: it.frumorn.tratto.data.Sfondo,
     onChiudi: () -> Unit,
-    onCrea: (String, Int, it.frumorn.tratto.data.Sfondo) -> Unit,
+    onCrea: (String, it.frumorn.tratto.data.Sfondo) -> Unit,
 ) {
     var nome by remember { mutableStateOf(suggerito) }
-    var colore by remember { mutableStateOf(ColoriCartelle.first()) }
     var sfondo by remember { mutableStateOf(sfondoIniziale) }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onChiudi,
@@ -984,7 +980,7 @@ private fun SchermataNuovoNotebook(
                         trailingIcon = { if (nome.isNotEmpty()) BottoneIcona(R.drawable.ic_close, "Cancella il nome") { nome = "" } },
                     )
                     androidx.compose.material3.Button(
-                        onClick = { onCrea(nome.trim(), colore, sfondo); onChiudi() },
+                        onClick = { onCrea(nome.trim(), sfondo); onChiudi() },
                         enabled = nome.isNotBlank(),
                         modifier = Modifier.height(52.dp),
                     ) { Text("Crea") }

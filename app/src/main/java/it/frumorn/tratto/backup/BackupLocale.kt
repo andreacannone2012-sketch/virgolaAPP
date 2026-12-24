@@ -60,7 +60,7 @@ class BackupNonValido(messaggio: String, causa: Throwable? = null) : IOException
 /**
  * Backup locale in un file ".tratto": uno zip con il manifest e l'albero dell'archivio.
  *
- *   manifest.json              {"app":"Tratto","formato":1,"creato":<ms>,"note":<n>,"dispositivo":"<modello>"}
+ *   manifest.json              {"app":"Virgola","formato":1,"creato":<ms>,"note":<n>,"dispositivo":"<modello>"}
  *   tratto/indice.json         note e cartelle
  *   tratto/note/<id>/...       nota.json, pagine/<p>.tp, pagine/<p>.oggetti.json, immagini/<i>.webp,
  *                              allegato.pdf, anteprima.webp (tutta la cartella della nota, cosi' com'e')
@@ -74,6 +74,10 @@ class BackupNonValido(messaggio: String, causa: Throwable? = null) : IOException
 object BackupLocale {
     const val FORMATO = 1
     const val ESTENSIONE = "tratto"
+    internal const val APP = "Virgola"
+
+    /** Nome dell'app nei backup delle versioni precedenti: si accetta ancora in lettura. */
+    internal const val APP_LEGACY = "Tratto"
 
     /** Tipo da usare con ACTION_CREATE_DOCUMENT: con "application/zip" alcuni provider aggiungerebbero ".zip". */
     const val MIME = "application/octet-stream"
@@ -160,7 +164,7 @@ object BackupLocale {
         zip.testo("tratto/indice.json", indiceCon(indice, cartelle, note).toString())
         for (n in note) zip.cartella(File(radice, "note/${n.id}"), "tratto/note/${n.id}/")
         if (soloNota == null) {
-            // Il resto dell'albero: file che versioni future di Tratto potrebbero mettere accanto all'indice.
+            // Il resto dell'albero: file che versioni future di Virgola potrebbero mettere accanto all'indice.
             radice.listFiles()?.sortedBy { it.name }?.forEach { f ->
                 when {
                     f.name.startsWith("indice.json") || f.name == "note" || f.name.endsWith(".tmp") -> Unit
@@ -175,7 +179,7 @@ object BackupLocale {
     }
 
     internal fun manifest(note: Int): JSONObject = JSONObject()
-        .put("app", "Tratto")
+        .put("app", APP)
         .put("formato", FORMATO)
         .put("creato", System.currentTimeMillis())
         .put("note", note)
@@ -335,7 +339,7 @@ object BackupLocale {
             throw BackupNonValido("Il file del backup è incompleto o danneggiato.", e)
         }
         val m = try { JSONObject(testo) } catch (_: JSONException) { throw BackupNonValido(NON_E_UN_BACKUP) }
-        if (m.optString("app") != "Tratto") throw BackupNonValido(NON_E_UN_BACKUP)
+        if (m.optString("app") !in setOf(APP, APP_LEGACY)) throw BackupNonValido(NON_E_UN_BACKUP)
         val formato = m.optInt("formato", 0)
         if (formato < 1) throw BackupNonValido("Il backup non indica la versione del formato: il file è danneggiato.")
         if (formato > FORMATO) throw BackupNonValido(PIU_RECENTE)
@@ -349,7 +353,7 @@ object BackupLocale {
     /** Controlla manifest, versioni e indice di un backup estratto in [estratto]. */
     internal fun leggiSorgente(estratto: File): Sorgente {
         val m = leggiJson(File(estratto, "manifest.json")) ?: throw BackupNonValido(NON_E_UN_BACKUP)
-        if (m.optString("app") != "Tratto") throw BackupNonValido(NON_E_UN_BACKUP)
+        if (m.optString("app") !in setOf(APP, APP_LEGACY)) throw BackupNonValido(NON_E_UN_BACKUP)
         val formato = m.optInt("formato", 0)
         if (formato < 1) throw BackupNonValido("Il backup non indica la versione del formato: il file è danneggiato.")
         if (formato > FORMATO) throw BackupNonValido(PIU_RECENTE)

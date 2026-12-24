@@ -352,8 +352,8 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
             // Se tocchi la lavagna smette di seguire la scrittura; "Segui" la riprende.
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); segui = false } },
     ) {
-        // Orecchia sta accanto al testo: grande mentre spiega, piccola quando aspetta. Usa il margine
-        // libero del foglio e, se non basta, il testo le fa posto: non lo copre mai.
+        // Orecchia sta accanto al testo: grande mentre spiega, piccola quando aspetta. La colonna
+        // riserva sempre lo spazio della misura grande: cosi' il testo non si sposta quando Orecchia cambia.
         val spiega = s.attesa != null || (s.inEsecuzione && !s.inPausa)
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val stretta = maxWidth < 600.dp
@@ -363,7 +363,7 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
             spring(dampingRatio = 0.75f, stiffness = 260f), label = "orecchia",
         )
         val margine = ((maxWidth - 760.dp) / 2).coerceAtLeast(24.dp)
-        val riserva = (lato + 12.dp - margine).coerceAtLeast(0.dp)
+        val riserva = (grande + 12.dp - margine).coerceAtLeast(0.dp)
         Column(
             Modifier.fillMaxSize().padding(start = riserva).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

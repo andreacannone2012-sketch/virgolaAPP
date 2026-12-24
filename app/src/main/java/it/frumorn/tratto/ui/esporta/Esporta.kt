@@ -81,7 +81,7 @@ object Esporta {
         condividi(context, f, "image/png", EsportaPdf.titolo(info))
     }
 
-    /** Il testo delle caselle di testo (anche quello trascritto dalla scrittura a mano) come file .txt. */
+    /** Il testo delle sole caselle di testo come file .txt; la scrittura a mano non è inclusa. */
     suspend fun condividiTesto(context: Context, archivio: Archivio, info: NotaInfo) {
         val f = prepara(context, nomeFile(info, "txt")) { it.writeText(archivio.testoNota(info.id)) }
         condividi(context, f, "text/plain", EsportaPdf.titolo(info))
