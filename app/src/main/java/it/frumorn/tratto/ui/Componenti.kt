@@ -53,23 +53,28 @@ fun BottoneIcona(
     selezionato: Boolean = false,
     forma: Shape = CircleShape,
     dimensione: Dp = 48.dp,
-    /** Quando e' selezionato si colora col colore pieno dell'accento invece del contenitore. */
+    /** Quando e' selezionato usa il colore pieno dell'accento invece del contenitore. */
     intenso: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interazione = remember { MutableInteractionSource() }
     val sfondo by animateColorAsState(
-        if (selezionato) (if (intenso) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primaryContainer) else Color.Transparent,
+        when {
+            !selezionato -> Color.Transparent
+            intenso -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.primaryContainer
+        },
         tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "sfondo",
     )
     val colore = when {
         !attivo -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+        selezionato && intenso -> MaterialTheme.colorScheme.onPrimary
         selezionato -> MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
     val tinta by animateColorAsState(colore, tween(160), label = "tinta")
-    // La selezione "rimbalza": l'icona si gonfia e si assesta.
-    val rimbalzo by animateFloatAsState(if (selezionato) 1.2f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 500f), label = "rimbalzo")
+    // La selezione si assesta con un movimento contenuto, senza alterare la dimensione dell'area tattile.
+    val rimbalzo by animateFloatAsState(if (selezionato) 1.08f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 600f), label = "rimbalzo")
     Box(
         modifier
             .size(dimensione)
