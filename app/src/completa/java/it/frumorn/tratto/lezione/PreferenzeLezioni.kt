@@ -15,6 +15,22 @@ class PreferenzeLezioni private constructor(context: Context) {
         private set
     fun impostaIndirizzo(v: String) { indirizzo = v; sp.edit { putString("indirizzo", v) } }
 
+    /** Endpoint Lumen Learn sul NAS, distinto dal vecchio backend Lavagna. */
+    var indirizzoLumen by mutableStateOf(sp.getString("indirizzo_lumen", "") ?: "")
+        private set
+    fun impostaIndirizzoLumen(v: String) {
+        indirizzoLumen = v.trim().trimEnd('/')
+        sp.edit { putString("indirizzo_lumen", indirizzoLumen) }
+    }
+
+    /** ID anonimo restituito da Lumen, riutilizzato nel cookie per non frammentare le evidenze. */
+    var lumenLearnerId by mutableStateOf(sp.getString("lumen_learner_id", "") ?: "")
+        private set
+    fun impostaLumenLearnerId(v: String?) {
+        lumenLearnerId = v.orEmpty()
+        sp.edit { putString("lumen_learner_id", lumenLearnerId) }
+    }
+
     var velocita by mutableFloatStateOf(sp.getFloat("velocita", 1f))
         private set
     fun impostaVelocita(v: Float) { velocita = v; sp.edit { putFloat("velocita", v) } }
