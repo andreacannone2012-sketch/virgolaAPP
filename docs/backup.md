@@ -25,6 +25,7 @@ tratto/note/<id>/immagini/<immagine>.webp       (le immagini usate da quegli ogg
 tratto/note/<id>/allegato.pdf        (se la nota viene da un PDF)
 tratto/note/<id>/anteprima.webp
 tratto/lezioni/<id>.json                (le lezioni salvate: solo versione completa)
+tratto/lezioni/ripasso.stato            (lo stato del ripasso a carte: solo versione completa)
 ```
 
 La cartella `tratto/` è la copia di `files/tratto` dell'app, con il formato descritto in `Archivio.kt`. Ogni nota entra con tutta la sua cartella, quindi anche i file degli oggetti e le immagini viaggiano con lei senza bisogno di altro; un backup fatto prima degli oggetti ha semplicemente pagine senza file `.oggetti.json`.

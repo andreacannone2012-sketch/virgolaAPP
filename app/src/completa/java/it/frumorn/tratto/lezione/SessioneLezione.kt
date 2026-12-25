@@ -15,12 +15,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import it.frumorn.tratto.data.NotaInfo
 import it.frumorn.tratto.editor.Anteprima
@@ -117,12 +120,25 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     val annotazioni = mutableStateListOf<Annotazione>()
     val disegnaConDita: Boolean get() = stato.preferenze.disegnaConDita
 
-    fun alternaPenna() { if (inEsecuzione) return; penna = !penna }
+    fun alternaPenna() {
+        if (penna) { penna = false; return }
+        if (inEsecuzione || attesa != null) return
+        penna = true
+    }
     fun scegliColore(c: Int) { colorePenna = c; evidenziatore = false }
     fun alternaEvidenziatore() { evidenziatore = !evidenziatore }
     fun aggiungiAnnotazione(a: Annotazione) { annotazioni += a; salvaAnnotazioni() }
     fun annullaAnnotazione() { if (annotazioni.isNotEmpty()) { annotazioni.removeAt(annotazioni.lastIndex); salvaAnnotazioni() } }
     fun cancellaAnnotazioni() { if (annotazioni.isNotEmpty()) { annotazioni.clear(); salvaAnnotazioni() } }
+
+    /** Ordina i salvataggi di lezione e annotazioni: una scrittura vecchia non deve finire dopo una nuova. */
+    private val salvataggio = Mutex()
+
+    private suspend fun salvaLezione(l: Lezione) {
+        salvataggio.withLock {
+            withContext(Dispatchers.IO) { runCatching { archivio.salva(l) } }
+        }
+    }
 
     /** Salva i tratti con la lezione e, se la lezione e' gia' in un notebook, li aggiorna anche nella nota. */
     private fun salvaAnnotazioni() {
@@ -131,9 +147,11 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         lezione = aggiornata
         val nota = collocata
         scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { archivio.salva(aggiornata) }
-                if (nota != null) runCatching { LezioneInNota.annotaNota(stato.archivio, nota.id, aggiornata.annotazioni) }
+            salvataggio.withLock {
+                withContext(Dispatchers.IO) {
+                    runCatching { archivio.salva(aggiornata) }
+                    if (nota != null) runCatching { LezioneInNota.annotaNota(stato.archivio, nota.id, aggiornata.annotazioni) }
+                }
             }
             if (nota != null) stato.segnalaAnteprimaAggiornata(nota.id)
         }
@@ -147,6 +165,8 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     private var lavoro: Job? = null
     private var richiesta: Job? = null
     private var voceJob: Job? = null
+    /** Vero se annullando la richiesta in corso conviene salvare la parte gia' arrivata. */
+    private var salvaParzialeAnnullo = false
     private var neurale: VoceNeurale? = null
     private var android: VoceAndroid? = null
     private var voceAttiva: Voce? = null
@@ -197,11 +217,13 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         if (d.isEmpty() && immagine == null) return
         val indirizzo = prefs.indirizzo
         if (indirizzo.isBlank()) {
+            attesa = null
             errore = "Imposta l'indirizzo del server in Impostazioni › Lezioni."
             return
         }
         val base = if (aggiungi) lezione else null
-        if (aggiungi && base == null) return
+        if (aggiungi && base == null) { attesa = null; return }
+        salvaParzialeAnnullo = true
         richiesta?.cancel()
         interrompi()
         errore = null
@@ -221,7 +243,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
             var spuntiFinali = emptyList<String>()
             var avviata = false
             fun costruisci(sp: List<String>) =
-                Lezione(id, titolo.ifBlank { "Lezione" }, base?.domanda ?: testoDomanda, creata, base?.passi.orEmpty() + nuovi, sp, base?.note.orEmpty(), base?.annotazioni.orEmpty())
+                Lezione(id, titolo.ifBlank { "Lezione" }, base?.domanda ?: testoDomanda, creata, base?.passi.orEmpty() + nuovi, sp, base?.note.orEmpty(), annotazioni.toList())
             try {
                 ClienteLezioni.flusso(indirizzo, testoDomanda, base?.titolo.orEmpty(), immagine, aggiungi, modo).collect { e ->
                     when (e) {
@@ -238,8 +260,12 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
                 val finale = costruisci(spuntiFinali)
                 lezione = finale       // prima della chiusura: chi legge i passi la usa a fine lezione
                 canale.close()
-                runCatching { archivio.salva(finale) }
+                withContext(NonCancellable) { salvaLezione(finale) }
             } catch (e: CancellationException) {
+                if (salvaParzialeAnnullo && nuovi.isNotEmpty()) {
+                    val parziale = costruisci(emptyList())
+                    withContext(NonCancellable) { salvaLezione(parziale) }
+                }
                 canale.close()
                 throw e
             } catch (e: Throwable) {
@@ -248,7 +274,11 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
                 if (nuovi.isNotEmpty()) {
                     val parziale = costruisci(emptyList())
                     lezione = parziale
-                    runCatching { archivio.salva(parziale) }
+                    withContext(NonCancellable) { salvaLezione(parziale) }
+                } else {
+                    // Se il flusso fallisce prima del primo passo non resta una lezione vuota.
+                    lezione = if (aggiungi) base else null
+                    if (!aggiungi) visibili.clear()
                 }
                 canale.close()
             }
@@ -257,6 +287,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
 
     /** "Non ho capito": rispiega l'ultimo passo in modo piu' semplice, accodandolo alla lavagna. */
     fun nonHoCapito() {
+        if (inEsecuzione || attesa != null) return
         val p = passoCorrente ?: lezione?.passi?.lastOrNull() ?: return
         val testo = (listOf(p.dire) + p.blocchi.flatMap { it.segmenti }).filter { it.isNotBlank() }.joinToString(" ").take(600)
         chiedi("Non ho capito questo passaggio: «$testo». Rispiegalo in modo più semplice, con un esempio concreto.", aggiungi = true)
@@ -264,6 +295,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
 
     /** Accoda alla lezione aperta un altro tipo di spiegazione: [modo] = esempio, approfondisci, esercizio, riassunto. */
     fun approfondisci(modo: String) {
+        if (inEsecuzione || attesa != null) return
         val l = lezione ?: return
         val testo = l.testoCompleto().take(2500)
         chiedi("Lezione su «${l.titolo}»: $testo", aggiungi = true, modo = modo)
@@ -290,11 +322,20 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     fun chiediConFoto(uri: Uri, testo: String = "") {
         errore = null
         attesa = "Leggo la foto…"
+        salvaParzialeAnnullo = true
         richiesta?.cancel()
         richiesta = scope.launch {
-            runCatching { withContext(Dispatchers.IO) { ImmagineEsercizio.daUri(app, uri) } }
-                .onSuccess { chiedi(testo, immagine = it) }
-                .onFailure { e -> attesa = null; errore = e.message ?: "Non riesco a leggere la foto." }
+            try {
+                val immagine = withContext(Dispatchers.IO) { ImmagineEsercizio.daUri(app, uri) }
+                // La richiesta della foto e' finita: chiedi() non deve annullare questa stessa coroutine.
+                richiesta = null
+                chiedi(testo, immagine = immagine)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                attesa = null
+                errore = e.message ?: "Non riesco a leggere la foto."
+            }
         }
     }
 
@@ -376,13 +417,18 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     private fun interrompi() {
         lavoro?.cancel()
         voceJob?.cancel()
+        // Se era in pausa, la voce resta altrimenti bloccata anche alla lezione successiva.
+        voceAttiva?.riprendi()
         lavoro = null
+        voceJob = null
         inEsecuzione = false
         inPausa = false
         parlando = false
     }
 
     private fun avvia(l: Lezione) {
+        salvaParzialeAnnullo = false
+        richiesta?.cancel()
         interrompi()
         visibili.clear()
         spunti = emptyList()
@@ -404,6 +450,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         inPausa = false
         lavoro = scope.launch {
             var voce = scegliVoce()
+            voce.riprendi()
             for (p in canale) {
                 passoCorrente = p
                 saltare = false
@@ -516,6 +563,8 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
 
     /** Riapre una lezione salvata (per esempio dalla nota creata da lei): mostrata tutta, senza voce; ▶ la rilegge. */
     fun apriPerId(id: String) {
+        salvaParzialeAnnullo = false
+        richiesta?.cancel()
         scope.launch {
             val l = archivio.leggi(id)
             if (l != null) apri(l) else errore = "Questa lezione non c'e' piu'."
@@ -540,6 +589,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
 
     /** Mostra una lezione salvata tutta insieme, senza voce: per rileggerla. */
     fun apri(l: Lezione) {
+        salvaParzialeAnnullo = false
         richiesta?.cancel()
         attesa = null
         interrompi()
@@ -560,6 +610,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
 
     /** Lavagna vuota per una lezione nuova (senza toccare quelle salvate). */
     fun svuota() {
+        salvaParzialeAnnullo = false
         richiesta?.cancel(); attesa = null; interrompi()
         errore = null; quiz = null; info = null; passoCorrente = null
         visibili.clear(); lezione = null; collocata = null; avvisoVoce = null; spunti = emptyList()
@@ -569,16 +620,29 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     fun elimina(l: Lezione) {
         scope.launch {
             archivio.elimina(l.id)
-            if (lezione?.id == l.id) { richiesta?.cancel(); attesa = null; interrompi(); visibili.clear(); lezione = null; spunti = emptyList() }
+            if (lezione?.id == l.id) {
+                salvaParzialeAnnullo = false
+                richiesta?.cancel(); attesa = null; interrompi(); visibili.clear(); lezione = null; spunti = emptyList()
+            }
             salvate = archivio.elenco()
         }
     }
 
     fun chiudi() {
+        salvaParzialeAnnullo = false
         richiesta?.cancel()
+        val daAttendere = listOfNotNull(lavoro, voceJob).distinct()
         interrompi()
+        val voci = listOfNotNull(neurale, android).distinct()
         scope.cancel()
-        neurale?.chiudi()
-        android?.chiudi()
+        if (daAttendere.none { it.isActive }) {
+            voci.forEach { runCatching { it.chiudi() } }
+            return
+        }
+        // Il motore vocale si chiude solo dopo che le coroutine in corso sono uscite.
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            for (j in daAttendere) runCatching { j.join() }
+            withContext(Dispatchers.Main.immediate) { voci.forEach { runCatching { it.chiudi() } } }
+        }
     }
 }

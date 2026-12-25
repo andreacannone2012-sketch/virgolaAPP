@@ -38,6 +38,7 @@ import it.frumorn.tratto.lezione.VoceNeurale
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.R
 import it.frumorn.tratto.ui.StatoApp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Preferenze delle lezioni: connessione al server e voce neurale, nello stesso linguaggio della UI. */
@@ -175,10 +176,16 @@ fun SezioneLezioni(stato: StatoApp) {
                     progresso = 0f
                     erroreVoce = null
                     scope.launch {
-                        runCatching { VoceNeurale.scarica(contesto) { progresso = it } }
-                            .onFailure { erroreVoce = "Download non riuscito: ${it.message ?: "controlla la connessione"}" }
-                        vocePronta = VoceNeurale.pronta(contesto)
-                        progresso = null
+                        try {
+                            VoceNeurale.scarica(contesto) { progresso = it }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            erroreVoce = "Download non riuscito: ${e.message ?: "controlla la connessione"}"
+                        } finally {
+                            vocePronta = VoceNeurale.pronta(contesto)
+                            progresso = null
+                        }
                     }
                 }) { Text(if (vocePronta) "Scarica di nuovo" else "Scarica la voce") }
                 if (vocePronta) {

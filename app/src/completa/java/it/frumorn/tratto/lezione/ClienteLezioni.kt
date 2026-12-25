@@ -47,7 +47,9 @@ object ClienteLezioni {
     /** True solo per un indirizzo https con un host. */
     fun indirizzoValido(indirizzo: String): Boolean = runCatching {
         val u = URL(normalizza(indirizzo))
-        u.protocol == "https" && !u.host.isNullOrBlank() && u.port in -1..65535
+        val percorsoVuoto = u.path.isNullOrEmpty() || u.path == "/"
+        u.protocol == "https" && !u.host.isNullOrBlank() && u.userInfo == null &&
+            u.query == null && u.ref == null && percorsoVuoto && u.port in -1..65535
     }.getOrDefault(false)
 
     private fun controlla(indirizzo: String): URL {

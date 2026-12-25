@@ -23,6 +23,8 @@ class ClienteLezioniTest {
         assertTrue(ClienteLezioni.indirizzoValido("https://nas.esempio:8430"))
         assertFalse(ClienteLezioni.indirizzoValido("http://nas.esempio:8430"))
         assertFalse(ClienteLezioni.indirizzoValido("http://192.168.1.207:8430"))
+        assertFalse(ClienteLezioni.indirizzoValido("https://nas.esempio:8430/api"))
+        assertFalse(ClienteLezioni.indirizzoValido("https://utente:pass@nas.esempio:8430"))
         assertFalse(ClienteLezioni.indirizzoValido(""))
         assertFalse(ClienteLezioni.indirizzoValido("https://"))
     }

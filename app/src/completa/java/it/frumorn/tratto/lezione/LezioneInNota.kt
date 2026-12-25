@@ -17,14 +17,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.SuperscriptSpan
 import it.frumorn.tratto.data.Archivio
-import it.frumorn.tratto.data.Elenco
-import it.frumorn.tratto.data.Frammento
 import it.frumorn.tratto.data.Oggetto
-import it.frumorn.tratto.data.Paragrafo
-import it.frumorn.tratto.data.StileParagrafo
-import it.frumorn.tratto.data.Testo
-import it.frumorn.tratto.data.TestoRicco
-import it.frumorn.tratto.data.UNITA_PER_PUNTO
 import it.frumorn.tratto.data.Cartella
 import it.frumorn.tratto.data.Foglio
 import it.frumorn.tratto.data.Immagine
@@ -33,21 +26,22 @@ import it.frumorn.tratto.data.Penna
 import it.frumorn.tratto.data.Tratto
 import it.frumorn.tratto.data.Pagina
 import it.frumorn.tratto.data.Sfondo
+import it.frumorn.tratto.data.scriviAtomico
 import java.io.OutputStream
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Mette una lezione in un notebook, su pagine A4 di una nota nuova. Titoli, definizioni, esempi, righe ed elenchi
- * diventano caselle di testo vere (si correggono come ogni testo della nota); le mappe concettuali e i riquadri
- * restano disegni. Sopra si puo' scrivere e disegnare con la penna come su ogni pagina.
+ * Mette una lezione in un notebook, su pagine A4 di una nota nuova. Ogni blocco viene disegnato come sulla
+ * lavagna (caratteri a mano, riquadri, mappe) e resta un'immagine; sopra si puo' scrivere e disegnare con la penna.
  */
 object LezioneInNota {
     private const val SCALA = 1.6f           // pixel per unita' di pagina
     private const val MARGINE = 70f
     private const val SPAZIO = 14f           // aria tra due blocchi
     private const val LARGHEZZA_UTILE = Foglio.LARGHEZZA - 2 * MARGINE
+    private const val ALTEZZA_UTILE = Foglio.ALTEZZA - 2 * MARGINE
 
     private const val INCHIOSTRO = 0xFF26231B.toInt()
     private const val ACCENTO = INCHIOSTRO
@@ -58,11 +52,22 @@ object LezioneInNota {
     /** Un pezzo di lavagna gia' misurato: si disegna a partire da y, nelle coordinate della pagina. */
     private class Pezzo(val altezza: Float, val disegna: (Canvas, Float) -> Unit)
 
+    /** Un blocco piu' alto di una pagina si rimpicciolisce quanto basta per non essere tagliato. */
+    private fun Pezzo.adatta(maxAltezza: Float = ALTEZZA_UTILE): Pezzo = if (altezza <= maxAltezza) this else {
+        val k = maxAltezza / altezza
+        Pezzo(maxAltezza) { c, y ->
+            c.save()
+            c.translate(MARGINE * (1f - k), 0f)
+            c.scale(k, k)
+            disegna(c, y / k)
+            c.restore()
+        }
+    }
+
     private class Posto(val passo: Int, val e: Elem, val y: Float, val blocco: Int = 0)
 
     private sealed class Elem(val altezza: Float) {
         class Disegno(val pezzo: Pezzo) : Elem(pezzo.altezza)
-        class Casella(val paragrafi: List<Paragrafo>, altezza: Float) : Elem(altezza)
     }
 
     /** Crea la nota nel notebook [cartellaId] (null = libreria, senza notebook) e la restituisce. */
@@ -92,9 +97,9 @@ object LezioneInNota {
         archivio.salvaPagine(info.id, elenco)
         for ((i, contenuto) in pagine.withIndex()) {
             val oggetti = ArrayList<Oggetto>()
-            for (po in contenuto) when (val e = po.e) {
-                is Elem.Casella -> oggetti += Testo(Archivio.nuovoId(), MARGINE, po.y, LARGHEZZA_UTILE, TestoRicco(e.paragrafi))
-                is Elem.Disegno -> oggetti += immagineDi(archivio, info.id, e.pezzo, po.y)
+            for (po in contenuto) {
+                val e = po.e as Elem.Disegno
+                oggetti += immagineDi(archivio, info.id, e.pezzo, po.y)
             }
             archivio.salvaOggetti(info.id, elenco[i].id, oggetti)
         }
@@ -103,7 +108,9 @@ object LezioneInNota {
         for ((i, contenuto) in pagine.withIndex()) for (po in contenuto) {
             layout.put(org.json.JSONObject().put("passo", po.passo).put("pagina", elenco[i].id).put("y", po.y.toDouble()).put("h", po.e.altezza.toDouble()).put("blocco", po.blocco))
         }
-        runCatching { java.io.File(archivio.cartellaNota(info.id), "lezione-layout.json").writeText(layout.toString()) }
+        runCatching {
+            scriviAtomico(java.io.File(archivio.cartellaNota(info.id), "lezione-layout.json"), layout.toString().toByteArray(Charsets.UTF_8))
+        }
         runCatching { annotaNota(archivio, info.id, l.annotazioni) }
         return info
     }
@@ -153,18 +160,56 @@ object LezioneInNota {
         }
     }
 
-    /** Scrive la lezione in un PDF A4, con lo stesso aspetto della lavagna (caratteri a mano, mappe, riquadri). */
+    /** Scrive la lezione in un PDF A4, con lo stesso aspetto della lavagna (caratteri a mano, mappe, riquadri, annotazioni). */
     fun esportaPdf(contesto: Context, l: Lezione, uscita: OutputStream) {
         val mano = carattere(contesto, "Caveat.ttf", Typeface.create(Typeface.SERIF, Typeface.BOLD))
         val etichette = carattere(contesto, "PatrickHand-Regular.ttf", Typeface.SANS_SERIF)
-        val pezzi = l.passi.flatMap { p -> p.blocchi.flatMap { b -> pezziDi(b, mano, etichette) } }
+        val pezzi = ArrayList<Pair<Int, Pezzo>>()
+        var indiceBlocco = 0
+        for (p in l.passi) for (b in p.blocchi) {
+            pezziDi(b, mano, etichette).forEach { pezzi += indiceBlocco to it.adatta() }
+            indiceBlocco++
+        }
+        class PostoPdf(val pagina: Int, val blocco: Int, val y: Float, val h: Float)
+        val postiPdf = ArrayList<PostoPdf>()
         val k = 595f / Foglio.LARGHEZZA
         val pdf = PdfDocument()
         var numero = 0
         var pagina: PdfDocument.Page? = null
         var tela: Canvas? = null
         var y = MARGINE
+        fun disegnaAnnotazioni(paginaCorrente: Int) {
+            val c = tela ?: return
+            val perBlocco = postiPdf.filter { it.pagina == paginaCorrente }.groupBy { it.blocco }
+            if (perBlocco.isEmpty()) return
+            for (a in l.annotazioni) {
+                val vs = perBlocco[a.blocco] ?: continue
+                val n = a.punti.size / 2
+                if (n < 2) continue
+                val tot = vs.sumOf { it.h.toDouble() }.toFloat().coerceAtLeast(1f)
+                val y0 = a.punti[1] * tot
+                var cum = 0f
+                var scelta = vs.last(); var prima = 0f
+                for (v in vs) { if (y0 < cum + v.h) { scelta = v; prima = cum; break }; cum += v.h }
+                val path = android.graphics.Path()
+                for (i in 0 until n) {
+                    val x = MARGINE + a.punti[2 * i] * LARGHEZZA_UTILE
+                    val yy = scelta.y + a.punti[2 * i + 1] * tot - prima
+                    if (i == 0) path.moveTo(x, yy) else path.lineTo(x, yy)
+                }
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = a.colore
+                    alpha = if (a.evidenziatore) 102 else 255
+                    strokeWidth = if (a.evidenziatore) 26f else 3.2f
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                c.drawPath(path, paint)
+            }
+        }
         fun nuova() {
+            tela?.let { disegnaAnnotazioni(numero) }
             pagina?.let { pdf.finishPage(it) }
             numero++
             val p = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, numero).create())
@@ -174,11 +219,13 @@ object LezioneInNota {
         }
         try {
             nuova()
-            for (p in pezzi) {
-                if (y + p.altezza > Foglio.ALTEZZA - MARGINE && y > MARGINE) nuova()
-                p.disegna(tela!!, y)
-                y += p.altezza + SPAZIO
+            for ((blocco, pz) in pezzi) {
+                if (y + pz.altezza > Foglio.ALTEZZA - MARGINE && y > MARGINE) nuova()
+                pz.disegna(tela!!, y)
+                postiPdf += PostoPdf(numero, blocco, y, pz.altezza)
+                y += pz.altezza + SPAZIO
             }
+            tela?.let { disegnaAnnotazioni(numero) }
             pagina?.let { pdf.finishPage(it) }
             pdf.writeTo(uscita)
         } finally {
@@ -197,61 +244,14 @@ object LezioneInNota {
         }
     }
 
-    // ------------------------------------------------------------------ caselle di testo
-
-    private val TESTUALI = setOf("title", "text", "small", "hl", "def", "ex", "list")
+    // ------------------------------------------------------------------ disegni
 
     /**
      * Ogni blocco finisce nella nota disegnato come sulla lavagna: stessi caratteri a mano (Caveat, Patrick Hand),
-     * stessi riquadri, schede ed esempi. Le caselle di testo vere ([casella]) non si usano piu': i caratteri
-     * delle note non includono quelli della lezione. Sopra le immagini si scrive e disegna con la penna.
+     * stessi riquadri, schede ed esempi. Sopra le immagini si scrive e disegna con la penna.
      */
-    @Suppress("UNUSED_PARAMETER")
     private fun elementiDi(b: Blocco, mano: Typeface, etichette: Typeface): List<Elem> =
-        pezziDi(b, mano, etichette).map { Elem.Disegno(it) }
-
-    private fun fr(testo: String, grassetto: Boolean = false, corsivo: Boolean = false, colore: Int? = null, evidenziato: Int? = null) =
-        Frammento(pulisci(testo), grassetto = grassetto, corsivo = corsivo, colore = colore, evidenziato = evidenziato)
-
-    private fun casella(b: Blocco): Elem.Casella {
-        val par: List<Paragrafo> = when (b.tipo) {
-            "title" -> listOf(Paragrafo(listOf(fr(b.testo, grassetto = true)), StileParagrafo.TITOLO))
-            "hl" -> listOf(Paragrafo(listOf(fr(b.testo, grassetto = true, colore = INCHIOSTRO, evidenziato = EVIDENZIATORE)), StileParagrafo.INTESTAZIONE3))
-            "def" -> buildList {
-                add(Paragrafo(listOf(fr(b.testo, grassetto = true, colore = ACCENTO)), StileParagrafo.INTESTAZIONE2))
-                b.corpo?.takeIf { it.isNotBlank() }?.let { add(Paragrafo(listOf(fr(it)))) }
-                b.esempio?.takeIf { it.isNotBlank() }?.let { add(Paragrafo(listOf(fr("Esempio  ", grassetto = true, colore = VERDE), fr(it, corsivo = true)))) }
-            }
-            "ex" -> listOf(Paragrafo(listOf(fr("Esempio  ", grassetto = true, colore = VERDE), fr(b.corpo.orEmpty(), corsivo = true))))
-            "list" -> buildList {
-                if (b.testo.isNotBlank()) add(Paragrafo(listOf(fr(b.testo, grassetto = true, colore = ACCENTO)), StileParagrafo.INTESTAZIONE2))
-                b.voci.forEach { add(Paragrafo(listOf(fr(it)), elenco = Elenco.PUNTATO)) }
-            }
-            else -> { // text e small, con l'etichetta dopo la freccia
-                val frammenti = ArrayList<Frammento>()
-                frammenti += fr(b.testo, colore = if (b.colore == "pu") ACCENTO else null)
-                b.nota?.takeIf { it.isNotBlank() }?.let { frammenti += fr("   ←  $it", colore = 0xFF666666.toInt()) }
-                listOf(Paragrafo(frammenti, if (b.tipo == "small") StileParagrafo.NORMALE else StileParagrafo.INTESTAZIONE3))
-            }
-        }
-        return Elem.Casella(par, stimaAltezza(par))
-    }
-
-    /** L'altezza che avra' il testo: una stima prudente, per non sovrapporre le caselle (poi si spostano a mano). */
-    private fun stimaAltezza(par: List<Paragrafo>): Float {
-        var h = 0f
-        for (p in par) {
-            val rientro = if (p.elenco != Elenco.NESSUNO) 40f else 0f
-            val pen = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = p.stile.punti * UNITA_PER_PUNTO
-                typeface = if (p.frammenti.any { it.grassetto }) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            }
-            val t = p.testo.ifEmpty { " " }
-            val l = StaticLayout.Builder.obtain(t, 0, t.length, pen, (LARGHEZZA_UTILE - rientro).toInt()).build()
-            h += l.height * 1.2f + (p.stile.prima + p.stile.dopo) * UNITA_PER_PUNTO
-        }
-        return h + 10f
-    }
+        pezziDi(b, mano, etichette).map { Elem.Disegno(it.adatta()) }
 
     /** Un notebook nuovo, con la sua copertina come fa la libreria. */
     fun nuovoNotebook(archivio: Archivio, nome: String): Cartella {
@@ -268,14 +268,8 @@ object LezioneInNota {
 
     // ------------------------------------------------------------------ blocchi
 
-    private val ALTI = "⁰¹²³⁴⁵⁶⁷⁸⁹"
-
-    /** "3x^2" diventa "3x²": nelle immagini non c'e' il formato con gli apici. */
-    private fun pulisci(s: String): String =
-        Regex("\\^(-?[0-9]+)").replace(s) { m -> m.groupValues[1].map { if (it == '-') '⁻' else ALTI[it - '0'] }.joinToString("") }
-
     /**
-     * Come [pulisci] ma con l'apice vero (piu' piccolo e alzato): nei disegni e nel PDF i caratteri a mano
+     * Apice vero (piu' piccolo e alzato): nei disegni e nel PDF i caratteri a mano
      * non hanno i numeri in alto, e uscirebbero come segni strani. Regge anche gli esponenti negativi ("10^-3").
      */
     private fun sup(s: String): SpannableStringBuilder {

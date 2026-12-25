@@ -58,7 +58,8 @@ data class Blocco(
     }
 
     val lunghezza: Int
-        get() = if (composto) segmenti.sumOf { it.length } else testo.length + (nota?.length ?: 0)
+        get() = if (composto) segmenti.sumOf { it.length }
+        else testo.length + if (tipo == "title" || tipo == "box" || tipo == "hl") 0 else (nota?.length ?: 0)
 
     companion object {
         val TIPI_COMPOSTI = setOf("def", "ex", "map", "list")

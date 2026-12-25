@@ -34,7 +34,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +49,10 @@ import it.frumorn.tratto.lezione.Lezione
 import it.frumorn.tratto.lezione.Ripasso
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.theme.TrattoMotion
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
@@ -60,11 +63,13 @@ import kotlinx.coroutines.launch
 fun SchermataRipasso(ripasso: Ripasso, lezioni: List<Lezione>, onChiudi: () -> Unit) {
     BackHandler(onBack = onChiudi)
     val c = rememberCaratteri()
-    val scope = rememberCoroutineScope()
+    // Il salvataggio non si ferma se si chiude il ripasso: la risposta va scritta comunque.
+    val scrittura = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
     var coda by remember { mutableStateOf<List<Carta>?>(null) }
     var totale by remember { mutableIntStateOf(0) }
     var sapute by remember { mutableIntStateOf(0) }
     var svelata by remember { mutableStateOf(false) }
+    var errore by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { val l = ripasso.daRivedere(lezioni).take(20); coda = l; totale = l.size }
     val mano = TextStyle(fontFamily = c.mano, fontWeight = FontWeight.SemiBold)
     val etichetta = TextStyle(fontFamily = c.etichette)
@@ -79,6 +84,7 @@ fun SchermataRipasso(ripasso: Ripasso, lezioni: List<Lezione>, onChiudi: () -> U
                 Text("Ripasso", style = mano.copy(fontSize = 32.sp), modifier = Modifier.padding(start = 8.dp).weight(1f))
                 if (totale > 0) Text("$sapute / $totale", style = etichetta.copy(fontSize = 20.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            errore?.let { Text(it, style = etichetta.copy(fontSize = 18.sp), color = MaterialTheme.colorScheme.error) }
             val q = coda
             val carta = q?.firstOrNull()
             when {
@@ -139,7 +145,16 @@ fun SchermataRipasso(ripasso: Ripasso, lezioni: List<Lezione>, onChiudi: () -> U
                         Button(onClick = { svelata = true }, Modifier.fillMaxWidth().height(52.dp)) { Text("Mostra la risposta") }
                     } else {
                         fun rispondi(e: Esito) {
-                            scope.launch { ripasso.valuta(carta, e) }
+                            errore = null
+                            scrittura.launch {
+                                try {
+                                    ripasso.valuta(carta, e)
+                                } catch (t: CancellationException) {
+                                    throw t
+                                } catch (t: Throwable) {
+                                    errore = "Non riesco a salvare il ripasso: ${t.message ?: t.javaClass.simpleName}"
+                                }
+                            }
                             val resto = q.drop(1)
                             if (e == Esito.NON_LA_SO) coda = resto + carta else { coda = resto; sapute++ }
                             svelata = false

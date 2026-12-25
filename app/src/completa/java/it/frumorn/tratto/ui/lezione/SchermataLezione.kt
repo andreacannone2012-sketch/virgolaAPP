@@ -615,7 +615,7 @@ private fun PillolaChiedi(s: SessioneLezione, onApri: () -> Unit, modifier: Modi
                 Text("Salta", maxLines = 1)
             }
             if (s.lezione != null && s.visibili.isNotEmpty()) {
-                TextButton(onClick = s::nonHoCapito, enabled = s.attesa == null, modifier = Modifier.height(48.dp)) {
+                TextButton(onClick = s::nonHoCapito, enabled = s.attesa == null && !s.inEsecuzione, modifier = Modifier.height(48.dp)) {
                     Text("Non ho capito", maxLines = 1)
                 }
             }
@@ -890,7 +890,7 @@ private fun AzioniLezione(s: SessioneLezione) {
             Spacer(Modifier.width(4.dp))
             Text("Salta")
         }
-        FilledTonalButton(onClick = s::nonHoCapito, enabled = libero) { Text("Non ho capito") }
+        FilledTonalButton(onClick = s::nonHoCapito, enabled = libero && !s.inEsecuzione) { Text("Non ho capito") }
         if (!s.inEsecuzione) {
             FilledTonalButton(onClick = { s.approfondisci("esempio") }, enabled = libero) { Text("Un esempio") }
             FilledTonalButton(onClick = { s.approfondisci("approfondisci") }, enabled = libero) { Text("Più a fondo") }
@@ -904,7 +904,7 @@ private fun AzioniLezione(s: SessioneLezione) {
                 OutlinedButton(onClick = { altro = true }) { Text("Altro") }
                 DropdownMenu(expanded = altro, onDismissRequest = { altro = false }) {
                     fun chiudiE(azione: () -> Unit): () -> Unit = { altro = false; azione() }
-                    DropdownMenuItem({ Text(if (s.penna) "Chiudi la penna" else "Scrivi sulla lavagna") }, chiudiE(s::alternaPenna))
+                    DropdownMenuItem({ Text(if (s.penna) "Chiudi la penna" else "Scrivi sulla lavagna") }, chiudiE(s::alternaPenna), enabled = s.penna || (libero && !s.inEsecuzione))
                     DropdownMenuItem({ Text("Esercizio") }, chiudiE { s.approfondisci("esercizio") }, enabled = libero)
                     DropdownMenuItem({ Text("Riassumi") }, chiudiE { s.approfondisci("riassunto") }, enabled = libero)
                     DropdownMenuItem({ Text("Condividi") }, chiudiE(s::condividi))

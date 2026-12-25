@@ -9,6 +9,18 @@ import org.json.JSONObject
  * blocco. Cosi' il tratto resta al suo posto se cambia lo schermo e si porta uguale nella nota del notebook.
  */
 class Annotazione(val blocco: Int, val colore: Int, val evidenziatore: Boolean, val punti: FloatArray) {
+    override fun equals(other: Any?): Boolean =
+        other is Annotazione && blocco == other.blocco && colore == other.colore &&
+            evidenziatore == other.evidenziatore && punti.contentEquals(other.punti)
+
+    override fun hashCode(): Int {
+        var r = blocco
+        r = 31 * r + colore
+        r = 31 * r + evidenziatore.hashCode()
+        r = 31 * r + punti.contentHashCode()
+        return r
+    }
+
     fun toJson(): JSONObject = JSONObject().put("b", blocco).put("c", colore).put("h", evidenziatore)
         .put("p", JSONArray().also { a -> punti.forEach { a.put(it.toDouble()) } })
 

@@ -85,12 +85,23 @@ class VoceNeurale(private val context: Context) : Voce {
             throw IOException("Troppi reindirizzamenti")
         }
 
-        /** Scarica e decomprime il modello. [progresso] va da 0 a 1. */
+        /** Scarica e decomprime il modello. [progresso] va da 0 a 1, sul thread principale. */
         suspend fun scarica(c: Context, progresso: (Float) -> Unit) = withContext(Dispatchers.IO) {
             val app = c.applicationContext
             val archivio = File.createTempFile("voce-", ".tar.bz2", app.cacheDir)
+            // Temporanei di download interrotti in una esecuzione precedente.
+            app.filesDir.listFiles { f -> f.name.startsWith("voce-") && f.name.endsWith(".tmp") }
+                ?.forEach { runCatching { it.deleteRecursively() } }
             val temp = File(app.filesDir, "voce-" + UUID.randomUUID().toString().take(8) + ".tmp")
             val destinazione = cartella(app)
+            var ultimoProgresso = -1f
+            suspend fun avanza(valore: Float) {
+                val v = valore.coerceIn(0f, 1f)
+                if (ultimoProgresso < 0f || v >= 1f || v - ultimoProgresso >= 0.01f) {
+                    ultimoProgresso = v
+                    withContext(Dispatchers.Main.immediate) { progresso(v) }
+                }
+            }
             try {
                 val conn = apriHttps(URL_MODELLO)
                 try {
@@ -108,7 +119,7 @@ class VoceNeurale(private val context: Context) : Voce {
                                 letti += n
                                 if (letti > MAX_ARCHIVIO_BYTE) throw IOException("Il pacchetto della voce è troppo grande")
                                 uscita.write(buf, 0, n)
-                                progresso((letti.toFloat() / totale).coerceIn(0f, 1f) * 0.9f)
+                                avanza((letti.toFloat() / totale).coerceIn(0f, 1f) * 0.9f)
                             }
                             if (atteso > 0 && letti != atteso) throw IOException("Download della voce incompleto")
                             uscita.fd.sync()
@@ -160,18 +171,25 @@ class VoceNeurale(private val context: Context) : Voce {
                 val tokenOk = File(nuova, "tokens.txt").let { it.isFile && it.length() > 0L }
                 val espeakOk = File(nuova, "espeak-ng-data").let { d -> d.isDirectory && d.walkTopDown().any { it.isFile } }
                 if (!modelloOk || !tokenOk || !espeakOk) throw IOException("Il pacchetto scaricato non contiene la voce italiana")
-                progresso(0.97f)
+                avanza(0.97f)
                 // Prima si mette da parte la voce vecchia; si cancella solo quando la nuova e' al suo posto.
-                app.filesDir.listFiles { f -> f.name.startsWith("voce-vecchia-") }?.forEach { it.deleteRecursively() }
+                val rimaste = app.filesDir.listFiles { f -> f.name.startsWith("voce-vecchia-") }.orEmpty()
+                if (!destinazione.exists()) rimaste.firstOrNull()?.renameTo(destinazione)
+                rimaste.forEach { runCatching { it.deleteRecursively() } }
                 val vecchia = File(app.filesDir, "voce-vecchia-" + UUID.randomUUID().toString().take(8))
-                val avevaVecchia = destinazione.exists() && destinazione.renameTo(vecchia)
+                val avevaVecchia = destinazione.exists()
+                if (avevaVecchia && !destinazione.renameTo(vecchia)) {
+                    throw IOException("Impossibile mettere da parte la voce precedente")
+                }
                 if (!temp.renameTo(destinazione)) {
-                    if (avevaVecchia) vecchia.renameTo(destinazione)
+                    if (avevaVecchia && !vecchia.renameTo(destinazione)) {
+                        throw IOException("Impossibile installare la voce e ripristinare quella precedente")
+                    }
                     throw IOException("Impossibile installare la voce")
                 }
                 vecchia.deleteRecursively()
                 temp.deleteRecursively()
-                progresso(1f)
+                avanza(1f)
             } finally {
                 archivio.delete()
                 temp.deleteRecursively()

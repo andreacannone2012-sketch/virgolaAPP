@@ -19,7 +19,7 @@ data class Carta(val id: String, val lezione: String, val fronte: String, val re
  * Lo stato sta in `lezioni/ripasso.stato`, dentro l'albero dell'archivio: entra nel backup con le lezioni.
  */
 class Ripasso(@Suppress("UNUSED_PARAMETER") contesto: Context, radice: File) {
-    private val file = File(File(radice, "lezioni").apply { mkdirs() }, "ripasso.stato")
+    private val file = File(File(radice, "lezioni"), "ripasso.stato")
 
     private companion object {
         const val GIORNO = 86_400_000L
@@ -46,6 +46,7 @@ class Ripasso(@Suppress("UNUSED_PARAMETER") contesto: Context, radice: File) {
     private fun leggi(): MutableMap<String, Pair<Int, Long>> {
         val m = HashMap<String, Pair<Int, Long>>()
         runCatching {
+            file.parentFile?.mkdirs()
             if (file.length() > MAX_BYTE) return m
             val o = JSONObject(file.readText())
             for (k in o.keys()) { val a = o.getJSONArray(k); m[k] = a.getInt(0) to a.getLong(1) }
