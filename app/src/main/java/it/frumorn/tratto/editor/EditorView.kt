@@ -30,6 +30,7 @@ import androidx.ink.strokes.StrokeInput
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.InProgressStroke
 import androidx.input.motionprediction.MotionEventPredictor
+import it.frumorn.tratto.BuildConfig
 import it.frumorn.tratto.data.Archivio
 import it.frumorn.tratto.data.DoppioTocco
 import it.frumorn.tratto.data.Immagine
@@ -248,7 +249,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         val t0 = System.nanoTime()
         try { return tocchiTutti(event) } finally {
             val ms = (System.nanoTime() - t0) / 1_000_000.0
-            if (ms > 4.0) android.util.Log.d("TrattoPerf", "touch ${if (foglio.dorso > 0) "SX" else if (foglio.dorso < 0) "DX" else "1P"} azione=${event.actionMasked} %.1f ms".format(ms))
+            if (BuildConfig.DEBUG && ms > 4.0) android.util.Log.d("TrattoPerf", "touch ${if (foglio.dorso > 0) "SX" else if (foglio.dorso < 0) "DX" else "1P"} azione=${event.actionMasked} %.1f ms".format(ms))
         }
     }
 
@@ -496,7 +497,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
     override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
         val t0 = System.nanoTime()
         try { fineTratti(strokes) } finally {
-            android.util.Log.d("TrattoPerf", "fineTratto ${if (foglio.dorso > 0) "SX" else if (foglio.dorso < 0) "DX" else "1P"} %.1f ms".format((System.nanoTime() - t0) / 1_000_000.0))
+            if (BuildConfig.DEBUG) android.util.Log.d("TrattoPerf", "fineTratto ${if (foglio.dorso > 0) "SX" else if (foglio.dorso < 0) "DX" else "1P"} %.1f ms".format((System.nanoTime() - t0) / 1_000_000.0))
         }
     }
 

@@ -74,7 +74,7 @@ class BackupLocaleTest {
 
         assertEquals("manifest.json", voci.keys.first())
         val manifest = JSONObject(String(voci.getValue("manifest.json")))
-        assertEquals("Tratto", manifest.getString("app"))
+        assertEquals("Virgola", manifest.getString("app"))
         assertEquals(1, manifest.getInt("formato"))
         assertEquals(2, manifest.getInt("note"))
         assertTrue(manifest.getLong("creato") > 0)
@@ -133,6 +133,31 @@ class BackupLocaleTest {
     // ------------------------------------------------------------ validazione
 
     @Test
+    fun ispezionaDiceQuanteNoteEContiene() {
+        nota(radice, "aaaa", "pagine A")
+        nota(radice, "bbbb", "pagine B")
+        scriviIndice(radice, listOf(voce("aaaa", "A", 10), voce("bbbb", "B", 20)))
+
+        val info = BackupLocale.ispeziona(ByteArrayInputStream(esportaPubblico()))
+
+        assertEquals(2, info.note)
+        assertTrue(info.creato > 0)
+        assertTrue(info.dispositivo != null)
+    }
+
+    @Test
+    fun ispezionaRifiutaChiNonEUnBackup() {
+        val errore = try {
+            BackupLocale.ispeziona(ByteArrayInputStream("non sono uno zip".toByteArray()))
+            fail("serviva un BackupNonValido")
+            throw AssertionError()
+        } catch (e: BackupNonValido) {
+            e
+        }
+        assertEquals(BackupLocale.NON_E_UN_BACKUP, errore.message)
+    }
+
+    @Test
     fun manifestMancante() {
         val prima = archivioDiProva()
         val dati = zip("tratto/indice.json" to indiceCon(indiceVuoto(), emptyList(), emptyList()).toString().toByteArray())
@@ -154,10 +179,27 @@ class BackupLocaleTest {
     }
 
     @Test
+    fun backupLegacyConTrattoSiLeggeAncora() {
+        val altro = File(tmp.root, "altro/tratto")
+        nota(altro, "aaaa", "pagine A")
+        scriviIndice(altro, listOf(voce("aaaa", "A", 10)))
+        val voci = vociZip(backupDi(altro))
+        voci["manifest.json"] = """{"app":"Tratto","formato":1,"creato":1,"note":1}""".toByteArray()
+        val dati = zip(*voci.map { it.key to it.value }.toTypedArray())
+
+        assertEquals(1, BackupLocale.ispeziona(ByteArrayInputStream(dati)).note)
+        val r = ripristina(dati, ModoRipristino.UNISCI)
+
+        assertEquals(1, r.aggiunte)
+        assertEquals("pagine A", pagina("aaaa"))
+        assertPulito()
+    }
+
+    @Test
     fun formatoPiuRecente() {
         val prima = archivioDiProva()
         val dati = zip(
-            "manifest.json" to """{"app":"Tratto","formato":2,"creato":1,"note":0}""".toByteArray(),
+            "manifest.json" to """{"app":"Virgola","formato":2,"creato":1,"note":0}""".toByteArray(),
             "tratto/indice.json" to indiceCon(indiceVuoto(), emptyList(), emptyList()).toString().toByteArray(),
         )
 

@@ -52,10 +52,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -117,8 +119,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -138,12 +142,17 @@ import it.frumorn.tratto.editor.Anteprima
 import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.pdf.CopertinaPdf
 import it.frumorn.tratto.pdf.PdfSfondo
+import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.ui.Filtro
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
+import it.frumorn.tratto.ui.personaggi.Espressione
+import it.frumorn.tratto.ui.personaggi.Punto
+import it.frumorn.tratto.ui.personaggi.ricordaMovimentoRidotto
 import it.frumorn.tratto.ui.premibile
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
+import it.frumorn.tratto.ui.theme.TitoloPrincipale
 import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -154,8 +163,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-val ColoriCartelle = listOf(0xFFFFCA26.toInt()) // Un solo colore di marca: Giallo Virgola.
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -222,6 +229,10 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         is Filtro.InCartella -> 4
     }
     val chiaveVista = if (sezione == 0) indiceFiltro else sezione * 10
+    // Vero solo per le viste che mostrano davvero la griglia delle note: Tutte, Preferite, Libri,
+    // Cestino e i notebook (tutti con sezione == 0). Lezioni e Impostazioni non hanno una griglia,
+    // quindi li' l'intestazione non deve mai compattarsi ne' mostrare l'ombra.
+    val vistaGriglia = sezione == 0
 
     // L'elenco della griglia (con le intestazioni dei gruppi nella sezione Libri) si calcola una volta
     // per insieme di note visibili, non a ogni ricomposizione della griglia.
@@ -240,11 +251,23 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         } else visibili
     }
 
-    // Ogni filtro ha il suo stato di scorrimento (conservato anche ruotando lo schermo): cambiando
-    // sezione o filtro la griglia riparte dall'alto invece di ereditare la posizione di un'altra.
-    val statoGriglia = rememberSaveable(chiaveVista, saver = LazyGridState.Saver) { LazyGridState() }
+    // Ogni filtro (e ogni notebook) ha il suo stato di scorrimento, conservato anche ruotando lo schermo:
+    // cambiando sezione, filtro o notebook la griglia riparte dall'alto invece di ereditare la posizione
+    // di un'altra. La chiave include l'id del notebook: due notebook non condividono mai lo scorrimento.
+    val chiaveGriglia = when (val f = stato.filtro) {
+        is Filtro.InCartella -> "notebook-${f.id}"
+        else -> "filtro-$indiceFiltro"
+    }
+    val statoGriglia = rememberSaveable(chiaveGriglia, sezione, saver = LazyGridState.Saver) { LazyGridState() }
     // L'intestazione e' fissa in alto: scorrendo si compatta (titolo piu' piccolo, meno spazio) e si solleva con un'ombra.
-    val compatta by remember { derivedStateOf { statoGriglia.firstVisibleItemIndex > 0 || statoGriglia.firstVisibleItemScrollOffset > 24 } }
+    // Lo stato compatto va ricalcolato sulla griglia attiva e azzerato dove la griglia non c'e':
+    // senza queste chiavi restava legato alla LazyGridState precedente, quindi l'ombra poteva restare
+    // visibile cambiando filtro, notebook o sezione.
+    val compatta by remember(statoGriglia, vistaGriglia) {
+        derivedStateOf {
+            vistaGriglia && (statoGriglia.firstVisibleItemIndex > 0 || statoGriglia.firstVisibleItemScrollOffset > 24)
+        }
+    }
     val rialzo by animateDpAsState(if (compatta) 8.dp else 0.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "rialzo")
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
       Column(Modifier.fillMaxSize()) {
@@ -262,7 +285,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     onRipristina = { stato.ripristina(selezionate); selezionate = emptySet() },
                     onSvuota = { stato.svuotaCestino() },
                     onImporta = { importa.launch(arrayOf("application/pdf")) },
-                    onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { rinominaCartella = c } } }, compatta = compatta && sezione == 0)
+                    onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { rinominaCartella = c } } }, compatta = compatta)
         }
         AnimatedContent(
             targetState = chiaveVista,
@@ -274,6 +297,8 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
             },
             label = "sezione",
         ) { chiave ->
+        // Una sola animazione di ingresso per vista: si azzera cambiando sezione o filtro.
+        val ingresso = remember(chiave) { IngressoLibreria() }
         when (chiave / 10) {
         1 -> SchermataLezione(stato, incorporata = true)
         2 -> Impostazioni(stato, incorporata = true)
@@ -290,13 +315,13 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                 items(cartelle, key = { "nb-" + it.id }, contentType = { "notebook" }) { c ->
                     SchedaNotebook(
                         stato, c, copertina = if (c.copertinaDisegnata) copertinePerCartella[c.id] else null,
-                        quante = conteggiPerCartella[c.id] ?: 0,
+                        quante = conteggiPerCartella[c.id] ?: 0, ingresso = ingresso,
                         onClick = { stato.filtro = Filtro.InCartella(c.id) },
                         onLungo = { rinominaCartella = c },
                         modifier = Modifier.animateItem(),
                     )
                 }
-                item(key = "nuovo-notebook", contentType = "nuovo-notebook") { SchedaNuovoNotebook(onClick = { mostraNuovaCartella = true }) }
+                item(key = "nuovo-notebook", contentType = "nuovo-notebook") { SchedaNuovoNotebook(ingresso, onClick = { mostraNuovaCartella = true }) }
             }
             // Il titolo della sezione sta gia' nell'intestazione: qui si ripete solo tra le note sciolte della home.
             if (stato.filtro is Filtro.Tutte && stato.ricerca.isBlank()) {
@@ -316,7 +341,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                 if (elemento is IntestazioneGruppo) { TitoloSezione(elemento.testo, Modifier.animateItem()); return@items }
                 val n = elemento as NotaInfo
                 SchedaNota(
-                    stato, n, selezionata = n.id in selezionate, inSelezione = selezionate.isNotEmpty(), animazione = animazione,
+                    stato, n, selezionata = n.id in selezionate, inSelezione = selezionate.isNotEmpty(), animazione = animazione, ingresso = ingresso,
                     onClick = {
                         if (selezionate.isNotEmpty() || n.eliminata > 0) selezionate = if (n.id in selezionate) selezionate - n.id else selezionate + n.id
                         else stato.apri(n)
@@ -381,9 +406,9 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     if (mostraNuovaCartella) SchermataNuovoNotebook(
         suggerito = "Notebook-${cartelle.size + 1}", sfondoIniziale = stato.preferenze.sfondoPredefinito,
         onChiudi = { mostraNuovaCartella = false },
-    ) { nome, colore, sfondo -> stato.nuovaCartella(nome, colore, sfondo) }
+    ) { nome, sfondo -> stato.nuovaCartella(nome, sfondo) }
     rinominaCartella?.let { c ->
-        DialogoCartella(c, onChiudi = { rinominaCartella = null }, onElimina = { stato.eliminaCartella(c.id) }, onCopertina = { stato.modificaCopertina(c.id) }, copertinaDisegnata = c.copertinaDisegnata, onCopertinaGenerata = { stato.inBackground { stato.archivio.usaCopertinaDisegnata(c.id, false) } }, onInAlto = { stato.inBackground { stato.archivio.cartellaInAlto(c.id) } }, onPdf = { stato.esportaNotebook(c) }) { nome, _ -> stato.inBackground { stato.archivio.rinominaCartella(c.id, nome) } }
+        DialogoCartella(c, onChiudi = { rinominaCartella = null }, onElimina = { stato.eliminaCartella(c.id) }, onCopertina = { stato.modificaCopertina(c.id) }, copertinaDisegnata = c.copertinaDisegnata, onCopertinaGenerata = { stato.inBackground { stato.archivio.usaCopertinaDisegnata(c.id, false) } }, onInAlto = { stato.inBackground { stato.archivio.cartellaInAlto(c.id) } }, onPdf = { stato.esportaNotebook(c) }) { nome -> stato.inBackground { stato.archivio.rinominaCartella(c.id, nome) } }
     }
 }
 
@@ -409,7 +434,6 @@ private fun Intestazione(
 ) {
     var menuSposta by remember { mutableStateOf(false) }
     var confermaElimina by remember { mutableStateOf(false) }
-    var confermaSvuota by remember { mutableStateOf(false) }
     val su by animateDpAsState(if (compatta) 6.dp else 28.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "su")
     val scalaTitolo by animateFloatAsState(if (compatta) 0.7f else 1f, spring(dampingRatio = 0.5f, stiffness = 360f), label = "scalaTitolo")
     val titolo = if (sezione == 1) "Lezioni" else if (sezione == 2) "Impostazioni" else when (val f = stato.filtro) {
@@ -468,67 +492,113 @@ private fun Intestazione(
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (sezione == 0 && stato.filtro is Filtro.InCartella) {
-                        BottoneIcona(R.drawable.ic_arrow_back, "Indietro") { stato.filtro = Filtro.Tutte }
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    AnimatedContent(titolo, modifier = Modifier.graphicsLayer { scaleX = scalaTitolo; scaleY = scalaTitolo; transformOrigin = TransformOrigin(0f, 0.5f) }, transitionSpec = {
-                        (slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 } + fadeIn(tween(220))) togetherWith
-                            (slideOutVertically(tween(150)) { -it / 2 } + fadeOut(tween(110)))
-                    }, label = "titolo") {
-                        Text(it, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    // Le sezioni dell'app, come linguette: la scelta attiva e' la pillola bianca.
-                    Row(
-                        Modifier.weight(1f).horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Linguetta("Note", R.drawable.ic_edit_note, sezione == 0 && (stato.filtro is Filtro.Tutte || stato.filtro is Filtro.InCartella)) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Tutte }
-                        Linguetta("Preferite", R.drawable.ic_star, sezione == 0 && stato.filtro == Filtro.Preferite, nPreferite) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Preferite }
-                        Linguetta("Libri", R.drawable.ic_menu_book, sezione == 0 && stato.filtro == Filtro.Libri) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Libri }
-                        Linguetta("Cestino", R.drawable.ic_delete, sezione == 0 && stato.filtro == Filtro.Cestino, nCestino) { Comparse.gia = false; Comparse.prossimo = 0; stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Cestino }
-                        if (Lezioni.DISPONIBILE) Linguetta("Lezioni", R.drawable.ic_auto_stories, sezione == 1) { stato.schermata = Schermata.Lezione }
-                        Linguetta("Impostazioni", R.drawable.ic_settings, sezione == 2) { stato.schermata = Schermata.Impostazioni }
-                    }
-                    // Cerca, ordina e importa servono solo alle note: nelle altre sezioni la pillola si ritira.
-                    AnimatedVisibility(visible = sezione == 0, enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = 380f)) + fadeIn(), exit = scaleOut(tween(120)) + fadeOut(tween(100))) {
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Ricerca(stato)
-                    Box {
-                        var menuOrdine by remember { mutableStateOf(false) }
-                        BottoneIcona(R.drawable.ic_sort, "Ordina") { menuOrdine = true }
-                        DropdownMenu(menuOrdine, { menuOrdine = false }, shape = MaterialTheme.shapes.medium) {
-                            OrdineNote.entries.forEach { o ->
-                                DropdownMenuItem(
-                                    text = { Text(o.nome, style = if (o == stato.preferenze.ordineNote) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge) },
-                                    onClick = { stato.preferenze.impostaOrdineNote(o); menuOrdine = false },
-                                )
+                // Su schermo stretto la fila delle linguette va sotto: tutte le sezioni restano visibili.
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val stretto = maxWidth < 600.dp
+                    if (stretto) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TitoloTestata(stato, titolo, scalaTitolo, sezione, Modifier.weight(1f))
+                                PillolaRicerca(stato, sezione, onModificaNotebook, onImporta, onSvuota)
                             }
+                            FilaLinguette(stato, sezione, nPreferite, nCestino, Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp))
                         }
-                    }
-                    if (onModificaNotebook != null) BottoneIcona(R.drawable.ic_edit, "Modifica il notebook", onClick = onModificaNotebook)
-                    // Nel cestino lo svuotamento e' una parola, non un'altra icona del cestino accanto alla linguetta.
-                    if (stato.filtro == Filtro.Cestino) Box {
-                        TextButton(onClick = { confermaSvuota = true }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
-                        DropdownMenu(confermaSvuota, { confermaSvuota = false }, shape = MaterialTheme.shapes.medium) {
-                            Column(Modifier.width(280.dp).padding(12.dp)) {
-                                Text("Svuotare il cestino?", style = MaterialTheme.typography.titleSmall)
-                                Text("Le note dentro si cancellano per sempre, a meno di avere un backup.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    TextButton(onClick = { confermaSvuota = false }) { Text("Annulla") }
-                                    TextButton(onClick = { confermaSvuota = false; onSvuota() }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
-                                }
-                            }
+                    } else {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TitoloTestata(stato, titolo, scalaTitolo, sezione, Modifier)
+                            FilaLinguette(stato, sezione, nPreferite, nCestino, Modifier.weight(1f).padding(horizontal = 8.dp))
+                            PillolaRicerca(stato, sezione, onModificaNotebook, onImporta, onSvuota)
                         }
-                    }
-                    // L'importazione PDF sta solo nella sezione Libri; altrove resta nel menu di «Nuova nota».
-                    else if (stato.filtro == Filtro.Libri) BottoneIcona(R.drawable.ic_picture_as_pdf, "Importa un PDF", onClick = onImporta)
-                    }
-                    }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TitoloTestata(stato: StatoApp, titolo: String, scalaTitolo: Float, sezione: Int, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (sezione == 0 && stato.filtro is Filtro.InCartella) {
+            BottoneIcona(R.drawable.ic_arrow_back, "Indietro") { stato.filtro = Filtro.Tutte }
+            Spacer(Modifier.width(8.dp))
+        }
+        AnimatedContent(titolo, modifier = Modifier.graphicsLayer { scaleX = scalaTitolo; scaleY = scalaTitolo; transformOrigin = TransformOrigin(0f, 0.5f) }, transitionSpec = {
+            (slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 } + fadeIn(tween(220))) togetherWith
+                (slideOutVertically(tween(150)) { -it / 2 } + fadeOut(tween(110)))
+        }, label = "titolo") {
+            // I sei titoli delle sezioni hanno il trattamento del logo; il nome di un notebook resta com'era.
+            val stileTitolo = if (sezione == 0 && stato.filtro is Filtro.InCartella) MaterialTheme.typography.headlineLarge else TitoloPrincipale
+            Text(it, style = stileTitolo, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Le sezioni dell'app, come linguette: la scelta attiva e' la pillola piena, le altre compatte. Sfumatura ai bordi se la fila scorre. */
+@Composable
+private fun FilaLinguette(stato: StatoApp, sezione: Int, nPreferite: Int, nCestino: Int, modifier: Modifier = Modifier) {
+    val scroll = rememberScrollState()
+    Box(modifier) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Linguetta("Note", R.drawable.ic_edit_note, sezione == 0 && (stato.filtro is Filtro.Tutte || stato.filtro is Filtro.InCartella)) { stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Tutte }
+            Linguetta("Preferite", R.drawable.ic_star, sezione == 0 && stato.filtro == Filtro.Preferite, nPreferite) { stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Preferite }
+            Linguetta("Libri", R.drawable.ic_menu_book, sezione == 0 && stato.filtro == Filtro.Libri) { stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Libri }
+            Linguetta("Cestino", R.drawable.ic_delete, sezione == 0 && stato.filtro == Filtro.Cestino, nCestino) { stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Cestino }
+            if (Lezioni.DISPONIBILE) Linguetta("Lezioni", R.drawable.ic_auto_stories, sezione == 1) { stato.schermata = Schermata.Lezione }
+            Linguetta("Impostazioni", R.drawable.ic_settings, sezione == 2) { stato.schermata = Schermata.Impostazioni }
+        }
+        // Sfumatura del bordo: dice che la fila si puo' scorrere.
+        if (scroll.canScrollBackward) Box(
+            Modifier.align(Alignment.CenterStart).fillMaxHeight().width(24.dp)
+                .background(Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.background, Color.Transparent))),
+        )
+        if (scroll.canScrollForward) Box(
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(24.dp)
+                .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))),
+        )
+    }
+}
+
+/** Cerca, ordina e importa servono solo alle note: nelle altre sezioni la pillola si ritira. */
+@Composable
+private fun PillolaRicerca(stato: StatoApp, sezione: Int, onModificaNotebook: (() -> Unit)?, onImporta: () -> Unit, onSvuota: () -> Unit) {
+    var confermaSvuota by remember { mutableStateOf(false) }
+    AnimatedVisibility(visible = sezione == 0, enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = 380f)) + fadeIn(), exit = scaleOut(tween(120)) + fadeOut(tween(100))) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Ricerca(stato)
+                Box {
+                    var menuOrdine by remember { mutableStateOf(false) }
+                    BottoneIcona(R.drawable.ic_sort, "Ordina") { menuOrdine = true }
+                    DropdownMenu(menuOrdine, { menuOrdine = false }, shape = MaterialTheme.shapes.medium) {
+                        OrdineNote.entries.forEach { o ->
+                            DropdownMenuItem(
+                                text = { Text(o.nome, style = if (o == stato.preferenze.ordineNote) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge) },
+                                onClick = { stato.preferenze.impostaOrdineNote(o); menuOrdine = false },
+                            )
+                        }
+                    }
+                }
+                if (onModificaNotebook != null) BottoneIcona(R.drawable.ic_edit, "Modifica il notebook", onClick = onModificaNotebook)
+                // Nel cestino lo svuotamento e' una parola, non un'altra icona del cestino accanto alla linguetta.
+                if (stato.filtro == Filtro.Cestino) Box {
+                    TextButton(onClick = { confermaSvuota = true }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
+                    DropdownMenu(confermaSvuota, { confermaSvuota = false }, shape = MaterialTheme.shapes.medium) {
+                        Column(Modifier.width(280.dp).padding(12.dp)) {
+                            Text("Svuotare il cestino?", style = MaterialTheme.typography.titleSmall)
+                            Text("Le note dentro si cancellano per sempre, a meno di avere un backup.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = { confermaSvuota = false }) { Text("Annulla") }
+                                TextButton(onClick = { confermaSvuota = false; onSvuota() }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
+                            }
+                        }
+                    }
+                }
+                // L'importazione PDF sta solo nella sezione Libri; altrove resta nel menu di «Nuova nota».
+                else if (stato.filtro == Filtro.Libri) BottoneIcona(R.drawable.ic_picture_as_pdf, "Importa un PDF", onClick = onImporta)
             }
         }
     }
@@ -548,10 +618,11 @@ private fun Linguetta(testo: String, icona: Int, attiva: Boolean, conteggio: Int
         spring(dampingRatio = 0.7f, stiffness = 320f), label = "coloreLinguetta",
     )
     val orizzontale by animateDpAsState(if (attiva) 20.dp else 14.dp, spring(dampingRatio = 0.5f, stiffness = 380f), label = "orizzontale")
+    val ombra by animateDpAsState(if (attiva) 4.dp else 1.dp, spring(dampingRatio = 0.7f, stiffness = 320f), label = "ombraLinguetta")
     // Nessun ingrandimento dell'icona: la pillola piena, il colore e l'etichetta bastano e il vettore resta nitido.
     Surface(
         onClick = onClick, interactionSource = interazione, shape = CircleShape, color = sfondo,
-        shadowElevation = if (attiva) 4.dp else 1.dp,
+        shadowElevation = ombra,
         // Una sola etichetta per TalkBack: la text del nome c'e' solo quando la linguetta e' attiva.
         modifier = Modifier.premibile(interazione).semantics {
             role = Role.Tab
@@ -595,26 +666,40 @@ private fun Ricerca(stato: StatoApp) {
             focus.clearFocus()
         }
     }
+    // La ricerca include la scrittura a mano solo se il modello di lettura e' pronto: se non lo e', lo si dice.
+    val notaScrittura = when {
+        !Trascrittore.DISPONIBILE -> "La scrittura a mano non è inclusa nella ricerca"
+        !stato.ocrPronto -> "La scrittura a mano non è ancora indicizzata"
+        else -> null
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         AnimatedVisibility(
             visible = aperta,
             enter = expandHorizontally(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) + fadeIn(),
             exit = shrinkHorizontally(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) + fadeOut(),
         ) {
-            Box(
-                // Stessa altezza dei pulsanti accanto: la pillola non cambia dimensione quando si apre la ricerca.
-                Modifier.width(260.dp).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(horizontal = 18.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (stato.ricerca.isEmpty()) Text("Cerca nelle note", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                BasicTextField(
-                    value = stato.ricerca, onValueChange = { stato.ricerca = it }, singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
-                        .semantics { contentDescription = "Cerca nelle note" },
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    // Stessa altezza dei pulsanti accanto: la pillola non cambia dimensione quando si apre la ricerca.
+                    Modifier.widthIn(min = 160.dp, max = 260.dp).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (stato.ricerca.isEmpty()) Text("Cerca nelle note", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    BasicTextField(
+                        value = stato.ricerca, onValueChange = { stato.ricerca = it }, singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
+                            .semantics { contentDescription = if (notaScrittura == null) "Cerca nelle note" else "Cerca nelle note. $notaScrittura" },
+                    )
+                }
+                if (notaScrittura != null) Text(
+                    notaScrittura,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.widthIn(min = 160.dp, max = 260.dp).padding(top = 2.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }
@@ -642,10 +727,31 @@ private fun Vuoto(stato: StatoApp) {
         filtro == Filtro.Preferite -> "Tieni premuta una nota e tocca la stella per metterla qui."
         else -> "Tocca «Nuova nota» oppure premi due volte il tasto della penna\ntenendola vicina allo schermo."
     }
-    Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(128.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-            Icona(R.drawable.ic_draw, null, dimensione = 56.dp, tinta = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
+    // Lo stato vuoto entra con calma: fade e un piccolo salto verso l'alto, senza rimbalzi.
+    val comparsa = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { comparsa.animateTo(1f, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) }
+    val distanza = with(LocalDensity.current) { 16.dp.toPx() }
+    Column(
+        Modifier.fillMaxWidth().padding(top = 80.dp).graphicsLayer {
+            alpha = comparsa.value
+            translationY = (1f - comparsa.value) * distanza
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // La guida prende il posto del cerchio con la matita: un punto fermo sulla riga.
+        Punto(
+            modifier = Modifier.size(124.dp),
+            espressione = when {
+                stato.ricerca.isNotBlank() -> Espressione.DUBBIO
+                // Un cestino vuoto non è una brutta notizia.
+                filtro == Filtro.Cestino -> Espressione.FELICE
+                // «Importa un PDF» sta in alto a destra: Punto guarda da quella parte.
+                filtro == Filtro.Libri -> Espressione.INDICA
+                filtro == Filtro.Preferite -> Espressione.PENSA
+                else -> Espressione.RIPOSO
+            },
+            toccabile = true,
+        )
         Spacer(Modifier.height(24.dp))
         Text(titolo, style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
@@ -665,6 +771,7 @@ private fun SharedTransitionScope.SchedaNota(
     selezionata: Boolean,
     inSelezione: Boolean,
     animazione: AnimatedVisibilityScope,
+    ingresso: IngressoLibreria,
     onClick: () -> Unit,
     onLungo: () -> Unit,
     modifier: Modifier = Modifier,
@@ -672,9 +779,16 @@ private fun SharedTransitionScope.SchedaNota(
     val interazione = remember { MutableInteractionSource() }
     val colori = LocalTrattoColors.current
     val forma = MaterialTheme.shapes.large
+    // La selezione si legge con calma: bordo, colore e ombra si assestano insieme.
+    val spessore by animateDpAsState(if (selezionata) 4.dp else 1.dp, tween(180), label = "spessoreSelezione")
+    val ombra by animateDpAsState(if (selezionata) 0.dp else 1.dp, tween(180), label = "ombraSelezione")
+    val coloreBordo by androidx.compose.animation.animateColorAsState(
+        if (selezionata) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+        tween(180), label = "coloreSelezione",
+    )
     Column(
         modifier
-            .comparsaMolla()
+            .comparsaMolla(ingresso)
             .premibile(interazione)
             .combinedClickable(interactionSource = interazione, indication = null, onLongClickLabel = "Seleziona", onLongClick = onLungo, onClick = onClick)
             .semantics { role = Role.Button; if (inSelezione) selected = selezionata },
@@ -684,13 +798,10 @@ private fun SharedTransitionScope.SchedaNota(
                 .fillMaxWidth()
                 .aspectRatio(1000f / 1414f)
                 .sharedBounds(rememberSharedContentState("nota-${n.id}"), animazione, clipInOverlayDuringTransition = OverlayClip(forma))
-                .shadow(if (selezionata) 0.dp else 1.dp, forma, spotColor = Color(0x1F26231B))
+                .shadow(ombra, forma, spotColor = Color(0x1F26231B))
                 .clip(forma)
                 .background(colori.paper)
-                .border(
-                    if (selezionata) BorderStroke(4.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-                    forma,
-                ),
+                .border(BorderStroke(spessore, coloreBordo), forma),
         ) {
             val img = anteprima(stato, n)
             val erroreAnteprima = stato.erroreAnteprima(n.id)
@@ -752,16 +863,25 @@ private fun SharedTransitionScope.SchedaNota(
                     progress = { ((letta + 1f) / n.pagine).coerceIn(0f, 1f) },
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = Color.White.copy(alpha = 0.55f),
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
                 )
             }
             if (n.preferita) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)), contentAlignment = Alignment.Center) {
                 Icona(R.drawable.ic_star_filled, "Preferita", tinta = VirgolaGiallo, dimensione = 18.dp)
             }
-            if (inSelezione) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = inSelezione,
+                modifier = Modifier.align(Alignment.TopStart),
+                enter = scaleIn(initialScale = 0.6f, animationSpec = tween(160)) + fadeIn(tween(140)),
+                exit = scaleOut(targetScale = 0.6f, animationSpec = tween(120)) + fadeOut(tween(100)),
+            ) {
+                val coloreCerchio by androidx.compose.animation.animateColorAsState(
+                    if (selezionata) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f),
+                    tween(160), label = "cerchioSelezione",
+                )
                 Box(
-                    Modifier.align(Alignment.TopStart).padding(8.dp).size(24.dp).clip(CircleShape)
-                        .background(if (selezionata) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f))
+                    Modifier.padding(8.dp).size(24.dp).clip(CircleShape)
+                        .background(coloreCerchio)
                         .border(1.5.dp, if (selezionata) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { if (selezionata) Icona(R.drawable.ic_check, null, tinta = MaterialTheme.colorScheme.onPrimary, dimensione = 16.dp) }
@@ -777,16 +897,27 @@ private fun SharedTransitionScope.SchedaNota(
     }
 }
 
+/**
+ * Stato dell'animazione di ingresso di una vista della libreria: vive quanto la vista, non quanto
+ * il processo. Cosi' l'ingresso a cascata c'e' a ogni visita o cambio di sezione, sempre uguale.
+ */
+private class IngressoLibreria {
+    var prossimo = 0
+    var finito = false
+}
+
 /** Le schede entrano a cascata: salgono, si ingrandiscono, si raddrizzano e rimbalzano appena. */
-private fun Modifier.comparsaMolla(): Modifier = composed {
-    val comparsa = remember { Animatable(if (Comparse.gia) 1f else 0f) }
+private fun Modifier.comparsaMolla(ingresso: IngressoLibreria): Modifier = composed {
+    val ridotto = ricordaMovimentoRidotto()
+    val comparsa = remember { Animatable(if (ridotto || ingresso.finito) 1f else 0f) }
     LaunchedEffect(Unit) {
         // Solo le schede della prima schermata si animano; quelle che compaiono scorrendo sono gia' ferme
-        // e non avviano un timer in piu' ciascuna.
+        // e non avviano un timer in piu' ciascuna. Da qui in poi la cascata e' partita: una scheda che
+        // entra scorrendo mentre le altre stanno ancora entrando non deve partire trasparente.
         if (comparsa.value < 1f) {
-            delay((Comparse.prossimo++).coerceAtMost(8) * 16L)
+            delay((ingresso.prossimo++).coerceAtMost(8) * 16L)
+            ingresso.finito = true
             comparsa.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 700f))
-            Comparse.gia = true
         }
     }
     val dy = with(LocalDensity.current) { 28.dp.toPx() }
@@ -800,15 +931,14 @@ private fun Modifier.comparsaMolla(): Modifier = composed {
     }
 }
 
-private object Comparse {
-    var gia = false
-    var prossimo = 0
-}
-
 /** Titolo di un gruppo di libri (un notebook) nella sezione Libri. */
 private class IntestazioneGruppo(val chiave: String, val testo: String)
 
-private val cacheAnteprime = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
+// Piu' di una schermata di copertine: tornando indietro con lo scorrimento le schede ritrovano
+// subito la loro immagine, invece di mostrare per un attimo il segnaposto mentre la rileggono.
+private val cacheAnteprime = object : LruCache<String, ImageBitmap>(
+    (Runtime.getRuntime().maxMemory() / 8).coerceIn(48L * 1024 * 1024, 128L * 1024 * 1024).toInt()
+) {
     override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
 }
 
@@ -861,9 +991,8 @@ fun quando(ms: Long): String {
 }
 
 @Composable
-private fun DialogoCartella(cartella: Cartella?, onChiudi: () -> Unit, onElimina: (() -> Unit)? = null, onCopertina: (() -> Unit)? = null, copertinaDisegnata: Boolean = false, onCopertinaGenerata: (() -> Unit)? = null, onInAlto: (() -> Unit)? = null, onPdf: (() -> Unit)? = null, onConferma: (String, Int) -> Unit) {
+private fun DialogoCartella(cartella: Cartella?, onChiudi: () -> Unit, onElimina: (() -> Unit)? = null, onCopertina: (() -> Unit)? = null, copertinaDisegnata: Boolean = false, onCopertinaGenerata: (() -> Unit)? = null, onInAlto: (() -> Unit)? = null, onPdf: (() -> Unit)? = null, onConferma: (String) -> Unit) {
     var nome by remember { mutableStateOf(cartella?.nome ?: "") }
-    var colore by remember { mutableStateOf(ColoriCartelle.first()) }
     var confermaEliminazione by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = {
@@ -898,7 +1027,7 @@ private fun DialogoCartella(cartella: Cartella?, onChiudi: () -> Unit, onElimina
                 ) { Text("Elimina notebook", color = MaterialTheme.colorScheme.error) }
             } else {
                 TextButton(
-                    onClick = { if (nome.isNotBlank()) { onConferma(nome.trim(), colore); onChiudi() } },
+                    onClick = { if (nome.isNotBlank()) { onConferma(nome.trim()); onChiudi() } },
                     enabled = nome.isNotBlank(),
                 ) { Text(if (cartella == null) "Crea" else "Salva") }
             }
@@ -927,7 +1056,7 @@ private fun nomeSfondo(s: it.frumorn.tratto.data.Sfondo) = when (s) {
 }
 
 /**
- * Schermata intera per creare un notebook: nome, colore e modello di pagina. La griglia dei modelli
+ * Schermata intera per creare un notebook: nome e modello di pagina. La griglia dei modelli
  * si adatta da sola: poche colonne in verticale, di piu' in orizzontale.
  */
 @Composable
@@ -935,10 +1064,9 @@ private fun SchermataNuovoNotebook(
     suggerito: String,
     sfondoIniziale: it.frumorn.tratto.data.Sfondo,
     onChiudi: () -> Unit,
-    onCrea: (String, Int, it.frumorn.tratto.data.Sfondo) -> Unit,
+    onCrea: (String, it.frumorn.tratto.data.Sfondo) -> Unit,
 ) {
     var nome by remember { mutableStateOf(suggerito) }
-    var colore by remember { mutableStateOf(ColoriCartelle.first()) }
     var sfondo by remember { mutableStateOf(sfondoIniziale) }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onChiudi,
@@ -954,7 +1082,7 @@ private fun SchermataNuovoNotebook(
                         trailingIcon = { if (nome.isNotEmpty()) BottoneIcona(R.drawable.ic_close, "Cancella il nome") { nome = "" } },
                     )
                     androidx.compose.material3.Button(
-                        onClick = { onCrea(nome.trim(), colore, sfondo); onChiudi() },
+                        onClick = { onCrea(nome.trim(), sfondo); onChiudi() },
                         enabled = nome.isNotBlank(),
                         modifier = Modifier.height(52.dp),
                     ) { Text("Crea") }
@@ -1036,6 +1164,7 @@ private fun SchedaNotebook(
     cartella: Cartella,
     copertina: NotaInfo?,
     quante: Int,
+    ingresso: IngressoLibreria,
     onClick: () -> Unit,
     onLungo: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1046,7 +1175,7 @@ private fun SchedaNotebook(
     val colore = VirgolaGiallo
     Column(
         modifier
-            .comparsaMolla()
+            .comparsaMolla(ingresso)
             .premibile(interazione)
             .combinedClickable(interactionSource = interazione, indication = null, onLongClickLabel = "Modifica il notebook", onLongClick = onLungo, onClick = onClick)
             .semantics { role = Role.Button },
@@ -1134,13 +1263,13 @@ private fun CopertinaGenerata(nome: String, id: String, colore: Color) {
 }
 
 @Composable
-private fun SchedaNuovoNotebook(onClick: () -> Unit) {
+private fun SchedaNuovoNotebook(ingresso: IngressoLibreria, onClick: () -> Unit) {
     val forma = MaterialTheme.shapes.large
     val interazione = remember { MutableInteractionSource() }
     // Niente clip sulla colonna: l'etichetta sotto il riquadro non va tagliata dall'angolo arrotondato.
     // Stesso feedback delle altre schede: si abbassa al tocco, senza onda.
     Column(
-        Modifier.comparsaMolla().premibile(interazione)
+        Modifier.comparsaMolla(ingresso).premibile(interazione)
             .clickable(interactionSource = interazione, indication = null, role = Role.Button, onClick = onClick),
     ) {
         Box(

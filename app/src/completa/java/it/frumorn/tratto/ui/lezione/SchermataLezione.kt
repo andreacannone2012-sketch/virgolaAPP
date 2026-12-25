@@ -1,5 +1,16 @@
 package it.frumorn.tratto.ui.lezione
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.draw.shadow
@@ -52,6 +63,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -78,7 +90,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -89,10 +100,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
@@ -122,15 +136,23 @@ import androidx.compose.ui.viewinterop.AndroidView
 import it.frumorn.tratto.R
 import it.frumorn.tratto.lezione.BloccoVisibile
 import it.frumorn.tratto.lezione.SessioneLezione
+import it.frumorn.tratto.lezione.sessioneLezione
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
+import it.frumorn.tratto.ui.personaggi.Espressione
+import it.frumorn.tratto.ui.personaggi.Orecchia
+import it.frumorn.tratto.ui.personaggi.Soglia
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
+import it.frumorn.tratto.ui.theme.TrattoMotion
 import it.frumorn.tratto.ui.theme.VirgolaGiallo
 import it.frumorn.tratto.ui.theme.accentoTesto
 import java.text.DateFormat
 import java.util.Date
+
+/** Dopo due settimane senza Lezioni, il passaggio sulla soglia torna una volta. */
+private const val ASSENZA_LUNGA_MS = 14L * 24 * 60 * 60 * 1000
 
 /**
  * La sezione Lezioni: in alto i controlli, al centro la lavagna dove il testo dell'AI si scrive
@@ -139,11 +161,28 @@ import java.util.Date
 @Composable
 fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
     val contesto = LocalContext.current
-    val s = remember { SessioneLezione(contesto, stato) }
-    DisposableEffect(s) { onDispose { s.chiudi() } }
+    // La sessione resta viva cambiando sezione o scheda: al ritorno la lezione riprende da dove era.
+    val s = remember(stato) { sessioneLezione(contesto, stato) }
     // Nella libreria la scheda Lezioni si apre sull'elenco delle lezioni, come le note.
-    var elenco by remember { mutableStateOf(incorporata && stato.lezioneDaAprire == null && stato.richiestaLezione == null) }
+    var elenco by remember(s) {
+        mutableStateOf(s.mostraElenco ?: (incorporata && stato.lezioneDaAprire == null && stato.richiestaLezione == null))
+    }
+    LaunchedEffect(elenco) { s.mostraElenco = elenco }
     LaunchedEffect(Unit) { s.ricaricaElenco() }
+    // Passaggio sulla soglia: al primo ingresso in Lezioni o dopo una lunga assenza.
+    var mostraSoglia by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!incorporata) return@LaunchedEffect
+        val ora = System.currentTimeMillis()
+        val primaVolta = !stato.preferenze.sogliaVista
+        val assenzaLunga = ora - stato.preferenze.ultimaVisitaLezioni() > ASSENZA_LUNGA_MS
+        stato.preferenze.segnaVisitaLezioni()
+        // Si segna come vista solo se compare davvero: entrando con una richiesta già pronta si salta.
+        if (elenco && (primaVolta || assenzaLunga)) {
+            stato.preferenze.segnaSogliaVista()
+            mostraSoglia = true
+        }
+    }
     // Ripasso a carte dalle lezioni salvate.
     val ripasso = remember { Ripasso(contesto, stato.archivio.radice) }
     var inRipasso by remember { mutableStateOf(false) }
@@ -153,8 +192,19 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
         if (s.inEsecuzione && !s.inPausa) s.alternaPausa()
         s.ricaricaElenco(); elenco = true
     }
+    // «Chiedi» sta chiusa in una pillola: la lezione ha tutto lo spazio finché non serve scrivere.
+    var chiediAperto by rememberSaveable { mutableStateOf(false) }
+    var amano by rememberSaveable { mutableStateOf(true) }
+    var testo by rememberSaveable { mutableStateOf("") }
+    // A lezione vuota si parte dalla domanda; appena arriva una richiesta il pannello si fa da parte.
+    LaunchedEffect(elenco, s.lezione == null) {
+        if (!elenco && s.lezione == null && s.attesa == null && s.visibili.isEmpty()) chiediAperto = true
+    }
+    LaunchedEffect(s.attesa != null) { if (s.attesa != null) chiediAperto = false }
+    LaunchedEffect(s.lezione?.id) { if (s.lezione != null) chiediAperto = false }
     BackHandler(enabled = !incorporata || !elenco) {
-        if (elenco) elenco = false else if (incorporata) vaiAElenco() else stato.schermata = Schermata.Libreria
+        if (chiediAperto && !elenco) chiediAperto = false
+        else if (elenco) elenco = false else if (incorporata) vaiAElenco() else stato.schermata = Schermata.Libreria
     }
 
     val colori = LocalTrattoColors.current
@@ -177,24 +227,56 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
             val barra: @Composable () -> Unit = {
                 BarraLezione(s, onElenco = { vaiAElenco() }, onIndietro = { stato.schermata = Schermata.Libreria }, conIndietro = !incorporata)
             }
-            if (maxWidth >= 680.dp && maxHeight >= 420.dp) {
-                // Tablet: la lezione a sinistra, le domande e la scrittura a destra.
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Column(Modifier.weight(1.55f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        barra()
-                        Lavagna(s, Modifier.weight(1f).fillMaxWidth())
+            val largo = maxWidth >= 680.dp && maxHeight >= 420.dp
+            val larghezzaPannello = maxWidth * 0.4f
+            val pannello: @Composable (Modifier) -> Unit = { m ->
+                PannelloDomanda(
+                    s, m, compatto = !largo,
+                    amano = amano, onModo = { amano = it },
+                    testo = testo, onTesto = { testo = it },
+                    onChiudi = { chiediAperto = false },
+                )
+            }
+            val lavagna: @Composable (Modifier) -> Unit = { m ->
+                Box(m) {
+                    Lavagna(s, Modifier.fillMaxSize(), pillola = !chiediAperto)
+                    if (!chiediAperto) {
+                        PillolaChiedi(s, onApri = { chiediAperto = true }, Modifier.align(Alignment.BottomCenter).padding(12.dp))
                     }
-                    PannelloDomanda(s, Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+            if (largo) {
+                // Tablet: la lezione a tutta larghezza; le domande si affiancano solo quando si aprono.
+                Row(Modifier.fillMaxSize()) {
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        barra()
+                        lavagna(Modifier.weight(1f).fillMaxWidth())
+                    }
+                    // Il pannello Chiedi compare dal lato e sparisce con la stessa calma.
+                    AnimatedVisibility(
+                        visible = chiediAperto,
+                        enter = slideInHorizontally(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 } + fadeIn(tween(180)),
+                        exit = slideOutHorizontally(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it / 2 } + fadeOut(tween(140)),
+                    ) { pannello(Modifier.padding(start = 16.dp).width(larghezzaPannello).fillMaxHeight()) }
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     barra()
-                    Lavagna(s, Modifier.weight(1f).fillMaxWidth())
-                    PannelloDomanda(s, Modifier.fillMaxWidth().height(340.dp))
+                    lavagna(Modifier.weight(1f).fillMaxWidth())
+                    AnimatedVisibility(
+                        visible = chiediAperto,
+                        enter = slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 } + fadeIn(tween(180)),
+                        exit = slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it / 2 } + fadeOut(tween(140)),
+                    ) { pannello(Modifier.fillMaxWidth().height(340.dp)) }
                 }
             }
         }
         if (elenco) ElencoLezioni(s, incorporato = incorporata, nRipasso = nDaRivedere, onRipasso = { inRipasso = true }, onChiudi = { elenco = false }, onNuova = { s.svuota(); elenco = false })
+        Soglia(
+            visibile = mostraSoglia,
+            onFine = { mostraSoglia = false },
+            modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 10.dp),
+        )
         if (inRipasso) SchermataRipasso(ripasso, s.salvate, onChiudi = { inRipasso = false })
         if (s.chiediDove) DialogNotebook(s)
         s.quiz?.let { QuizUi(s, it) }
@@ -210,14 +292,23 @@ private fun etichettaVelocita(v: Float): String {
 private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: () -> Unit, conIndietro: Boolean = true) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (conIndietro) BottoneIcona(R.drawable.ic_arrow_back, "Indietro", onClick = onIndietro)
-        Text(
-            s.lezione?.titolo ?: "Nuova lezione",
-            style = MaterialTheme.typography.headlineSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(start = 8.dp),
-        )
-        Onde(s.parlando && !s.inPausa)
+        Column(Modifier.weight(1f)) {
+            Text(
+                s.lezione?.titolo ?: "Nuova lezione",
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val stato = when {
+                s.errore != null -> "Qualcosa non va"
+                s.attesa != null -> "Ci sto pensando"
+                s.inEsecuzione && s.inPausa -> "In pausa"
+                s.inEsecuzione -> "Sto spiegando"
+                s.lezione != null -> "Puoi chiedermi ancora"
+                else -> "Di cosa parliamo?"
+            }
+            Text(stato, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 1.dp) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalButton(
@@ -241,27 +332,8 @@ private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: (
     }
 }
 
-/** Tre barrette che si muovono mentre la voce parla. */
 @Composable
-private fun Onde(attive: Boolean) {
-    Row(Modifier.height(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (attive) {
-            val t = rememberInfiniteTransition(label = "onde")
-            val a by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "a")
-            val b by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "b")
-            val c by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "c")
-            // Altezza fissa e scala in fase di disegno: mentre la voce parla non c'e' nessuna ricomposizione.
-            Box(Modifier.width(3.dp).height(20.dp).graphicsLayer { scaleY = a }.background(VirgolaGiallo, RoundedCornerShape(2.dp)))
-            Box(Modifier.width(3.dp).height(20.dp).graphicsLayer { scaleY = b }.background(VirgolaGiallo, RoundedCornerShape(2.dp)))
-            Box(Modifier.width(3.dp).height(20.dp).graphicsLayer { scaleY = c }.background(VirgolaGiallo, RoundedCornerShape(2.dp)))
-        } else {
-            repeat(3) { Box(Modifier.width(3.dp).height(5.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(2.dp))) }
-        }
-    }
-}
-
-@Composable
-private fun Lavagna(s: SessioneLezione, modifier: Modifier) {
+private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
     val c = rememberCaratteri()
     val scroll = rememberScrollState()
     var segui by remember { mutableStateOf(true) }
@@ -297,12 +369,25 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier) {
             // Se tocchi la lavagna smette di seguire la scrittura; "Segui" la riprende.
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); segui = false } },
     ) {
+        // Orecchia sta accanto al testo: grande mentre spiega, piccola quando aspetta. La colonna
+        // riserva sempre lo spazio della misura grande: cosi' il testo non si sposta quando Orecchia cambia.
+        val spiega = s.attesa != null || (s.inEsecuzione && !s.inPausa)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val stretta = maxWidth < 600.dp
+        val grande = if (stretta) 88.dp else minOf(190.dp, maxHeight * 0.34f)
+        val lato by animateDpAsState(
+            if (spiega) grande else if (stretta) 56.dp else 100.dp,
+            spring(dampingRatio = 0.75f, stiffness = 260f), label = "orecchia",
+        )
+        val margine = ((maxWidth - 760.dp) / 2).coerceAtLeast(24.dp)
+        val riserva = (grande + 12.dp - margine).coerceAtLeast(0.dp)
         Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
+            Modifier.fillMaxSize().padding(start = riserva).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
-                Modifier.widthIn(max = 760.dp).fillMaxWidth()
+                // In fondo resta posto per la pillola.
+                Modifier.padding(bottom = if (pillola) 76.dp else 0.dp).widthIn(max = 760.dp).fillMaxWidth()
                     .drawWithContent {
                         drawContent()
                         val w = size.width
@@ -358,7 +443,7 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier) {
             ) {
                 if (s.visibili.isEmpty() && s.attesa == null) {
                     Text(
-                        "Chiedi un argomento, per esempio «i monomi». Scrivi qui sotto, a mano o con la tastiera.",
+                        "Chiedi un argomento, per esempio «i monomi», a mano o con la tastiera.",
                         style = TextStyle(fontFamily = c.etichette, fontSize = 24.sp, lineHeight = 30.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -379,14 +464,14 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier) {
                     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(12.dp))
-                        Text(it, style = TextStyle(fontFamily = c.etichette, fontSize = 22.sp))
+                        Text(it, style = TextStyle(fontFamily = c.etichette, fontSize = 22.sp), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 }
                 s.errore?.let {
-                    Text(it, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
                 s.avvisoVoce?.let {
-                    Text(it, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (!s.inEsecuzione && s.lezione != null && s.visibili.isNotEmpty()) {
                     Spacer(Modifier.height(16.dp))
@@ -412,10 +497,31 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier) {
                 }
             }
         }
-        if (!segui && s.inEsecuzione) {
+        Orecchia(
+            // Sugli schermi stretti sta sopra la pillola invece che accanto.
+            Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = if (stretta && pillola) 72.dp else 8.dp).size(lato),
+            espressione = when {
+                s.errore != null -> Espressione.DISPIACIUTO
+                s.attesa != null -> Espressione.PENSA
+                s.inEsecuzione && s.inPausa -> Espressione.ASCOLTA
+                s.parlando -> Espressione.PARLA
+                !s.inEsecuzione && s.spunti.isNotEmpty() -> Espressione.FELICE
+                else -> Espressione.RIPOSO
+            },
+            entrata = false,
+            vivace = s.inEsecuzione || s.attesa != null,
+            toccabile = true,
+        )
+        }
+        AnimatedVisibility(
+            visible = !segui && s.inEsecuzione,
+            modifier = Modifier.align(Alignment.BottomEnd),
+            enter = fadeIn(tween(200)) + slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 },
+            exit = fadeOut(tween(TrattoMotion.EXIT_MS)) + slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it / 2 },
+        ) {
             OutlinedButton(
                 onClick = { segui = true },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (pillola) 76.dp else 16.dp),
                 colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.background),
             ) {
                 Icona(R.drawable.ic_keyboard_arrow_down, null, dimensione = 20.dp)
@@ -427,15 +533,12 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier) {
 }
 
 
-/** Porta "3x^2" a "3x" con il 2 in apice. */
+/** Scrive esponenti e moltiplicazioni come su un quaderno (vedi [pezziFormula]). */
 internal fun formatta(s: String): AnnotatedString = buildAnnotatedString {
-    var ultimo = 0
-    for (m in Regex("\\^([0-9a-zA-Z]+)").findAll(s)) {
-        append(s.substring(ultimo, m.range.first))
-        withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.65.em)) { append(m.groupValues[1]) }
-        ultimo = m.range.last + 1
+    for (p in pezziFormula(s)) {
+        if (p.apice) withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.65.em)) { append(p.testo) }
+        else append(p.testo)
     }
-    append(s.substring(ultimo))
 }
 
 @Composable
@@ -493,24 +596,67 @@ private fun BloccoUi(v: BloccoVisibile, c: Caratteri, attivo: Boolean) {
     }
 }
 
+/** La domanda a portata di tocco, senza rubare spazio: apre il pannello e tiene i due comandi più usati. */
+@Composable
+private fun PillolaChiedi(s: SessioneLezione, onApri: () -> Unit, modifier: Modifier) {
+    Surface(modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 6.dp) {
+        Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = onApri, shape = CircleShape, modifier = Modifier.height(48.dp)) {
+                Icona(R.drawable.ic_draw, null, dimensione = 20.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Chiedi", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+            if (s.inEsecuzione) TextButton(
+                onClick = s::saltaPasso,
+                modifier = Modifier.height(48.dp).semantics { contentDescription = "Salta il passaggio" },
+            ) {
+                Icona(R.drawable.ic_chevron_right, null, dimensione = 18.dp)
+                Spacer(Modifier.width(4.dp))
+                Text("Salta", maxLines = 1)
+            }
+            if (s.lezione != null && s.visibili.isNotEmpty()) {
+                TextButton(onClick = s::nonHoCapito, enabled = s.attesa == null, modifier = Modifier.height(48.dp)) {
+                    Text("Non ho capito", maxLines = 1)
+                }
+            }
+            if (s.penna) BottoneIcona(
+                R.drawable.ic_ink_pen,
+                "Spegni la penna",
+                selezionato = true,
+                annunciaSelezione = true,
+                onClick = s::alternaPenna,
+            )
+        }
+    }
+}
+
 /** Il pannello a destra: scegli come chiedere (a mano o con la tastiera), azioni rapide, suggerimenti, e la zona di scrittura che occupa tutto il resto. */
 @Composable
-private fun PannelloDomanda(s: SessioneLezione, modifier: Modifier) {
-    var amano by rememberSaveable { mutableStateOf(true) }
-    var testo by rememberSaveable { mutableStateOf("") }
-    val invia = { s.chiedi(testo); testo = "" }
+private fun PannelloDomanda(
+    s: SessioneLezione,
+    modifier: Modifier,
+    compatto: Boolean,
+    amano: Boolean,
+    onModo: (Boolean) -> Unit,
+    testo: String,
+    onTesto: (String) -> Unit,
+    onChiudi: () -> Unit,
+) {
+    val invia = { s.chiedi(testo); onTesto("") }
     Surface(modifier, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 2.dp) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Chiedi", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                ModoIngresso(amano) { amano = it }
+                Text("Chiedi", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+                ModoIngresso(amano, onModo)
+                BottoneIcona(R.drawable.ic_keyboard_arrow_down, "Chiudi Chiedi", onClick = onChiudi)
             }
             AzioniLezione(s)
-            SpuntiLezione(s)
             if (amano) {
+                // Nel pannello basso del telefono lo spazio va tutto al foglio su cui si scrive.
+                if (!compatto) SpuntiLezione(s, Modifier.heightIn(max = 180.dp))
                 // Niente ritaglio: l'inchiostro in corso resta visibile fino ai bordi del pad.
                 Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.large)) {
-                    key(s.pad) { AndroidView(factory = { s.pad.vista }, modifier = Modifier.fillMaxSize()) }
+                    key(s.pad) { AndroidView(factory = { s.pad.vista.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } }, modifier = Modifier.fillMaxSize()) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     PulsanteFoto(s)
@@ -519,9 +665,12 @@ private fun PannelloDomanda(s: SessioneLezione, modifier: Modifier) {
                     PulsanteInvia(s.pad.haScritto && s.attesa == null, s::inviaScrittura)
                 }
             } else {
+                // Sopra le proposte, in fondo il campo: cresce con il testo invece di restare un riquadro vuoto.
+                Box(Modifier.weight(1f).fillMaxWidth()) { SpuntiLezione(s, Modifier.fillMaxSize()) }
                 OutlinedTextField(
-                    value = testo, onValueChange = { testo = it }, modifier = Modifier.weight(1f).fillMaxWidth(),
+                    value = testo, onValueChange = onTesto, modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Chiedi qualcosa…") }, shape = MaterialTheme.shapes.large,
+                    maxLines = if (compatto) 2 else 5,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { invia() }),
                 )
@@ -574,9 +723,9 @@ private fun SegmentoIngresso(testo: String, icona: Int, attivo: Boolean, onClick
 
 /** Dopo la lezione: idee per continuare, come pillole su cui toccare. */
 @Composable
-private fun SpuntiLezione(s: SessioneLezione) {
+private fun SpuntiLezione(s: SessioneLezione, modifier: Modifier = Modifier) {
     if (s.spunti.isEmpty() || s.inEsecuzione) return
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Vuoi continuare?", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         s.spunti.forEach { spunto ->
             Surface(onClick = { s.chiedi(spunto) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
@@ -595,6 +744,8 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
             if (incorporato) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Le tue lezioni", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    // Con l'elenco vuoto Orecchia sta già al centro: non se ne mostrano due.
+                    if (s.salvate.isNotEmpty()) Orecchia(Modifier.padding(start = 8.dp, end = 8.dp).size(44.dp), entrata = false, toccabile = true)
                     if (s.salvate.isNotEmpty()) FilledTonalButton(onClick = onRipasso, modifier = Modifier.padding(end = 8.dp)) {
                         Text(if (nRipasso > 0) "Ripasso · $nRipasso" else "Ripasso")
                     }
@@ -618,7 +769,16 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
                 }
             }
             if (s.salvate.isEmpty()) {
-                Text("Nessuna lezione salvata ancora. Premi «Nuova lezione» e fai la tua prima domanda.", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Orecchia(Modifier.size(104.dp), toccabile = true)
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Nessuna lezione salvata ancora. Premi «Nuova lezione» e fai la tua prima domanda.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
             }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(320.dp),
@@ -716,42 +876,52 @@ private fun DialogNotebook(s: SessioneLezione) {
 }
 
 /** Sotto la lavagna: rispiega, ripasso, PDF. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AzioniLezione(s: SessioneLezione) {
     val l = s.lezione ?: return
     if (s.visibili.isEmpty()) return
     val creaPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> if (uri != null) s.esportaPdf(uri) }
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (s.inEsecuzione) FilledTonalButton(onClick = s::saltaPasso) { Text("Salta ⏭") }
-        FilledTonalButton(onClick = s::nonHoCapito, enabled = s.attesa == null) { Text("Non ho capito") }
+    var altro by remember { mutableStateOf(false) }
+    val libero = s.attesa == null
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (s.inEsecuzione) FilledTonalButton(onClick = s::saltaPasso, modifier = Modifier.semantics { contentDescription = "Salta il passaggio" }) {
+            Icona(R.drawable.ic_chevron_right, null, dimensione = 18.dp)
+            Spacer(Modifier.width(4.dp))
+            Text("Salta")
+        }
+        FilledTonalButton(onClick = s::nonHoCapito, enabled = libero) { Text("Non ho capito") }
         if (!s.inEsecuzione) {
-            FilledTonalButton(onClick = s::alternaPenna) { Text(if (s.penna) "Penna ✓" else "Penna") }
-            if (s.penna) BarraPenna(s)
-            val libero = s.attesa == null
             FilledTonalButton(onClick = { s.approfondisci("esempio") }, enabled = libero) { Text("Un esempio") }
             FilledTonalButton(onClick = { s.approfondisci("approfondisci") }, enabled = libero) { Text("Più a fondo") }
-            FilledTonalButton(onClick = { s.approfondisci("esercizio") }, enabled = libero) { Text("Esercizio") }
-            FilledTonalButton(onClick = { s.approfondisci("riassunto") }, enabled = libero) { Text("Riassumi") }
-            FilledTonalButton(onClick = s::condividi) { Text("Condividi") }
             FilledTonalButton(
-                onClick = s::avviaQuiz, enabled = s.attesa == null && !s.quizInCaricamento,
+                onClick = s::avviaQuiz, enabled = libero && !s.quizInCaricamento,
                 colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
             ) {
                 Text(if (s.quizInCaricamento) "Preparo il quiz…" else "Mettimi alla prova")
             }
-            FilledTonalButton(onClick = {
-                creaPdf.launch(l.titolo.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "Lezione" } + ".pdf")
-            }) {
-                Icona(R.drawable.ic_picture_as_pdf, null, dimensione = 18.dp)
-                Spacer(Modifier.width(6.dp))
-                Text("PDF")
+            Box {
+                OutlinedButton(onClick = { altro = true }) { Text("Altro") }
+                DropdownMenu(expanded = altro, onDismissRequest = { altro = false }) {
+                    fun chiudiE(azione: () -> Unit): () -> Unit = { altro = false; azione() }
+                    DropdownMenuItem({ Text(if (s.penna) "Chiudi la penna" else "Scrivi sulla lavagna") }, chiudiE(s::alternaPenna))
+                    DropdownMenuItem({ Text("Esercizio") }, chiudiE { s.approfondisci("esercizio") }, enabled = libero)
+                    DropdownMenuItem({ Text("Riassumi") }, chiudiE { s.approfondisci("riassunto") }, enabled = libero)
+                    DropdownMenuItem({ Text("Condividi") }, chiudiE(s::condividi))
+                    DropdownMenuItem({ Text("Salva in PDF") }, chiudiE {
+                        creaPdf.launch(l.titolo.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "Lezione" } + ".pdf")
+                    })
+                }
             }
         }
-        s.info?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
+    if (s.penna && !s.inEsecuzione) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) { BarraPenna(s) }
+    }
+    s.info?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 /** Colori, evidenziatore, annulla e cancella: gli strumenti della penna sulla lavagna. */
@@ -778,7 +948,16 @@ private fun BarraPenna(s: SessioneLezione) {
             )
         }
     }
-    FilledTonalButton(onClick = s::alternaEvidenziatore) { Text(if (s.evidenziatore) "Evidenzia ✓" else "Evidenzia") }
+    FilledTonalButton(
+        onClick = s::alternaEvidenziatore,
+        modifier = Modifier.semantics { stateDescription = if (s.evidenziatore) "Attivo" else "Spento" },
+    ) {
+        if (s.evidenziatore) {
+            Icona(R.drawable.ic_check, null, dimensione = 18.dp)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text("Evidenzia")
+    }
     FilledTonalButton(onClick = s::annullaAnnotazione, enabled = s.annotazioni.isNotEmpty()) { Text("Annulla") }
     FilledTonalButton(onClick = s::cancellaAnnotazioni, enabled = s.annotazioni.isNotEmpty()) { Text("Cancella") }
 }
@@ -832,7 +1011,7 @@ private fun QuizUi(s: SessioneLezione, q: StatoQuiz) {
             ) {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                     if (q.finito) {
-                        Text("Hai risposto bene a ${q.punti} domande su ${q.domande.size}.", style = MaterialTheme.typography.headlineSmall)
+                        Text("Hai risposto bene a ${q.punti} domande su ${q.domande.size}.", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         Spacer(Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedButton(onClick = { s.chiudiQuiz(); s.avviaQuiz() }, enabled = !s.quizInCaricamento) { Text("Altre domande") }
@@ -857,10 +1036,30 @@ private fun QuizUi(s: SessioneLezione, q: StatoQuiz) {
                                 sbagliata -> MaterialTheme.colorScheme.error
                                 else -> MaterialTheme.colorScheme.outline
                             }
+                            val statoRisposta = when {
+                                corretta -> "Risposta giusta"
+                                sbagliata -> "Risposta sbagliata"
+                                q.scelta == i -> "Selezionata"
+                                else -> "Non selezionata"
+                            }
                             Box(
                                 Modifier.fillMaxWidth().padding(top = 10.dp).background(sfondo, forma).border(1.5.dp, bordo, forma)
-                                    .clickable(enabled = q.scelta == null) { s.rispondi(i) }.padding(16.dp),
-                            ) { Text(formatta((if (corretta) "✓  " else if (sbagliata) "✗  " else "") + o), style = MaterialTheme.typography.bodyLarge) }
+                                    .clickable(enabled = q.scelta == null, role = Role.Button) { s.rispondi(i) }
+                                    .semantics {
+                                        stateDescription = statoRisposta
+                                        liveRegion = LiveRegionMode.Polite
+                                    }
+                                    .padding(16.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    when {
+                                        corretta -> Icona(R.drawable.ic_check, null, dimensione = 20.dp, tinta = verde)
+                                        sbagliata -> Icona(R.drawable.ic_close, null, dimensione = 20.dp, tinta = MaterialTheme.colorScheme.error)
+                                    }
+                                    if (corretta || sbagliata) Spacer(Modifier.width(8.dp))
+                                    Text(formatta(o), style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
                         }
                         if (q.scelta != null) {
                             Spacer(Modifier.height(16.dp))

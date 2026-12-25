@@ -1,6 +1,7 @@
 package it.frumorn.tratto.calcolo
 
 import android.content.Context
+import it.frumorn.tratto.BuildConfig
 import it.frumorn.tratto.data.Penna
 import it.frumorn.tratto.data.Tratto
 import it.frumorn.tratto.scrittura.BellaScrittura
@@ -171,7 +172,7 @@ object Calcolatore {
 
     /** Diagnostica nel logcat (tag TrattoCalcolo); non fa niente sulla JVM dei test. */
     private inline fun traccia(messaggio: () -> String) {
-        runCatching { android.util.Log.d("TrattoCalcolo", messaggio()) }
+        if (BuildConfig.DEBUG) runCatching { android.util.Log.d("TrattoCalcolo", messaggio()) }
     }
 
     /**

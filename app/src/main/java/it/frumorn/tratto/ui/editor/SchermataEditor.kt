@@ -523,7 +523,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                 val info = stato.archivio.note.value.find { it.id == s.id }
                                 if (info != null) salvaPdf.launch(it.frumorn.tratto.ui.esporta.Esporta.nomePdf(info))
                             })
-                        DropdownMenuItem(text = { Text("Condividi il testo (.txt)") }, leadingIcon = { Icona(R.drawable.ic_text_fields, null) },
+                        DropdownMenuItem(text = { Text("Condividi le caselle di testo (.txt)") }, leadingIcon = { Icona(R.drawable.ic_text_fields, null) },
                             onClick = { esporta { info -> it.frumorn.tratto.ui.esporta.Esporta.condividiTesto(context, stato.archivio, info) } })
                         if (!s.libro) DropdownMenuItem(text = { Text("Condividi pagina come immagine") }, leadingIcon = { Icona(R.drawable.ic_image, null) },
                             onClick = {
@@ -605,8 +605,16 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                     }
                 } }
             }
-            if (inCorso) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-            else Spacer(Modifier.height(2.dp))
+            // L'avanzamento dell'esportazione compare e sparisce con una dissolvenza, senza spostare la barra.
+            Box(Modifier.fillMaxWidth().height(2.dp)) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = inCorso,
+                    enter = fadeIn(tween(160)),
+                    exit = fadeOut(tween(TrattoMotion.EXIT_MS)),
+                ) {
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                }
+            }
         }
         }
     }

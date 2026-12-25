@@ -281,18 +281,27 @@ class Archivio(
 
     /**
      * Immagini e caselle di testo di una pagina. Le note di prima degli oggetti non hanno il file:
-     * la pagina ha solo tratti. Un file illeggibile si tratta come vuoto (e resta li' finche' la pagina
-     * non cambia), per non bloccare l'apertura della nota.
+     * la pagina ha solo tratti. Un file illeggibile (JSON rovinato o errore di lettura) si mette da
+     * parte come per i tratti e la pagina vale come vuota, per non bloccare l'apertura della nota.
      */
     @Synchronized
-    fun oggetti(notaId: String, paginaId: String): MutableList<Oggetto> {
+    fun oggetti(notaId: String, paginaId: String): MutableList<Oggetto> =
+        oggettiOParti(notaId, paginaId) ?: mutableListOf()
+
+    /** Gli oggetti della pagina, o null se il file esiste ma non si legge (in quel caso viene messo da parte). */
+    private fun oggettiOParti(notaId: String, paginaId: String): MutableList<Oggetto>? {
         val f = fileOggetti(notaId, paginaId)
         if (!f.exists()) return mutableListOf()
         return try {
             FormatoOggetti.leggi(f.readText())
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             android.util.Log.w("Archivio", "Oggetti della pagina $paginaId illeggibili", e)
-            mutableListOf()
+            val corrotto = File(f.path + ".corrotto")
+            if (!f.renameTo(corrotto)) {
+                corrotto.delete()
+                f.renameTo(corrotto)
+            }
+            null
         }
     }
 
@@ -339,7 +348,9 @@ class Archivio(
         val usate = HashSet<String>()
         File(cartellaNota(notaId), "pagine").listFiles()?.forEach { f ->
             if (f.name.endsWith(OGGETTI)) {
-                oggetti(notaId, f.name.removeSuffix(OGGETTI)).forEach { o -> if (o is Immagine) usate += o.file }
+                // Se il file degli oggetti e' illeggibile non si sa quali immagini usa: si tengono tutte.
+                val oggetti = oggettiOParti(notaId, f.name.removeSuffix(OGGETTI)) ?: return
+                oggetti.forEach { o -> if (o is Immagine) usate += o.file }
             }
         }
         for (f in presenti) if ("immagini/${f.name}" !in usate) f.delete()

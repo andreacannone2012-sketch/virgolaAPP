@@ -41,6 +41,28 @@ class ArchivioOggettiTest {
     }
 
     @Test
+    fun fileRovinatoVieneMessoDaParteSenzaSovrascriverlo() {
+        val rovinato = File(nota, "pagine/p1.oggetti.json").apply { writeText("{rotto") }
+
+        assertTrue(archivio.oggetti("aaaa", "p1").isEmpty())
+
+        assertFalse("il file rovinato non resta al suo posto", rovinato.exists())
+        val copia = File(nota, "pagine/p1.oggetti.json.corrotto")
+        assertTrue("il file rovinato si conserva a parte", copia.exists())
+        assertEquals("{rotto", copia.readText())
+    }
+
+    @Test
+    fun conOggettiIllegibiliLeImmaginiNonSiCancellano() {
+        val usata = archivio.salvaImmagine("aaaa") { it.write(1) }
+        File(nota, "pagine/p1.oggetti.json").writeText("{rotto")
+
+        archivio.immaginiOrfane("aaaa")
+
+        assertTrue("senza sapere quali immagini usa la pagina, si tengono tutte", archivio.fileImmagine("aaaa", usata).exists())
+    }
+
+    @Test
     fun salvaImmagineScriveUnFileNuovoOgniVolta() {
         val a = archivio.salvaImmagine("aaaa") { it.write(byteArrayOf(1, 2)) }
         val b = archivio.salvaImmagine("aaaa") { it.write(byteArrayOf(3)) }
