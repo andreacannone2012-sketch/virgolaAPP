@@ -51,6 +51,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.combinedClickable
@@ -75,6 +76,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -269,8 +271,14 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         }
     }
     val rialzo by animateDpAsState(if (compatta) 8.dp else 0.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "rialzo")
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-      Column(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+      val navigazioneLaterale = maxWidth >= 840.dp && selezionate.isEmpty()
+      Row(Modifier.fillMaxSize()) {
+      if (navigazioneLaterale) NavigazioneLaterale(
+          stato, nPreferite, cestino.size,
+          Modifier.fillMaxHeight().width(88.dp),
+      )
+      Column(Modifier.weight(1f).fillMaxHeight()) {
         Surface(
             color = MaterialTheme.colorScheme.background, shadowElevation = rialzo,
             shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp),
@@ -285,7 +293,8 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     onRipristina = { stato.ripristina(selezionate); selezionate = emptySet() },
                     onSvuota = { stato.svuotaCestino() },
                     onImporta = { importa.launch(arrayOf("application/pdf")) },
-                    onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { rinominaCartella = c } } }, compatta = compatta)
+                    onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { rinominaCartella = c } } },
+                    compatta = compatta, mostraLinguette = !navigazioneLaterale)
         }
         AnimatedContent(
             targetState = chiaveVista,
@@ -354,6 +363,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
 
         }
         }
+      }
       }
 
         // Pulsante "nuova nota": l'editor si apre crescendo da qui.
@@ -431,9 +441,11 @@ private fun Intestazione(
     nCestino: Int = 0,
     compatta: Boolean = false,
     sezione: Int = 0,
+    mostraLinguette: Boolean = true,
 ) {
     var menuSposta by remember { mutableStateOf(false) }
     var confermaElimina by remember { mutableStateOf(false) }
+    val scrollLinguette = rememberScrollState()
     val su by animateDpAsState(if (compatta) 6.dp else 28.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "su")
     val scalaTitolo by animateFloatAsState(if (compatta) 0.7f else 1f, spring(dampingRatio = 0.5f, stiffness = 360f), label = "scalaTitolo")
     val titolo = if (sezione == 1) "Lezioni" else if (sezione == 2) "Impostazioni" else when (val f = stato.filtro) {
@@ -501,12 +513,18 @@ private fun Intestazione(
                                 TitoloTestata(stato, titolo, scalaTitolo, sezione, Modifier.weight(1f))
                                 PillolaRicerca(stato, sezione, onModificaNotebook, onImporta, onSvuota)
                             }
-                            FilaLinguette(stato, sezione, nPreferite, nCestino, Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp))
+                            if (mostraLinguette) FilaLinguette(
+                                stato, sezione, nPreferite, nCestino, scrollLinguette,
+                                Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                            )
                         }
                     } else {
                         Row(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically) {
                             TitoloTestata(stato, titolo, scalaTitolo, sezione, Modifier)
-                            FilaLinguette(stato, sezione, nPreferite, nCestino, Modifier.weight(1f).padding(horizontal = 8.dp))
+                            if (mostraLinguette) FilaLinguette(
+                                stato, sezione, nPreferite, nCestino, scrollLinguette,
+                                Modifier.weight(1f).padding(horizontal = 8.dp),
+                            )
                             PillolaRicerca(stato, sezione, onModificaNotebook, onImporta, onSvuota)
                         }
                     }
@@ -515,6 +533,97 @@ private fun Intestazione(
         }
     }
 }
+
+/** La rail sostituisce le linguette solo quando c'e' spazio da dedicare alla navigazione laterale. */
+@Composable
+private fun NavigazioneLaterale(stato: StatoApp, nPreferite: Int, nCestino: Int, modifier: Modifier = Modifier) {
+    val sezione = when (stato.schermata) { Schermata.Lezione -> 1; Schermata.Impostazioni -> 2; else -> 0 }
+    val destinazioni = buildList {
+        add(DestinazioneNavigazione("Note", R.drawable.ic_edit_note, sezione == 0 && (stato.filtro is Filtro.Tutte || stato.filtro is Filtro.InCartella)) {
+            stato.schermata = Schermata.Libreria
+            stato.filtro = Filtro.Tutte
+        })
+        add(DestinazioneNavigazione("Preferite", R.drawable.ic_star, sezione == 0 && stato.filtro == Filtro.Preferite, nPreferite) {
+            stato.schermata = Schermata.Libreria
+            stato.filtro = Filtro.Preferite
+        })
+        add(DestinazioneNavigazione("Libri", R.drawable.ic_menu_book, sezione == 0 && stato.filtro == Filtro.Libri) {
+            stato.schermata = Schermata.Libreria
+            stato.filtro = Filtro.Libri
+        })
+        add(DestinazioneNavigazione("Cestino", R.drawable.ic_delete, sezione == 0 && stato.filtro == Filtro.Cestino, nCestino) {
+            stato.schermata = Schermata.Libreria
+            stato.filtro = Filtro.Cestino
+        })
+        if (Lezioni.DISPONIBILE) add(DestinazioneNavigazione("Lezioni", R.drawable.ic_auto_stories, sezione == 1) {
+            stato.schermata = Schermata.Lezione
+        })
+        add(DestinazioneNavigazione("Impostazioni", R.drawable.ic_settings, sezione == 2) {
+            stato.schermata = Schermata.Impostazioni
+        })
+    }
+
+    Column(
+        modifier
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 4.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        destinazioni.forEach { destinazione ->
+            Surface(
+                onClick = destinazione.onClick,
+                shape = RoundedCornerShape(24.dp),
+                color = if (destinazione.attiva) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                contentColor = if (destinazione.attiva) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .semantics {
+                        role = Role.Tab
+                        selected = destinazione.attiva
+                        contentDescription = if (destinazione.conteggio > 0) "${destinazione.testo}, ${destinazione.conteggio}" else destinazione.testo
+                    },
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                        Icona(destinazione.icona, null, dimensione = 22.dp)
+                        if (destinazione.conteggio > 0) {
+                            Box(
+                                Modifier.align(Alignment.TopEnd)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("${destinazione.conteggio}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
+                    }
+                    Text(
+                        destinazione.testo,
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class DestinazioneNavigazione(
+    val testo: String,
+    val icona: Int,
+    val attiva: Boolean,
+    val conteggio: Int = 0,
+    val onClick: () -> Unit,
+)
 
 @Composable
 private fun TitoloTestata(stato: StatoApp, titolo: String, scalaTitolo: Float, sezione: Int, modifier: Modifier = Modifier) {
@@ -536,8 +645,7 @@ private fun TitoloTestata(stato: StatoApp, titolo: String, scalaTitolo: Float, s
 
 /** Le sezioni dell'app, come linguette: la scelta attiva e' la pillola piena, le altre compatte. Sfumatura ai bordi se la fila scorre. */
 @Composable
-private fun FilaLinguette(stato: StatoApp, sezione: Int, nPreferite: Int, nCestino: Int, modifier: Modifier = Modifier) {
-    val scroll = rememberScrollState()
+private fun FilaLinguette(stato: StatoApp, sezione: Int, nPreferite: Int, nCestino: Int, scroll: ScrollState, modifier: Modifier = Modifier) {
     Box(modifier) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 24.dp),
