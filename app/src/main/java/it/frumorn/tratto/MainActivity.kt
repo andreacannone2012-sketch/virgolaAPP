@@ -14,6 +14,7 @@ import it.frumorn.tratto.data.Preferenze
 import it.frumorn.tratto.editor.TastoPenna
 import it.frumorn.tratto.ui.LuceStabile
 import it.frumorn.tratto.ui.App
+import it.frumorn.tratto.ui.Filtro
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
 import it.frumorn.tratto.ui.editor.SessioneEditor
@@ -31,11 +32,54 @@ class MainActivity : ComponentActivity() {
         val preferenze = Preferenze(this)
         stato = StatoApp(applicationContext, TrattoApp.archivio(this), preferenze)
         stato.caricaIndice()
-        if (savedInstanceState == null) gestisci(intent)
+        if (savedInstanceState != null) ripristinaStato(savedInstanceState) else gestisci(intent)
         setContent {
             TrattoTheme(stato.preferenze.tema) {
                 App(stato) { sessione = it }
             }
+        }
+    }
+
+    /** Dopo la morte del processo Android riapre la stessa schermata, con ricerca e filtro. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(CHIAVE_RICERCA, stato.ricerca)
+        when (val f = stato.filtro) {
+            Filtro.Tutte -> outState.putString(CHIAVE_FILTRO, FILTRO_TUTTE)
+            Filtro.Preferite -> outState.putString(CHIAVE_FILTRO, FILTRO_PREFERITE)
+            Filtro.Libri -> outState.putString(CHIAVE_FILTRO, FILTRO_LIBRI)
+            Filtro.Cestino -> outState.putString(CHIAVE_FILTRO, FILTRO_CESTINO)
+            is Filtro.InCartella -> {
+                outState.putString(CHIAVE_FILTRO, FILTRO_CARTELLA)
+                outState.putString(CHIAVE_CARTELLA, f.id)
+            }
+        }
+        when (val s = stato.schermata) {
+            Schermata.Libreria -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_LIBRERIA)
+            Schermata.Impostazioni -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_IMPOSTAZIONI)
+            Schermata.Lezione -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_LEZIONE)
+            is Schermata.Editor -> {
+                outState.putString(CHIAVE_SCHERMATA, SCHERMATA_EDITOR)
+                outState.putString(CHIAVE_NOTA, s.id)
+                outState.putString(CHIAVE_ORIGINE, s.origine)
+            }
+        }
+    }
+
+    private fun ripristinaStato(b: Bundle) {
+        stato.ricerca = b.getString(CHIAVE_RICERCA).orEmpty()
+        stato.filtro = when (b.getString(CHIAVE_FILTRO)) {
+            FILTRO_PREFERITE -> Filtro.Preferite
+            FILTRO_LIBRI -> Filtro.Libri
+            FILTRO_CESTINO -> Filtro.Cestino
+            FILTRO_CARTELLA -> b.getString(CHIAVE_CARTELLA)?.let { Filtro.InCartella(it) } ?: Filtro.Tutte
+            else -> Filtro.Tutte
+        }
+        stato.schermata = when (b.getString(CHIAVE_SCHERMATA)) {
+            SCHERMATA_IMPOSTAZIONI -> Schermata.Impostazioni
+            SCHERMATA_LEZIONE -> Schermata.Lezione
+            SCHERMATA_EDITOR -> b.getString(CHIAVE_NOTA)?.let { Schermata.Editor(it, b.getString(CHIAVE_ORIGINE) ?: "nota-$it") } ?: Schermata.Libreria
+            else -> Schermata.Libreria
         }
     }
 
@@ -96,5 +140,21 @@ class MainActivity : ComponentActivity() {
         const val AZIONE_NUOVA_NOTA = "it.frumorn.tratto.NUOVA_NOTA"
         const val AZIONE_APRI_NOTA = "it.frumorn.tratto.APRI_NOTA"
         const val EXTRA_NOTA = "it.frumorn.tratto.extra.NOTA"
+
+        private const val CHIAVE_RICERCA = "stato.ricerca"
+        private const val CHIAVE_FILTRO = "stato.filtro"
+        private const val CHIAVE_CARTELLA = "stato.filtro.cartella"
+        private const val CHIAVE_SCHERMATA = "stato.schermata"
+        private const val CHIAVE_NOTA = "stato.schermata.nota"
+        private const val CHIAVE_ORIGINE = "stato.schermata.origine"
+        private const val FILTRO_TUTTE = "tutte"
+        private const val FILTRO_PREFERITE = "preferite"
+        private const val FILTRO_LIBRI = "libri"
+        private const val FILTRO_CESTINO = "cestino"
+        private const val FILTRO_CARTELLA = "cartella"
+        private const val SCHERMATA_LIBRERIA = "libreria"
+        private const val SCHERMATA_IMPOSTAZIONI = "impostazioni"
+        private const val SCHERMATA_LEZIONE = "lezione"
+        private const val SCHERMATA_EDITOR = "editor"
     }
 }

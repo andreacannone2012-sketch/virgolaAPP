@@ -1,6 +1,7 @@
 package it.frumorn.tratto.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
@@ -9,7 +10,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,14 +90,19 @@ fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
         }
     }
     LaunchedEffect(Unit) { if (!stato.indiceCaricato) stato.caricaIndice() }
-    if (stato.erroreSalvataggio) {
-        AvvisoSalvataggio(
-            onRiprova = { stato.riprovaSalvataggio() },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 16.dp, end = 16.dp, bottom = 92.dp),
-        )
+    // L'avviso entra dal basso e non compare di scatto sopra il contenuto.
+    AnimatedVisibility(
+        visible = stato.erroreSalvataggio,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 16.dp, end = 16.dp, bottom = 92.dp),
+        enter = fadeIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) +
+            slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 },
+        exit = fadeOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) +
+            slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it / 2 },
+    ) {
+        AvvisoSalvataggio(onRiprova = { stato.riprovaSalvataggio() })
     }
     }
 }

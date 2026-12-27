@@ -152,6 +152,14 @@ class Preferenze(context: Context) {
         }
     }
     fun impostaGommaUnaVolta(v: Boolean) { gommaUnaVolta = v; sp.edit { putBoolean("gommaUnaVolta", v) } }
+
+    /** Già visto il passaggio sulla soglia di Lezioni (Punto che lascia il posto a Orecchia). */
+    val sogliaVista: Boolean get() = sp.getBoolean("soglia_lezioni_vista", false)
+    fun segnaSogliaVista() { sp.edit { putBoolean("soglia_lezioni_vista", true) } }
+
+    /** Ultima apertura di Lezioni (ms, 0 = mai): dopo una lunga assenza il passaggio torna una volta. */
+    fun ultimaVisitaLezioni(): Long = sp.getLong("ultima_visita_lezioni", 0L)
+    fun segnaVisitaLezioni() { sp.edit { putLong("ultima_visita_lezioni", System.currentTimeMillis()) } }
     /** Tenendo la penna ferma a fine tratto, linee, cerchi e rettangoli si raddrizzano. */
     var raddrizzaForme by mutableStateOf(sp.getBoolean("raddrizzaForme", true))
         private set

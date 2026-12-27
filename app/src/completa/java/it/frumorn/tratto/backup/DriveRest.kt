@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -60,7 +61,7 @@ internal class DriveRest(private var token: String, private val rinnova: suspend
 
     /** Metadati di un file, o null se non esiste. */
     suspend fun file(id: String, campi: String): JSONObject? = try {
-        json("GET", "$API/files/$id?fields=${enc(campi)}")
+        json("GET", "$API/files/${enc(id)}?fields=${enc(campi)}")
     } catch (e: ErroreDrive) {
         if (e.codice == 404) null else throw e
     }
@@ -125,7 +126,7 @@ internal class DriveRest(private var token: String, private val rinnova: suspend
         json(metodo, url, corpo, idempotente)
 
     suspend fun aggiornaMetadati(id: String, metadati: JSONObject) {
-        json("PATCH", "$API/files/$id?fields=id", metadati)
+        json("PATCH", "$API/files/${enc(id)}?fields=id", metadati)
     }
 
     /** Sposta il file nel cestino di Drive (non lo cancella). */
@@ -138,10 +139,28 @@ internal class DriveRest(private var token: String, private val rinnova: suspend
     }
 
     suspend fun scarica(id: String, dest: File) = chiama(idempotente = true) { t ->
-        val c = apri("$API/files/$id?alt=media", "GET", t)
+        val c = apri("$API/files/${enc(id)}?alt=media", "GET", t)
         try {
             controlla(c)
-            c.inputStream.use { i -> FileOutputStream(dest).use { o -> i.copyTo(o, BUFFER) } }
+            val atteso = c.contentLengthLong
+            if (atteso > MAX_SCARICATO) throw IOException("Il file da scaricare è troppo grande.")
+            c.inputStream.use { i ->
+                FileOutputStream(dest).use { o ->
+                    val buf = ByteArray(BUFFER)
+                    var letti = 0L
+                    while (true) {
+                        val n = i.read(buf)
+                        if (n < 0) break
+                        letti += n
+                        if (letti > MAX_SCARICATO) throw IOException("Il file da scaricare è troppo grande.")
+                        o.write(buf, 0, n)
+                    }
+                    if (atteso > 0 && letti != atteso) throw IOException("Download incompleto.")
+                }
+            }
+        } catch (e: Exception) {
+            dest.delete()
+            throw e
         } finally {
             c.disconnect()
         }
@@ -289,7 +308,10 @@ internal class DriveRest(private var token: String, private val rinnova: suspend
     }
 
     private fun apriSessione(sessione: String): HttpURLConnection {
-        val c = URL(sessione).openConnection() as HttpURLConnection
+        val url = URL(sessione)
+        // L'indirizzo della sessione arriva in un'intestazione: non deve mai poter scendere su http.
+        if (url.protocol != "https") throw IOException("Sessione di caricamento non sicura.")
+        val c = url.openConnection() as HttpURLConnection
         c.connectTimeout = TIMEOUT_CONNESSIONE
         c.readTimeout = TIMEOUT_LETTURA
         c.instanceFollowRedirects = false // 308 qui vuol dire "continua", non e' un redirect
@@ -346,7 +368,9 @@ internal class DriveRest(private var token: String, private val rinnova: suspend
     }
 
     private fun apri(url: String, metodo: String, token: String): HttpURLConnection {
-        val c = URL(url).openConnection() as HttpURLConnection
+        val u = URL(url)
+        if (u.protocol != "https") throw IOException("Richiesta non sicura.")
+        val c = u.openConnection() as HttpURLConnection
         c.connectTimeout = TIMEOUT_CONNESSIONE
         c.readTimeout = TIMEOUT_LETTURA
         try {
@@ -372,7 +396,7 @@ internal class DriveRest(private var token: String, private val rinnova: suspend
     }
 
     private fun errore(c: HttpURLConnection, codice: Int): ErroreDrive {
-        val corpo = try { c.errorStream?.let { testo(it) } ?: "" } catch (_: IOException) { "" }
+        val corpo = try { c.errorStream?.let { testo(it, MAX_ERRORE) } ?: "" } catch (_: IOException) { "" }
         val err = try { JSONObject(corpo).optJSONObject("error") } catch (_: Exception) { null }
         // Le API v1 come Docs non hanno "errors", solo lo stato (INVALID_ARGUMENT, RESOURCE_EXHAUSTED...).
         val motivo = err?.elenco("errors")?.firstOrNull()?.testo("reason") ?: err?.testo("status")
@@ -392,7 +416,18 @@ internal class DriveRest(private var token: String, private val rinnova: suspend
         return ErroreDrive(codice, motivo, messaggio, dettaglio)
     }
 
-    private fun testo(input: InputStream): String = input.use { it.readBytes().toString(Charsets.UTF_8) }
+    /** Legge una risposta con un tetto di byte: una risposta impazzita non deve esaurire la memoria. */
+    private fun testo(input: InputStream, max: Int = MAX_RISPOSTA): String = input.use { entrata ->
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(BUFFER)
+        while (true) {
+            val n = entrata.read(buf)
+            if (n < 0) break
+            if (out.size() + n > max) throw IOException("Risposta di Google troppo grande.")
+            out.write(buf, 0, n)
+        }
+        out.toByteArray().toString(Charsets.UTF_8)
+    }
 
     private fun urlCaricamento(fileId: String?, tipo: String) =
         if (fileId == null) "$UPLOAD/files?uploadType=$tipo&fields=id" else "$UPLOAD/files/$fileId?uploadType=$tipo&fields=id"
@@ -407,6 +442,10 @@ internal class DriveRest(private var token: String, private val rinnova: suspend
         private const val API = "https://www.googleapis.com/drive/v3"
         private const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
         private const val LIMITE_MULTIPART = 5L shl 20
+        /** Tetto per le risposte JSON (metadati, Docs) e per i file scaricati (una nota del backup). */
+        private const val MAX_RISPOSTA = 8 shl 20
+        private const val MAX_ERRORE = 256 shl 10
+        private const val MAX_SCARICATO = 2L shl 30
         /** Blocchi del caricamento resumable: devono essere multipli di 256 KiB. */
         private const val BLOCCO = 8L shl 20
         private const val BUFFER = 64 * 1024

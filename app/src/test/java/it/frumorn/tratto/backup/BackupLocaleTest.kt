@@ -74,7 +74,7 @@ class BackupLocaleTest {
 
         assertEquals("manifest.json", voci.keys.first())
         val manifest = JSONObject(String(voci.getValue("manifest.json")))
-        assertEquals("Tratto", manifest.getString("app"))
+        assertEquals("Virgola", manifest.getString("app"))
         assertEquals(1, manifest.getInt("formato"))
         assertEquals(2, manifest.getInt("note"))
         assertTrue(manifest.getLong("creato") > 0)
@@ -133,6 +133,31 @@ class BackupLocaleTest {
     // ------------------------------------------------------------ validazione
 
     @Test
+    fun ispezionaDiceQuanteNoteEContiene() {
+        nota(radice, "aaaa", "pagine A")
+        nota(radice, "bbbb", "pagine B")
+        scriviIndice(radice, listOf(voce("aaaa", "A", 10), voce("bbbb", "B", 20)))
+
+        val info = BackupLocale.ispeziona(ByteArrayInputStream(esportaPubblico()))
+
+        assertEquals(2, info.note)
+        assertTrue(info.creato > 0)
+        assertTrue(info.dispositivo != null)
+    }
+
+    @Test
+    fun ispezionaRifiutaChiNonEUnBackup() {
+        val errore = try {
+            BackupLocale.ispeziona(ByteArrayInputStream("non sono uno zip".toByteArray()))
+            fail("serviva un BackupNonValido")
+            throw AssertionError()
+        } catch (e: BackupNonValido) {
+            e
+        }
+        assertEquals(BackupLocale.NON_E_UN_BACKUP, errore.message)
+    }
+
+    @Test
     fun manifestMancante() {
         val prima = archivioDiProva()
         val dati = zip("tratto/indice.json" to indiceCon(indiceVuoto(), emptyList(), emptyList()).toString().toByteArray())
@@ -154,10 +179,27 @@ class BackupLocaleTest {
     }
 
     @Test
+    fun backupLegacyConTrattoSiLeggeAncora() {
+        val altro = File(tmp.root, "altro/tratto")
+        nota(altro, "aaaa", "pagine A")
+        scriviIndice(altro, listOf(voce("aaaa", "A", 10)))
+        val voci = vociZip(backupDi(altro))
+        voci["manifest.json"] = """{"app":"Tratto","formato":1,"creato":1,"note":1}""".toByteArray()
+        val dati = zip(*voci.map { it.key to it.value }.toTypedArray())
+
+        assertEquals(1, BackupLocale.ispeziona(ByteArrayInputStream(dati)).note)
+        val r = ripristina(dati, ModoRipristino.UNISCI)
+
+        assertEquals(1, r.aggiunte)
+        assertEquals("pagine A", pagina("aaaa"))
+        assertPulito()
+    }
+
+    @Test
     fun formatoPiuRecente() {
         val prima = archivioDiProva()
         val dati = zip(
-            "manifest.json" to """{"app":"Tratto","formato":2,"creato":1,"note":0}""".toByteArray(),
+            "manifest.json" to """{"app":"Virgola","formato":2,"creato":1,"note":0}""".toByteArray(),
             "tratto/indice.json" to indiceCon(indiceVuoto(), emptyList(), emptyList()).toString().toByteArray(),
         )
 
@@ -200,6 +242,81 @@ class BackupLocaleTest {
             assertEquals(prima, File(radice, "indice.json").readText())
             assertPulito()
         }
+    }
+
+    @Test
+    fun manifestTroppoGrandeVieneRifiutato() {
+        val prima = archivioDiProva()
+        val dati = zip(
+            "manifest.json" to ByteArray(17 shl 20) { ' '.code.toByte() },
+            "tratto/indice.json" to indiceCon(indiceVuoto(), emptyList(), emptyList()).toString().toByteArray(),
+        )
+
+        val e = erroreDi { ripristina(dati, ModoRipristino.SOSTITUISCI) }
+
+        assertEquals(BackupLocale.NON_E_UN_BACKUP, e.message)
+        assertEquals(prima, File(radice, "indice.json").readText())
+        assertPulito()
+    }
+
+    @Test
+    fun notaConJsonTroppoGrandeSiSalta() {
+        val altro = File(tmp.root, "altro/tratto")
+        nota(altro, "aaaa", "A")
+        nota(altro, "bbbb", "B")
+        scriviIndice(altro, listOf(voce("aaaa", "A", 1), voce("bbbb", "B", 1)))
+        val dati = zip(
+            "manifest.json" to BackupLocale.manifest(2).toString().toByteArray(),
+            "tratto/indice.json" to File(altro, "indice.json").readBytes(),
+            "tratto/note/aaaa/nota.json" to File(altro, "note/aaaa/nota.json").readBytes(),
+            "tratto/note/aaaa/pagine/p1.tp" to "A".toByteArray(),
+            "tratto/note/bbbb/nota.json" to ByteArray(17 shl 20) { ' '.code.toByte() },
+        )
+
+        val r = ripristina(dati, ModoRipristino.SOSTITUISCI)
+
+        assertEquals(1, r.aggiunte)
+        assertEquals(1, r.saltate)
+        assertEquals(listOf("aaaa"), indice().elenco("note").map { it.id })
+        assertFalse(File(radice, "note/bbbb").exists())
+        assertPulito()
+    }
+
+    @Test
+    fun cartelleConIdNonValidiSiScartano() {
+        val altro = File(tmp.root, "altro/tratto")
+        nota(altro, "aaaa", "A")
+        nota(altro, "bbbb", "B")
+        scriviIndice(
+            altro,
+            listOf(voce("aaaa", "A", 10, cartella = "../fuori"), voce("bbbb", "B", 10, cartella = "buona")),
+            listOf(cartella("../fuori", "Cattiva"), cartella("buona", "Buona"), cartella("buona", "Doppia")),
+        )
+
+        val r = ripristina(backupDi(altro), ModoRipristino.SOSTITUISCI)
+
+        assertEquals(2, r.aggiunte)
+        assertEquals(1, r.cartelleAggiunte)
+        assertEquals(listOf("buona"), indice().elenco("cartelle").map { it.id })
+        assertNull(voceLocale("aaaa").testo("cartella"))
+        assertEquals("buona", voceLocale("bbbb").getString("cartella"))
+        assertFalse(File(tmp.root, "fuori").exists())
+        assertPulito()
+    }
+
+    @Test
+    fun esportaScartaCartelleConIdNonValidi() {
+        nota(radice, "aaaa", "A")
+        scriviIndice(
+            radice,
+            listOf(voce("aaaa", "A", 10, cartella = "../fuori")),
+            listOf(cartella("../fuori", "Cattiva"), cartella("buona", "Buona")),
+        )
+
+        val voci = vociZip(esportaPubblico())
+        val indice = JSONObject(String(voci.getValue("tratto/indice.json")))
+
+        assertEquals(listOf("buona"), indice.elenco("cartelle").map { it.id })
     }
 
     // ------------------------------------------------------------ UNISCI

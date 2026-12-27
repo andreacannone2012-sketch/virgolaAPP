@@ -68,6 +68,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -274,7 +275,7 @@ private fun BarraFoglietto(
         }
     }
     val gomma: @Composable () -> Unit = {
-        BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", dimensione = 44.dp, selezionato = st.strumento == Strumento.GOMMA) {
+        BottoneIcona(R.drawable.ic_ink_eraser, "Gomma", selezionato = st.strumento == Strumento.GOMMA, annunciaSelezione = true) {
             s.cambiaStrumenti(st.copy(strumento = if (st.strumento == Strumento.GOMMA) Strumento.PENNA else Strumento.GOMMA))
         }
     }
@@ -282,14 +283,15 @@ private fun BarraFoglietto(
         PallinoColore(st, pannello, modifier = Modifier.onGloballyPositioned { onAnchor(it.boundsInRoot()) }) { onPannello(!pannello) }
     }
     val annullaRipeti: @Composable () -> Unit = {
-        BottoneIcona(R.drawable.ic_undo, "Annulla", dimensione = 44.dp, attivo = s.puoAnnullare) { s.annulla() }
-        BottoneIcona(R.drawable.ic_redo, "Ripeti", dimensione = 44.dp, attivo = s.puoRipetere) { s.ripeti() }
+        BottoneIcona(R.drawable.ic_undo, "Annulla", attivo = s.puoAnnullare) { s.annulla() }
+        BottoneIcona(R.drawable.ic_redo, "Ripeti", attivo = s.puoRipetere) { s.ripeti() }
     }
     Surface(color = MaterialTheme.colorScheme.surface) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             // Se il foglietto è stretto la barra si divide in due righe invece di tagliare i comandi.
-            val rigaSingola = maxWidth >= 600.dp
-            val azioniLarghe = maxWidth >= 860.dp
+            // (Soglie calcolate su pulsanti da 48 dp, l'area tattile minima.)
+            val rigaSingola = maxWidth >= 640.dp
+            val azioniLarghe = maxWidth >= 900.dp
             if (rigaSingola) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     penne()
@@ -300,15 +302,15 @@ private fun BarraFoglietto(
                     VerticalDivider(Modifier.height(28.dp).padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     if (azioniLarghe) {
                         TextButton(onApriInTratto) {
-                            Icona(R.drawable.ic_fullscreen, null, dimensione = 18.dp)
+                            Icona(R.drawable.ic_open_in_new, null, dimensione = 18.dp)
                             Spacer(Modifier.width(8.dp))
                             Text("Apri in Virgola")
                         }
                         Spacer(Modifier.width(4.dp))
                         Button(onChiudi) { Text("Fatto") }
                     } else {
-                        BottoneIcona(R.drawable.ic_fullscreen, "Apri in Virgola", dimensione = 44.dp, onClick = onApriInTratto)
-                        BottoneIcona(R.drawable.ic_check, "Fatto", dimensione = 44.dp, selezionato = true, onClick = onChiudi)
+                        BottoneIcona(R.drawable.ic_open_in_new, "Apri in Virgola", onClick = onApriInTratto)
+                        BottoneIcona(R.drawable.ic_check, "Fatto", selezionato = true, onClick = onChiudi)
                     }
                 }
             } else {
@@ -325,8 +327,8 @@ private fun BarraFoglietto(
                     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         SceltaNotebook(s, Modifier.weight(1f))
                         annullaRipeti()
-                        BottoneIcona(R.drawable.ic_fullscreen, "Apri in Virgola", dimensione = 44.dp, onClick = onApriInTratto)
-                        BottoneIcona(R.drawable.ic_check, "Fatto", dimensione = 44.dp, selezionato = true, onClick = onChiudi)
+                        BottoneIcona(R.drawable.ic_open_in_new, "Apri in Virgola", onClick = onApriInTratto)
+                        BottoneIcona(R.drawable.ic_check, "Fatto", selezionato = true, onClick = onChiudi)
                     }
                 }
             }
@@ -342,7 +344,7 @@ private fun SceltaNotebook(s: SessioneNotaRapida, modifier: Modifier = Modifier)
     val nome = cartelle.find { it.id == s.cartellaId }?.nome ?: "Nessun notebook"
     Box(modifier, contentAlignment = Alignment.CenterEnd) {
         TextButton({ aperto = true }) { Text(nome, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-        androidx.compose.material3.DropdownMenu(aperto, { aperto = false }) {
+        androidx.compose.material3.DropdownMenu(aperto, { aperto = false }, shape = MaterialTheme.shapes.medium) {
             androidx.compose.material3.DropdownMenuItem(text = { Text("Nessun notebook") }, onClick = { s.scegliCartella(null); aperto = false })
             cartelle.forEach { c ->
                 androidx.compose.material3.DropdownMenuItem(text = { Text(c.nome) }, onClick = { s.scegliCartella(c.id); aperto = false })
@@ -354,7 +356,7 @@ private fun SceltaNotebook(s: SessioneNotaRapida, modifier: Modifier = Modifier)
 @Composable
 private fun PennaFoglietto(p: Penna, selezionata: Boolean, colore: Int, onClick: () -> Unit) {
     Box(contentAlignment = Alignment.BottomCenter) {
-        BottoneIcona(iconaPenna(p), nomePenna(p), dimensione = 44.dp, selezionato = selezionata, onClick = onClick)
+        BottoneIcona(iconaPenna(p), nomePenna(p), dimensione = 48.dp, selezionato = selezionata, annunciaSelezione = true, onClick = onClick)
         val larghezza by animateDpAsState(if (selezionata) 14.dp else 0.dp, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), label = "tacca")
         Box(Modifier.padding(bottom = 3.dp).width(larghezza).height(3.dp).clip(CircleShape).background(Color(Pennelli.coloreEffettivo(p, colore) or (0xFF shl 24))))
     }
@@ -367,8 +369,8 @@ private fun PallinoColore(st: StatoStrumenti, aperto: Boolean, modifier: Modifie
     val interazione = remember { MutableInteractionSource() }
     val bordo by animateDpAsState(if (aperto) 2.dp else 1.dp, tween(160), label = "bordo")
     Box(
-        modifier.size(44.dp).premibile(interazione).clip(CircleShape)
-            .clickable(interazione, null, onClickLabel = "Scegli il colore", onClick = onClick)
+        modifier.size(48.dp).premibile(interazione).clip(CircleShape)
+            .clickable(interazione, null, role = Role.Button, onClickLabel = "Scegli il colore", onClick = onClick)
             .semantics { contentDescription = "Colore: " + StatoStrumenti.nomeColore(st.corrente.colore) },
         contentAlignment = Alignment.Center,
     ) {

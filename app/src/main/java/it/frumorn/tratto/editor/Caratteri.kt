@@ -69,10 +69,17 @@ object Caratteri {
                 FontPersonale(id, nome, f)
             } ?: emptyList()
 
+    private val idValido = Regex("[a-z0-9]{1,64}")
+
     /** Il file di un font importato, dalla chiave del carattere ("p:<id>"). */
-    fun fileDi(chiave: String): java.io.File? =
-        if (!chiave.startsWith(Carattere.PREFISSO)) null
-        else cartellaFont()?.let { java.io.File(it, "f-" + chiave.removePrefix(Carattere.PREFISSO) + ".ttf") }?.takeIf { it.exists() }
+    fun fileDi(chiave: String): java.io.File? {
+        if (!chiave.startsWith(Carattere.PREFISSO)) return null
+        val id = chiave.removePrefix(Carattere.PREFISSO)
+        if (!idValido.matches(id)) return null
+        return cartellaFont()?.let { java.io.File(it, "f-$id.ttf") }?.takeIf { it.exists() }
+    }
+
+    private const val MAX_FONT_BYTE = 20 * 1024 * 1024
 
     /** Copia i font scelti dall'utente. Restituisce il carattere dell'ultimo importato, o null se nessuno era un font valido. */
     fun importa(context: Context, uris: List<android.net.Uri>): Carattere? {
@@ -81,15 +88,34 @@ object Caratteri {
         uris.forEachIndexed { i, uri ->
             val id = System.currentTimeMillis().toString(36) + i
             val file = java.io.File(dir, "f-$id.ttf")
+            val temporaneo = java.io.File(dir, "f-$id.tmp")
             try {
-                context.contentResolver.openInputStream(uri)!!.use { inp -> file.outputStream().use { inp.copyTo(it) } }
-                if (Typeface.Builder(file).build() == null) { file.delete(); return@forEachIndexed }
+                val inp = context.contentResolver.openInputStream(uri)
+                    ?: throw java.io.IOException("File del font non leggibile")
+                inp.use { sorgente ->
+                    temporaneo.outputStream().use { destinazione ->
+                        val buffer = ByteArray(16 * 1024)
+                        var totale = 0L
+                        while (true) {
+                            val letti = sorgente.read(buffer)
+                            if (letti < 0) break
+                            totale += letti
+                            if (totale > MAX_FONT_BYTE) throw java.io.IOException("Font troppo grande")
+                            destinazione.write(buffer, 0, letti)
+                        }
+                    }
+                }
+                // Si convalida il file temporaneo e solo dopo si pubblica quello definitivo.
+                if (Typeface.Builder(temporaneo).build() == null) return@forEachIndexed
+                if (!temporaneo.renameTo(file)) throw java.io.IOException("Impossibile salvare il font")
                 val nome = nomeFile(context, uri)
                 java.io.File(dir, "f-$id.nome").writeText(nome)
                 ultimo = Carattere(Carattere.PREFISSO + id, nome)
             } catch (e: Exception) {
                 Log.w("Caratteri", "Importazione del font non riuscita", e)
                 file.delete()
+            } finally {
+                if (temporaneo.exists()) temporaneo.delete()
             }
         }
         synchronized(cache) { cache.clear() }
@@ -108,6 +134,7 @@ object Caratteri {
     fun rimuovi(c: Carattere) {
         if (!c.personale) return
         val id = c.chiave.removePrefix(Carattere.PREFISSO)
+        if (!idValido.matches(id)) return
         cartellaFont()?.let { java.io.File(it, "f-$id.ttf").delete(); java.io.File(it, "f-$id.nome").delete() }
         synchronized(cache) { cache.clear() }
     }
@@ -117,11 +144,13 @@ object Caratteri {
         val dir = cartellaFont() ?: return
         val vecchi = dir.listFiles { f -> f.name.startsWith("personale-") } ?: return
         val ultimo = vecchi.maxByOrNull { it.lastModified() }
-        if (ultimo != null) {
-            ultimo.renameTo(java.io.File(dir, "f-personale.ttf"))
+        val destinazione = java.io.File(dir, "f-personale.ttf")
+        // I vecchi file si cancellano solo se la migrazione e' davvero riuscita.
+        val migrato = ultimo != null && (destinazione.exists() || ultimo.renameTo(destinazione))
+        if (migrato) {
             java.io.File(dir, "f-personale.nome").writeText("Il mio font")
+            vecchi.forEach { if (it.exists()) it.delete() }
         }
-        vecchi.forEach { if (it.exists()) it.delete() }
     }
 
     /** Il carattere [c] con il peso e lo stile chiesti (il corsivo di Manrope e' inclinato dal sistema). */

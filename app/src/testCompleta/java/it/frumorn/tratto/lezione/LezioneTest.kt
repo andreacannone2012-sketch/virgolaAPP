@@ -44,6 +44,18 @@ class LezioneTest {
         Lezione.daJson("""{"title":"x","steps":[]}""")
     }
 
+    @Test fun idNonValidoDiventaUnIdNuovo() {
+        val l = Lezione.daJson("""{"id":"../fuori","title":"T","steps":[{"say":"ciao","draw":[]}],"note":["../x","buona"]}""")
+        org.junit.Assert.assertTrue(l.id, Lezione.idValido(l.id))
+        assertEquals(listOf("buona"), l.note)
+    }
+
+    @Test fun idValidoResta() {
+        val l = Lezione.daJson("""{"id":"lezione_1-a","title":"T","steps":[{"say":"ciao","draw":[]}]}""")
+        assertEquals("lezione_1-a", l.id)
+        org.junit.Assert.assertTrue(Lezione.idValido(l.id))
+    }
+
     private val ricca = """
         {"title":"Cellula","steps":[{"say":"ok","draw":[
           {"t":"def","text":"Nucleo","body":"Contiene il DNA.","ex":"Nelle cellule umane ce n'e' uno."},
@@ -75,6 +87,23 @@ class LezioneTest {
     @Test fun andataERitornoConMappe() {
         val l = Lezione.daJson(ricca, "x")
         assertEquals(l, Lezione.daJson(l.toJson()))
+    }
+
+    @Test fun andataERitornoConAnnotazioni() {
+        val l = Lezione.daJson(
+            """{"id":"lezione_1","title":"T","steps":[{"say":"ciao","draw":[{"t":"text","text":"x"}]}],
+                "ann":[{"b":0,"c":-65536,"h":false,"p":[0.1,0.2,0.3,0.4]}]}""",
+        )
+        assertEquals(l.annotazioni, Lezione.daJson(l.toJson()).annotazioni)
+        assertEquals(l, Lezione.daJson(l.toJson()))
+    }
+
+    @Test fun laNotaDiUnTitoloNonAllungaLaScrittura() {
+        val b = Lezione.daJson(
+            """{"steps":[{"say":"x","draw":[{"t":"title","text":"abc","note":"nota"}]}]}""",
+        ).passi[0].blocchi[0]
+        assertEquals("nota", b.nota)
+        assertEquals(3, b.lunghezza)
     }
 }
 

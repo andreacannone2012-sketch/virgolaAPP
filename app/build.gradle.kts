@@ -19,8 +19,9 @@ android {
         applicationId = "it.virgola.app"
         minSdk = 34
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 12
+        versionName = "1.12"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -48,7 +49,8 @@ android {
             if (firma != null) signingConfig = signingConfigs.getByName("release")
         }
     }
-    buildFeatures { compose = true }
+    // BuildConfig.DEBUG tiene accese le diagnostiche solo nelle build di debug.
+    buildFeatures { compose = true; buildConfig = true }
 
     // Due versioni con lo stesso applicationId. "completa" ha il riconoscimento della scrittura
     // (ML Kit) e il backup su Google Drive (Play services), librerie non libere. "libera" e' solo
@@ -110,4 +112,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
+
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }

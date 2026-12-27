@@ -54,7 +54,7 @@ data class StatoDocs(
  * computer lo vede aggiornarsi mentre si scrive sul tablet. Va in una sola direzione, da Tratto a
  * Google Docs: le modifiche fatte nel documento si perdono al prossimo aggiornamento.
  *
- * - [collega] crea il documento nella cartella "Tratto" di Drive (stessa autorizzazione del backup,
+ * - [collega] crea il documento nella cartella "Virgola" di Drive (stessa autorizzazione del backup,
  *   scope drive.file) e ricorda il collegamento in files/google-docs/collegamenti.json.
  * - [modificata], chiamata dall'editor dopo ogni salvataggio, aggiorna il documento 4 secondi dopo
  *   l'ultima modifica.

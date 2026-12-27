@@ -4,7 +4,9 @@ package it.frumorn.tratto.ui.impostazioni
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +23,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
@@ -35,12 +40,22 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import it.frumorn.tratto.BuildConfig
 import it.frumorn.tratto.R
 import it.frumorn.tratto.data.DoppioClic
 import it.frumorn.tratto.data.Sfondo
@@ -52,20 +67,26 @@ import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
 import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.Tema
+import it.frumorn.tratto.ui.theme.TitoloPrincipale
 import it.frumorn.tratto.ui.theme.VirgolaGiallo
 import it.frumorn.tratto.ui.theme.accentoTesto
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
     val p = stato.preferenze
     // Incorporata = sezione della libreria: l'intestazione con le linguette e il tasto indietro sono quelli della libreria.
     BackHandler(enabled = !incorporata) { stato.schermata = Schermata.Libreria }
+    val scroll = rememberScrollState()
+    val ambito = rememberCoroutineScope()
+    val richiesta = remember { mutableMapOf<String, BringIntoViewRequester>() }
 
     Column(
-        (if (incorporata) Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)
+        (if (incorporata) Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 8.dp)
         else Modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 24.dp, vertical = 18.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -76,7 +97,7 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("IL TUO SPAZIO", style = Eyebrow, color = MaterialTheme.colorScheme.accentoTesto)
-                    Text("Impostazioni", style = MaterialTheme.typography.headlineLarge)
+                    Text("Impostazioni", style = TitoloPrincipale)
                 }
             }
 
@@ -91,7 +112,8 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Box(
-                        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(13.dp),
+                        // Il cerchio deve staccarsi dalla scheda gialla: prima aveva lo stesso colore del fondo.
+                        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(13.dp),
                     ) {
                         Icona(R.drawable.ic_settings, null, tinta = MaterialTheme.colorScheme.onPrimaryContainer, dimensione = 26.dp)
                     }
@@ -106,7 +128,27 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                 }
             }
 
-            Gruppo("Penna", R.drawable.ic_ink_pen_filled) {
+            // Indice delle sezioni: un tocco porta al gruppo, senza scorrere alla cieca.
+            FlowRow(
+                Modifier.fillMaxWidth().padding(bottom = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val sezioni = buildList {
+                    add("Penna"); add("Nota rapida"); add("Pagine"); add("Aspetto"); add("Backup")
+                    if (Lezioni.DISPONIBILE) add("Lezioni")
+                    add("Scorciatoie"); add("Informazioni su Virgola")
+                }
+                sezioni.forEach { nome ->
+                    FilterChip(
+                        selected = false,
+                        onClick = { richiesta[nome]?.let { r -> ambito.launch { r.bringIntoView() } } },
+                        label = { Text(nome) },
+                    )
+                }
+            }
+
+            Gruppo("Penna", R.drawable.ic_ink_pen_filled, richiesta) {
                 Voce("Sensibilità alla pressione", "Quanto cambia lo spessore premendo di più o di meno") {
                     Scelta(listOf(0.6f to "Leggera", 1f to "Media", 1.5f to "Forte"), p.sensibilita) { stato.impostaSensibilita(it) }
                 }
@@ -208,9 +250,9 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                 ) { p.impostaLuceStabile(it) }
             }
 
-            Gruppo("Nota rapida", R.drawable.ic_edit_note) { SezioneNotaRapida() }
+            Gruppo("Nota rapida", R.drawable.ic_edit_note, richiesta) { SezioneNotaRapida() }
 
-            Gruppo("Pagine", R.drawable.ic_view_agenda_filled) {
+            Gruppo("Pagine", R.drawable.ic_view_agenda_filled, richiesta) {
                 Voce("Pagina delle note nuove", "Scegli il foglio da usare quando crei una nota") {
                     Scelta(
                         listOf(
@@ -227,12 +269,48 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                 }
             }
 
-            Gruppo("Aspetto", R.drawable.ic_dark_mode_filled) {
+            Gruppo("Aspetto", R.drawable.ic_dark_mode_filled, richiesta) {
                 Voce("Tema", "L'interfaccia segue il sistema oppure resta chiara o scura") {
                     Scelta(
                         listOf(Tema.SISTEMA to "Sistema", Tema.CHIARO to "Chiaro", Tema.SCURO to "Scuro"),
                         p.tema,
                     ) { p.impostaTema(it) }
+                }
+            }
+
+            Gruppo("Backup", R.drawable.ic_backup_filled, richiesta) { SezioneBackup(stato) }
+
+            if (Lezioni.DISPONIBILE) {
+                Gruppo("Lezioni", R.drawable.ic_auto_stories_filled, richiesta) { SezioneLezioni(stato) }
+            }
+
+            Gruppo("Scorciatoie", R.drawable.ic_keyboard_filled, richiesta) {
+                var aperte by rememberSaveable { mutableStateOf(false) }
+                Row(
+                    Modifier.fillMaxWidth().clickable { aperte = !aperte }.padding(vertical = 6.dp)
+                        .semantics { role = Role.Button; stateDescription = if (aperte) "Aperta" else "Chiusa" },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("Come aprire una nota nuova da fuori Virgola", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Icona(
+                        R.drawable.ic_keyboard_arrow_down, null,
+                        modifier = Modifier.graphicsLayer { rotationZ = if (aperte) 180f else 0f },
+                    )
+                }
+                if (aperte) Text(
+                    "• aggiungi il riquadro «Nuova nota» alle impostazioni rapide;\n" +
+                        "• tieni premuta l'icona di Virgola e trascina «Nuova nota» sulla Home;\n" +
+                        "• per scrivere sopra qualsiasi app usa il riquadro «Nota rapida»;\n" +
+                        "• in Lawnchair: Impostazioni Home › Gesti › Doppio tocco › App › Virgola (Nuova nota).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Gruppo("Informazioni su Virgola", R.drawable.ic_settings_filled, richiesta) {
+                Voce("Versione", "Numero della build installata") {
+                    Text(BuildConfig.VERSION_NAME, style = MaterialTheme.typography.titleMedium)
                 }
                 Surface(
                     shape = MaterialTheme.shapes.large,
@@ -248,33 +326,17 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                     }
                 }
             }
-
-            Gruppo("Backup", R.drawable.ic_backup_filled) { SezioneBackup(stato) }
-
-            if (Lezioni.DISPONIBILE) {
-                Gruppo("Lezioni", R.drawable.ic_auto_stories_filled) { SezioneLezioni(stato) }
-            }
-
-            Gruppo("Scorciatoie", R.drawable.ic_keyboard_filled) {
-                Text(
-                    "Per aprire una nota nuova da fuori Virgola:\n" +
-                        "• aggiungi il riquadro «Nuova nota» alle impostazioni rapide;\n" +
-                        "• tieni premuta l'icona di Virgola e trascina «Nuova nota» sulla Home;\n" +
-                        "• per scrivere sopra qualsiasi app usa il riquadro «Nota rapida»;\n" +
-                        "• in Lawnchair: Impostazioni Home › Gesti › Doppio tocco › App › Virgola (Nuova nota).",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             Spacer(Modifier.height(40.dp))
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Gruppo(nome: String, icona: Int, contenuto: @Composable () -> Unit) {
+private fun Gruppo(nome: String, icona: Int, richiesta: MutableMap<String, BringIntoViewRequester>? = null, contenuto: @Composable () -> Unit) {
+    val r = remember { BringIntoViewRequester().also { richiesta?.put(nome, it) } }
     Surface(
-        Modifier.fillMaxWidth().padding(bottom = 16.dp),
+        Modifier.fillMaxWidth().bringIntoViewRequester(r).padding(bottom = 16.dp),
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
@@ -305,24 +367,39 @@ private fun Voce(titolo: String, sottotitolo: String?, controllo: @Composable ()
 
 @Composable
 private fun VoceInterruttore(titolo: String, sottotitolo: String, valore: Boolean, onCambio: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    // Tutta la riga e' l'interruttore: area comoda anche con il dito e una sola voce per TalkBack.
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = valore, role = Role.Switch, onValueChange = onCambio),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(titolo, style = MaterialTheme.typography.titleSmall)
             Text(sottotitolo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = valore, onCheckedChange = onCambio)
+        Switch(checked = valore, onCheckedChange = null)
     }
 }
 
 @Composable
 private fun <T> Scelta(opzioni: List<Pair<T, String>>, corrente: T, onScelta: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        opzioni.forEachIndexed { i, (v, nome) ->
-            SegmentedButton(
-                selected = v == corrente,
-                onClick = { onScelta(v) },
-                shape = SegmentedButtonDefaults.itemShape(i, opzioni.size),
-            ) { Text(nome, maxLines = 1) }
+    if (opzioni.size <= 3) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            opzioni.forEachIndexed { i, (v, nome) ->
+                SegmentedButton(
+                    selected = v == corrente,
+                    onClick = { onScelta(v) },
+                    shape = SegmentedButtonDefaults.itemShape(i, opzioni.size),
+                ) { Text(nome, maxLines = 1) }
+            }
+        }
+    } else {
+        // Con molte scelte (i modelli di pagina) una fila sola non ci sta, soprattutto con i caratteri ingranditi:
+        // le stesse opzioni vanno a capo come pillole selezionabili.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            opzioni.forEach { (v, nome) ->
+                FilterChip(selected = v == corrente, onClick = { onScelta(v) }, label = { Text(nome) })
+            }
         }
     }
 }

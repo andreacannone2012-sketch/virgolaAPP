@@ -43,6 +43,8 @@ class VoceAndroid(context: Context) : Voce {
         tts.setSpeechRate(velocita)
         var n = 0
         while (true) {
+            // In pausa prima della frase non si parla: si aspetta la ripresa (o l'annullamento).
+            while (inPausa) delay(100)
             val fine = CompletableDeferred<Unit>()
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
@@ -51,7 +53,10 @@ class VoceAndroid(context: Context) : Voce {
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) { problema = "La voce di Android ha dato errore."; fine.complete(Unit) }
             })
-            tts.speak(testo, TextToSpeech.QUEUE_FLUSH, null, "lezione-${n++}")
+            if (tts.speak(testo, TextToSpeech.QUEUE_FLUSH, null, "lezione-${n++}") != TextToSpeech.SUCCESS) {
+                problema = "La voce di Android non riesce a leggere questa frase."
+                return
+            }
             try {
                 fine.await()
             } catch (e: CancellationException) {

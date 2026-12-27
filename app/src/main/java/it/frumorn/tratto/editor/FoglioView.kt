@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.graphics.RenderNode
 import android.view.View
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
+import it.frumorn.tratto.BuildConfig
 import it.frumorn.tratto.R
 import it.frumorn.tratto.data.Penna
 import it.frumorn.tratto.data.Sfondo
@@ -235,7 +236,7 @@ class FoglioView(context: Context) : View(context) {
     fun scalaMax() = if (soloPagina >= 0) scalaAdattaPagina() * 5f else scalaAdatta() * 5f
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        android.util.Log.d("TrattoAppunti", "onSizeChanged w=$w h=$h old=$oldw/$oldh soloPagina=$soloPagina dorso=$dorso doc=${documento != null}")
+        if (BuildConfig.DEBUG) android.util.Log.d("TrattoAppunti", "onSizeChanged w=$w h=$h old=$oldw/$oldh soloPagina=$soloPagina dorso=$dorso doc=${documento != null}")
         if (oldw == 0 || oldh == 0 || scala <= 0f) {
             scala = if (soloPagina >= 0) scalaAdattaPagina(w, h) else scalaAdatta(w, h)
             tx = (w - LARGHEZZA * scala) / 2f
@@ -360,7 +361,7 @@ class FoglioView(context: Context) : View(context) {
     }
 
     fun mostraSoloPagina(i: Int) {
-        android.util.Log.d("TrattoAppunti", "mostraSoloPagina i=$i w=$width h=$height dorso=$dorso doc=${documento != null}")
+        if (BuildConfig.DEBUG) android.util.Log.d("TrattoAppunti", "mostraSoloPagina i=$i w=$width h=$height dorso=$dorso doc=${documento != null}")
         soloPagina = i
         adattaPagina()
         invalidate(); alMovimento?.invoke()
@@ -603,7 +604,7 @@ class FoglioView(context: Context) : View(context) {
         val t0 = System.nanoTime()
         try { disegnaTutto(canvas) } finally {
             val ms = (System.nanoTime() - t0) / 1_000_000.0
-            if (ms > 6.0) android.util.Log.d("TrattoPerf", "draw ${nomePerf()} %.1f ms (tratti pagina: ${documento?.pagine?.getOrNull(soloPagina)?.tratti?.size}, hw=${canvas.isHardwareAccelerated})".format(ms))
+            if (BuildConfig.DEBUG && ms > 6.0) android.util.Log.d("TrattoPerf", "draw ${nomePerf()} %.1f ms (tratti pagina: ${documento?.pagine?.getOrNull(soloPagina)?.tratti?.size}, hw=${canvas.isHardwareAccelerated})".format(ms))
         }
     }
 
@@ -733,7 +734,22 @@ class FoglioView(context: Context) : View(context) {
         c.drawText(testo, cx, cy + raggio + 26 * densita, pTesto)
     }
 
-    private val cacheModelli = HashMap<Pair<Sfondo, Float>, FloatArray>()
+    /** LRU: al massimo 8 modelli (sfondo, altezza) in memoria; i piu' vecchi si rifanno quando servono. */
+    private val cacheModelli = LinkedHashMap<Pair<Sfondo, Float>, FloatArray>(16, 0.75f, true)
+
+    private fun lineeModello(sfondo: Sfondo, altezza: Float): FloatArray {
+        val chiave = sfondo to altezza
+        cacheModelli[chiave]?.let { return it }
+        val l = it.frumorn.tratto.pdf.lineeSfondo(sfondo, altezza)
+        cacheModelli[chiave] = l
+        while (cacheModelli.size > 8) {
+            val it = cacheModelli.entries.iterator()
+            if (!it.hasNext()) break
+            it.next()
+            it.remove()
+        }
+        return l
+    }
 
     private fun disegnaSfondo(c: Canvas, sfondo: Sfondo, sx: Float, sy: Float, altezza: Float) {
         when (sfondo) {
@@ -753,7 +769,7 @@ class FoglioView(context: Context) : View(context) {
                 while (y < altezza) { c.drawLine(sx, sy + y * scala, sx + LARGHEZZA * scala, sy + y * scala, pRighe); y += PASSO_QUADRETTI }
             }
             Sfondo.CORNELL, Sfondo.AGENDA, Sfondo.PLANNER -> {
-                val l = cacheModelli.getOrPut(sfondo to altezza) { it.frumorn.tratto.pdf.lineeSfondo(sfondo, altezza) }
+                val l = lineeModello(sfondo, altezza)
                 var i = 0
                 while (i < l.size) { c.drawLine(sx + l[i] * scala, sy + l[i + 1] * scala, sx + l[i + 2] * scala, sy + l[i + 3] * scala, pRighe); i += 4 }
             }
@@ -790,7 +806,7 @@ class FoglioView(context: Context) : View(context) {
         val w = (LARGHEZZA * scala).toInt().coerceAtLeast(1)
         val h = (p.pagina.altezza * scala).toInt().coerceAtLeast(1)
         if (completa) {
-            android.util.Log.d("TrattoPerf", "cache pagina COMPLETA ${nomePerf()}: tratti=$tratti daRifare=${c.daRifare} struttura=${c.struttura != p.struttura} scala=$scalaDiversa recenti=${tratti - c.inBase}")
+            if (BuildConfig.DEBUG) android.util.Log.d("TrattoPerf", "cache pagina COMPLETA ${nomePerf()}: tratti=$tratti daRifare=${c.daRifare} struttura=${c.struttura != p.struttura} scala=$scalaDiversa recenti=${tratti - c.inBase}")
             c.nodo.setPosition(0, 0, w, h)
             val rc = c.nodo.beginRecording(w, h)
             m.setScale(scala, scala)

@@ -133,8 +133,8 @@ class OggettiSessione(private val s: SessioneEditor, private val stato: StatoApp
                 stato.scope.launch {
                     val f = withContext(Dispatchers.IO) {
                         runCatching {
-                            val dir = File(contesto.cacheDir, "condivisi").apply { mkdirs() }
-                            val png = File(dir, "immagine-${o.id}.png")
+                            val dir = it.frumorn.tratto.ui.esporta.Esporta.cartellaCondivisi(contesto)
+                            val png = File(dir, "immagine-${o.id}-${System.nanoTime()}.png")
                             val bmp = ImmaginiEditor.decodifica(d.fileImmagine(o.file), 4096, hardware = false) ?: error("immagine non leggibile")
                             try { png.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } } finally { bmp.recycle() }
                             png

@@ -483,16 +483,16 @@ private fun BarraTornaDaSalto(s: SessioneEditor) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
             ) {
                 Row(
-                    Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    Modifier.padding(start = 16.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icona(R.drawable.ic_arrow_back, null, dimensione = 16.dp)
                     Spacer(Modifier.width(6.dp))
                     Text("Torna a pag. ${s.nomePagina(precedente)}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 4.dp))
-                    // Area di tocco di 32 dp (la X sola era di 16 dp, troppo piccola da centrare con il dito).
+                    // Area di tocco di 48 dp: la X resta piccola, ma si centra comodamente con il dito.
                     Box(
                         Modifier
-                            .size(32.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .clickable(onClick = { s.annullaSalto() }),
                         contentAlignment = Alignment.Center
@@ -588,7 +588,7 @@ private fun BarraLibro(
     val indiceBtn: @Composable () -> Unit = { BottoneIcona(IconaAzioneLibro.INDICE.risorsa, "Pagine, indice e segnalibri") { sfoglia = true } }
     val cercaBtn: @Composable () -> Unit = { BottoneIcona(IconaAzioneLibro.CERCA.risorsa, "Cerca nel PDF") { cerca = true } }
     val segnalibroBtn: @Composable () -> Unit = {
-        BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else IconaAzioneLibro.SEGNALIBRO.risorsa, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata) {
+        BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else IconaAzioneLibro.SEGNALIBRO.risorsa, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata, annunciaSelezione = true) {
             s.alternaSegnalibro(visibili)
         }
     }
@@ -597,6 +597,7 @@ private fun BarraLibro(
             if (s.pannelloAppuntiAperto) IconaAzioneLibro.CHIUDI_APPUNTI.risorsa else IconaAzioneLibro.APPUNTI.risorsa,
             if (s.pannelloAppuntiAperto) "Chiudi Appunti" else "Apri Appunti",
             selezionato = s.pannelloAppuntiAperto,
+            annunciaSelezione = true,
         ) { s.apriChiudiPannelloAppunti() }
     }
     val layoutBtn: @Composable () -> Unit = {
@@ -604,6 +605,7 @@ private fun BarraLibro(
             if (doppia) IconaAzioneLibro.PAGINA_SINGOLA.risorsa else IconaAzioneLibro.DOPPIA_PAGINA.risorsa,
             if (doppia) "Passa a pagina singola" else "Passa a doppia pagina",
             selezionato = doppia,
+            annunciaSelezione = true,
         ) { onCambiaLayout(!doppia) }
     }
     val precedenteBtn: @Composable () -> Unit = {
@@ -814,6 +816,6 @@ private fun DialogCercaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
                 },
             ) { Text("Cerca") }
         },
-        dismissButton = { TextButton(onChiudi) { Text("Chiudi") } },
+        dismissButton = { TextButton({ lavoro?.cancel(); onChiudi() }) { Text("Chiudi") } },
     )
 }

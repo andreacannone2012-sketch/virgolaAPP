@@ -225,6 +225,16 @@ class SessioneNotaRapida(context: Context, private val archivio: Archivio, priva
         return true
     }
 
+    /** Libera la vista e i lavori della sessione quando l'activity del foglietto viene distrutta. */
+    fun rilascia() {
+        chiusa = true
+        salvataggio?.cancel()
+        calcoli?.cancel()
+        scope.cancel()
+        runCatching { suggerimento.nascondi() }
+        runCatching { vista.release() }
+    }
+
     /** Chiusura del foglietto: salva, fa la copertina per la libreria o toglie la nota se e' vuota. */
     fun chiudi() {
         if (chiusa) return

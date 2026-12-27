@@ -6,14 +6,14 @@ Questo documento descrive lo stato della repository rispetto alla distribuzione.
 
 - Progetto Android in sviluppo attivo.
 - Varianti Gradle: `completa` e `libera`.
-- Entrambe condividono attualmente l'`applicationId` `app.tratto.fork`.
+- Entrambe condividono attualmente l'`applicationId` `it.virgola.app`.
 - La CI esegue test JVM e build debug di entrambe le varianti.
 - Gli APK CI sono artefatti temporanei di verifica, non release firmate per la distribuzione.
 - L'interfaccia attuale è in italiano.
 
 ## Prima di pubblicare
 
-- [ ] Decidere nome definitivo del package. Qualunque modifica a `applicationId` richiede un piano di migrazione: non cambiarlo come semplice operazione di pulizia.
+- [ ] Confermare l'`applicationId` definitivo (`it.virgola.app`). Qualunque modifica richiede un piano di migrazione: non cambiarlo come semplice operazione di pulizia.
 - [ ] Definire store e canali di distribuzione per ciascun flavor.
 - [ ] Verificare minSdk, targetSdk, ABI, permessi, manifest e dipendenze transitive.
 - [ ] Verificare la variante libera: assenza di dipendenze Google proprietarie, permessi non necessari e componenti non liberi.

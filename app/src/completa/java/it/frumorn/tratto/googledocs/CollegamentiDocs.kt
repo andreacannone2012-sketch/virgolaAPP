@@ -46,7 +46,7 @@ internal data class CollegamentoDocs(val documento: String, val pagine: Map<Stri
  */
 internal data class CollegamentiDocs(
     val note: Map<String, CollegamentoDocs> = emptyMap(),
-    /** Cartella "Tratto" su Drive, la stessa del backup. */
+    /** Cartella "Virgola" su Drive, la stessa del backup. */
     val cartella: String? = null,
     /** Sottocartella delle immagini temporanee. */
     val immagini: String? = null,

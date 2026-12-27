@@ -5,9 +5,11 @@ import android.content.Context
 import androidx.work.Configuration
 import it.frumorn.tratto.data.Archivio
 import it.frumorn.tratto.editor.Caratteri
+import it.frumorn.tratto.ui.esporta.Esporta
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Applicazione: tiene l'archivio delle note, creato al primo uso e condiviso da tutte le schermate.
@@ -25,6 +27,8 @@ class TrattoApp : Application(), Configuration.Provider {
         super.onCreate()
         // Solo il riferimento al contesto: i caratteri delle caselle di testo si caricano al primo uso.
         Caratteri.prepara(this)
+        // File condivisi e temporanei rimasti in cache piu' di un giorno si tolgono all'avvio.
+        appScope.launch(Dispatchers.IO) { Esporta.pulisciCache(this@TrattoApp) }
     }
 
     /** Con l'app in secondo piano e poca memoria si liberano le immagini dei PDF (si rifanno quando servono). */

@@ -1,8 +1,11 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package it.frumorn.tratto.ui.impostazioni
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,10 +38,8 @@ import it.frumorn.tratto.lezione.VoceNeurale
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.R
 import it.frumorn.tratto.ui.StatoApp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-
-/** Il solo server che la versione completa raggiunge in http (rete di casa). Vedi res/xml/rete_lezioni.xml. */
-private const val HOST_NAS_IN_CHIARO = "192.168.1.207"
 
 /** Preferenze delle lezioni: connessione al server e voce neurale, nello stesso linguaggio della UI. */
 @Composable
@@ -54,12 +55,8 @@ fun SezioneLezioni(stato: StatoApp) {
     var inProvaVoce by remember { mutableStateOf(false) }
     var rapporto by remember { mutableStateOf(VoceNeurale.ultimoErrore?.let { "Ultimo errore durante una lezione: $it" }) }
 
-    // In chiaro (http) l'app accetta solo il NAS di casa: per altri indirizzi il campo segnala il problema.
-    val indirizzoNormalizzato = ClienteLezioni.normalizza(prefs.indirizzo)
-    val hostInserito = runCatching { java.net.URI(indirizzoNormalizzato).host }.getOrNull()
-    val chiaroNonAmmesso = prefs.indirizzo.isNotBlank() &&
-        indirizzoNormalizzato.startsWith("http://") &&
-        hostInserito != HOST_NAS_IN_CHIARO
+    // Solo https: domande e immagini non devono mai viaggiare in chiaro.
+    val indirizzoNonValido = prefs.indirizzo.isNotBlank() && !ClienteLezioni.indirizzoValido(prefs.indirizzo)
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Surface(
@@ -83,22 +80,22 @@ fun SezioneLezioni(stato: StatoApp) {
             onValueChange = prefs::impostaIndirizzo,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Indirizzo del server") },
-            placeholder = { Text("http://$HOST_NAS_IN_CHIARO:8430") },
+            placeholder = { Text("https://nas.esempio:8430") },
             singleLine = true,
-            isError = chiaroNonAmmesso,
+            isError = indirizzoNonValido,
             supportingText = {
                 Text(
-                    if (chiaroNonAmmesso) {
-                        "Senza https il tablet accetta solo il server di casa ($HOST_NAS_IN_CHIARO). Per questo indirizzo usa https."
+                    if (indirizzoNonValido) {
+                        "L'indirizzo deve usare https (es. https://nas.esempio:8430). Le domande e le immagini non vengono inviate in chiaro."
                     } else {
-                        "Il server di casa ($HOST_NAS_IN_CHIARO) risponde in http sulla rete di casa: e' l'unico indirizzo in chiaro accettato."
+                        "Il server deve rispondere in https: le domande, le foto e le lezioni viaggiano su questa connessione."
                     },
                 )
             },
             shape = MaterialTheme.shapes.large,
         )
         OutlinedButton(
-            enabled = prefs.indirizzo.isNotBlank() && !inProva && !chiaroNonAmmesso,
+            enabled = prefs.indirizzo.isNotBlank() && !inProva && !indirizzoNonValido,
             onClick = {
                 inProva = true
                 esito = null
@@ -174,15 +171,21 @@ fun SezioneLezioni(stato: StatoApp) {
             )
             Text("Download della voce: ${(p * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Button(onClick = {
                     progresso = 0f
                     erroreVoce = null
                     scope.launch {
-                        runCatching { VoceNeurale.scarica(contesto) { progresso = it } }
-                            .onFailure { erroreVoce = "Download non riuscito: ${it.message}" }
-                        vocePronta = VoceNeurale.pronta(contesto)
-                        progresso = null
+                        try {
+                            VoceNeurale.scarica(contesto) { progresso = it }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            erroreVoce = "Download non riuscito: ${e.message ?: "controlla la connessione"}"
+                        } finally {
+                            vocePronta = VoceNeurale.pronta(contesto)
+                            progresso = null
+                        }
                     }
                 }) { Text(if (vocePronta) "Scarica di nuovo" else "Scarica la voce") }
                 if (vocePronta) {

@@ -34,13 +34,18 @@ import java.security.MessageDigest
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+/** Tetti e formato degli id nel file di stato del backup su Drive. */
+private const val MAX_STATO_BYTE = 8L shl 20
+private val ID_FILE_DRIVE = Regex("[A-Za-z0-9_-]{1,200}")
+
 /** Errore dell'autorizzazione Google, con messaggio in italiano. */
 internal class ErroreAccesso(messaggio: String, causa: Throwable?, val temporaneo: Boolean) : IOException(messaggio, causa)
 
 /**
  * Backup su Google Drive (scope drive.file: l'app vede solo i file che ha creato lei).
  *
- *   Tratto/                          cartella nel Drive dell'utente, appProperties {"tratto":"cartella"}
+ *   Virgola/                         cartella nel Drive dell'utente, appProperties {"tratto":"cartella"}
+ *                                    (i backup vecchi stanno in una cartella "Tratto": si riconosce da appProperties)
  *     <titolo>.tratto                una nota (stesso formato di BackupLocale.esportaNota),
  *                                    appProperties {"tratto":"nota","notaId":..,"modificata":..}
  *     indice.tratto-indice           indice.json dell'archivio (cartelle e dati delle note)
@@ -197,7 +202,9 @@ class DriveBackup(context: Context) {
         for (f in remoti.sortedByDescending { it.modificata }) f.notaId?.let { perNota.putIfAbsent(it, f) }
 
         val radice = archivio.radice
-        val datiIndice = withContext(Dispatchers.IO) { File(radice, "indice.json").takeIf { it.isFile }?.readBytes() }
+        val datiIndice = withContext(Dispatchers.IO) {
+            File(radice, "indice.json").takeIf { it.isFile && it.length() <= MAX_INDICE_BYTE }?.readBytes()
+        }
         val voci = try {
             datiIndice?.let { JSONObject(String(it, Charsets.UTF_8)) }?.elenco("note") ?: emptyList()
         } catch (e: JSONException) {
@@ -282,10 +289,33 @@ class DriveBackup(context: Context) {
     }
 
     /**
-     * Scarica tutte le note dalla cartella "Tratto" di Drive e le unisce all'archivio con le regole
-     * di [ModoRipristino.UNISCI]: nessuna nota locale va persa.
+     * Guarda cosa c'e' su Drive senza scaricare le note: quante sono e quando e' stato fatto l'ultimo
+     * caricamento. Serve a mostrare il conteggio e chiedere conferma prima di ripristinare.
      */
-    suspend fun ripristinaDaDrive(archivio: Archivio = TrattoApp.archivio(app)): RiepilogoRipristino = conStato {
+    suspend fun ispezionaDrive(): DatiBackup = conStato {
+        val rest = connetti()
+        val stato = withContext(Dispatchers.IO) { StatoDrive.leggi(fileStato) }
+        controllaAccount(rest, stato)
+        val cartella = cartella(rest, stato, crea = false)
+            ?: throw IOException("Su Google Drive non c'è nessun backup di Virgola per questo account.")
+        val remoti = rest.cerca("'$cartella' in parents and trashed = false")
+        val note = remoti.filter { f -> f.notaId?.let { ID_VALIDO.matches(it) } == true }.distinctBy { it.notaId }
+        DatiBackup(
+            note = note.size,
+            creato = remoti.maxOfOrNull { it.modificata } ?: 0L,
+            dispositivo = null,
+        )
+    }
+
+    /**
+     * Scarica tutte le note dalla cartella "Virgola" di Drive e le applica all'archivio con [modo]: con
+     * [ModoRipristino.UNISCI] (il valore predefinito) nessuna nota locale va persa; con
+     * [ModoRipristino.SOSTITUISCI] l'archivio locale viene rimpiazzato da quello di Drive.
+     */
+    suspend fun ripristinaDaDrive(
+        archivio: Archivio = TrattoApp.archivio(app),
+        modo: ModoRipristino = ModoRipristino.UNISCI,
+    ): RiepilogoRipristino = conStato {
         val rest = connetti()
         val stato = withContext(Dispatchers.IO) { StatoDrive.leggi(fileStato) }
         controllaAccount(rest, stato)
@@ -302,12 +332,14 @@ class DriveBackup(context: Context) {
                 val dest = File(lavoro, "indice.json")
                 rest.scarica(f.id, dest)
                 withContext(Dispatchers.IO) {
-                    try { JSONObject(dest.readText()) } catch (_: JSONException) { null }
+                    try {
+                        if (dest.length() > MAX_INDICE_BYTE) null else JSONObject(dest.readText())
+                    } catch (_: JSONException) { null }
                 }
             }
-            val vociIndice = indiceRemoto?.elenco("note")?.associateBy { it.id } ?: emptyMap()
+            val vociIndice = indiceRemoto?.elenco("note")?.filter { ID_VALIDO.matches(it.id) }?.associateBy { it.id } ?: emptyMap()
             val cartelle = LinkedHashMap<String, JSONObject>()
-            indiceRemoto?.elenco("cartelle")?.forEach { if (it.id.isNotEmpty()) cartelle.putIfAbsent(it.id, it) }
+            indiceRemoto?.elenco("cartelle")?.forEach { if (ID_VALIDO.matches(it.id)) cartelle.putIfAbsent(it.id, it) }
 
             // Una nota per id: se su Drive ce n'e' piu' d'una si prende la piu' recente.
             val daScaricare = remoti
@@ -334,7 +366,7 @@ class DriveBackup(context: Context) {
                 val indice = indiceCon(indiceRemoto ?: indiceVuoto(), cartelle.values.toList(), note)
                 scriviAtomico(File(unito, "indice.json"), indice.toString().toByteArray())
                 val sorgente = BackupLocale.Sorgente(unito, indice, note, cartelle.values.toList(), saltate)
-                BackupLocale.applica(archivio.radice, sorgente, ModoRipristino.UNISCI, archivio) { archivio.ricarica() }
+                BackupLocale.applica(archivio.radice, sorgente, modo, archivio) { archivio.ricarica() }
             }
 
             // Le note che ora sono identiche a quelle su Drive non vanno ricaricate al prossimo backup.
@@ -398,7 +430,7 @@ class DriveBackup(context: Context) {
         withContext(Dispatchers.IO) { ImpostazioniBackup.collegato(app, email) }
     }
 
-    /** Id della cartella "Tratto" su Drive: quella salvata, oppure la si cerca, oppure (se [crea]) la si crea. */
+    /** Id della cartella "Virgola" su Drive: quella salvata, oppure la si cerca, oppure (se [crea]) la si crea. */
     private suspend fun cartella(rest: DriveRest, stato: StatoDrive, crea: Boolean): String? {
         stato.cartella?.let { id ->
             val f = rest.file(id, "id,trashed")
@@ -432,8 +464,9 @@ class DriveBackup(context: Context) {
     companion object {
         const val SCOPE_DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
         private const val TIPO_ACCOUNT = "com.google"
-        private const val NOME_CARTELLA = "Tratto"
+        private const val NOME_CARTELLA = "Virgola"
         private const val NOME_INDICE = "indice.tratto-indice"
+        private const val MAX_INDICE_BYTE = 16L shl 20
         private const val MIME_NOTA = "application/zip"
         private const val MIME_INDICE = "application/json"
 
@@ -474,13 +507,21 @@ private class StatoDrive(
 
     companion object {
         fun leggi(f: File): StatoDrive {
-            if (!f.isFile) return StatoDrive()
+            if (!f.isFile || f.length() > MAX_STATO_BYTE) return StatoDrive()
             val j = try { JSONObject(f.readText()) } catch (_: JSONException) { return StatoDrive() }
-            val s = StatoDrive(j.testo("account"), j.testo("cartella"), j.testo("indice"), j.testo("indiceImpronta"))
+            fun idValido(id: String?) = id != null && ID_FILE_DRIVE.matches(id)
+            val s = StatoDrive(
+                j.testo("account"),
+                j.testo("cartella")?.takeIf(::idValido),
+                j.testo("indice")?.takeIf(::idValido),
+                j.testo("indiceImpronta"),
+            )
             val n = j.optJSONObject("note") ?: return s
             n.keys().forEach { id ->
+                if (!ID_VALIDO.matches(id)) return@forEach
                 val v = n.optJSONObject(id) ?: return@forEach
-                s.note[id] = Voce(v.optString("file"), v.optLong("modificata"), v.optString("nome"))
+                val file = v.optString("file").takeIf(::idValido) ?: return@forEach
+                s.note[id] = Voce(file, v.optLong("modificata"), v.optString("nome"))
             }
             return s
         }

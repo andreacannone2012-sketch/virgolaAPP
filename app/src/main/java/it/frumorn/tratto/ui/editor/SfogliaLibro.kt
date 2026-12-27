@@ -1,6 +1,21 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package it.frumorn.tratto.ui.editor
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,14 +28,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
@@ -34,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -44,12 +63,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import it.frumorn.tratto.R
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.libri.ui.IconaAzioneLibro
+import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -62,23 +84,55 @@ import kotlinx.coroutines.withContext
 fun SfogliaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
     var scheda by remember { mutableIntStateOf(0) }
     val capitoli by produceState<List<SessioneEditor.Capitolo>?>(null) { value = s.capitoli() }
-    val vai = { p: Int -> s.vaiALibro(p); onChiudi() }
+    // Apertura e chiusura animate: il Dialog resta montato finche' l'uscita non e' finita.
+    // Solo allora si avvisa il chiamante, cosi' non restano finestre vuote ne' ritardi fissi.
+    val visibilita = remember { MutableTransitionState(false).apply { targetState = true } }
+    val chiudi: () -> Unit = { visibilita.targetState = false }
+    LaunchedEffect(visibilita.currentState, visibilita.targetState) {
+        if (!visibilita.currentState && !visibilita.targetState) onChiudi()
+    }
+    val vai = { p: Int -> s.vaiALibro(p); chiudi() }
 
-    Dialog(onDismissRequest = onChiudi, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // Appena l'uscita e' finita il Dialog viene tolto: nessuna finestra vuota resta aperta.
+    if (visibilita.currentState || visibilita.targetState) {
+    Dialog(onDismissRequest = chiudi, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(
+            visibleState = visibilita,
+            enter = fadeIn(tween(200)) + scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.94f),
+            exit = fadeOut(tween(TrattoMotion.EXIT_MS)) + androidx.compose.animation.scaleOut(tween(TrattoMotion.EXIT_MS), targetScale = 0.97f),
+        ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f),
+            // Su un tablet il pannello non si allarga per tutta la larghezza dello schermo.
+            modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth(0.96f).fillMaxHeight(0.9f),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                // Le schede vanno a capo se lo spazio non basta (schermi stretti o caratteri ingranditi).
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(bottom = 12.dp),
+                ) {
                     val nomi = listOf("Pagine", "Indice", "Segnalibri (${s.segnalibri.size})", "Segni")
                     nomi.forEachIndexed { i, nome ->
                         FilterChip(selected = scheda == i, onClick = { scheda = i }, label = { Text(nome) })
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    when (scheda) {
+                AnimatedContent(
+                    targetState = scheda,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    transitionSpec = {
+                        val avanti = targetState > initialState
+                        (slideInHorizontally(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { if (avanti) it / 8 else -it / 8 } +
+                            fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(TrattoMotion.EXIT_MS)) { if (avanti) -it / 8 else it / 8 } +
+                                fadeOut(tween(140)))
+                    },
+                    label = "scheda-libro",
+                ) { scelta ->
+                    when (scelta) {
                         0 -> Pagine(s, vai)
                         1 -> Indice(s, capitoli, vai)
                         2 -> Segnalibri(s, vai)
@@ -87,6 +141,9 @@ fun SfogliaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
                 }
             }
         }
+        }
+        }
+    }
     }
 }
 
@@ -125,15 +182,22 @@ private fun Pagine(s: SessioneEditor, vai: (Int) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items((0 until n).toList(), key = { it }) { i ->
+        items((0 until n).toList(), key = { it }, contentType = { "pagina" }) { i ->
             val segnata = i in s.segnalibri
             val attuale = i == s.paginaLibro
+            val spessoreBordo by animateDpAsState(if (attuale) 3.dp else 1.dp, tween(180), label = "bordoPagina")
+            val coloreBordo by animateColorAsState(
+                if (attuale) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                tween(180), label = "coloreBordoPagina",
+            )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth().aspectRatio(0.707f).clickable { vai(i) },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(0.707f)
+                        .selectable(selected = attuale, onClick = { vai(i) })
+                        .semantics { contentDescription = "Pagina ${s.nomePagina(i)}" + if (segnata) ", segnalibro" else "" },
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(if (attuale) 3.dp else 1.dp, if (attuale) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                    border = BorderStroke(spessoreBordo, coloreBordo),
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         val anteprima = miniatura(s, i, 240)
@@ -156,7 +220,8 @@ private fun Indice(s: SessioneEditor, capitoli: List<SessioneEditor.Capitolo>?, 
         capitoli == null -> Messaggio("Leggo l'indice del PDF...")
         capitoli.isEmpty() -> Messaggio("Questo PDF non ha un indice incorporato. Usa le pagine in miniatura o i segnalibri.")
         else -> LazyColumn(Modifier.fillMaxSize()) {
-            items(capitoli) { c ->
+            items(capitoli.size, key = { it }, contentType = { "capitolo" }) { indice ->
+                val c = capitoli[indice]
                 Row(
                     Modifier.fillMaxWidth().clickable { vai(c.pagina) }.padding(start = (c.livello * 20).dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -169,6 +234,7 @@ private fun Indice(s: SessioneEditor, capitoli: List<SessioneEditor.Capitolo>?, 
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Segnalibri(s: SessioneEditor, vai: (Int) -> Unit) {
     val pagine = s.segnalibri.sorted()
@@ -181,7 +247,7 @@ private fun Segnalibri(s: SessioneEditor, vai: (Int) -> Unit) {
             val etichetta = s.etichettaSegnalibro(p)
             var modifica by remember(p) { mutableStateOf(false) }
             var valore by remember(p, etichetta) { mutableStateOf(etichetta.orEmpty()) }
-            RigaPagina(s, p, etichetta ?: "Pagina ${s.nomePagina(p)}", if (etichetta == null) "Nessun nome personalizzato" else "Pagina ${s.nomePagina(p)}", { vai(p) }) {
+            RigaPagina(s, p, etichetta ?: "Pagina ${s.nomePagina(p)}", if (etichetta == null) "Nessun nome personalizzato" else "Pagina ${s.nomePagina(p)}", { vai(p) }, modifier = Modifier.animateItem()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box {
                         BottoneIcona(R.drawable.ic_edit, "Rinomina segnalibro") { modifica = true }
@@ -217,6 +283,7 @@ private fun Segnalibri(s: SessioneEditor, vai: (Int) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Segni(s: SessioneEditor, vai: (Int) -> Unit) {
     // Si rilegge quando cambiano gli appunti (versioneAppunti) o le pagine in vista.
@@ -234,20 +301,25 @@ private fun Segni(s: SessioneEditor, vai: (Int) -> Unit) {
                     if (r.penna > 0) add(if (r.penna == 1) "1 tratto" else "${r.penna} tratti")
                     if (r.appunti) add("appunti")
                 }
-                RigaPagina(s, r.pagina, "Pagina ${s.nomePagina(r.pagina)}", parti.joinToString(" · "), { vai(r.pagina) }, null)
+                RigaPagina(s, r.pagina, "Pagina ${s.nomePagina(r.pagina)}", parti.joinToString(" · "), { vai(r.pagina) }, Modifier.animateItem(), null)
             }
         }
     }
 }
 
 @Composable
-private fun RigaPagina(s: SessioneEditor, pagina: Int, titolo: String, sotto: String?, onClick: () -> Unit, azione: (@Composable () -> Unit)?) {
+private fun RigaPagina(s: SessioneEditor, pagina: Int, titolo: String, sotto: String?, onClick: () -> Unit, modifier: Modifier = Modifier, azione: (@Composable () -> Unit)?) {
     val segnata = s.segnalibri.contains(pagina)
+    val attuale = s.paginaLibro == pagina
+    val colore by animateColorAsState(
+        if (attuale) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceContainer,
+        tween(200), label = "rigaPagina",
+    )
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
-        color = if (s.paginaLibro == pagina) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceContainer,
-        border = if (s.paginaLibro == pagina) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+        color = colore,
+        border = if (attuale) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
     ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(72.dp).aspectRatio(0.707f)) {
