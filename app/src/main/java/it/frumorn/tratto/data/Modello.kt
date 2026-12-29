@@ -43,6 +43,11 @@ data class NotaInfo(
     val appuntiId: String? = null,
     /** Vero se il PDF e' stato messo tra i libri: solo questi compaiono nella sezione Libri. */
     val inLibri: Boolean = false,
+    /**
+     * Vero per una lavagna infinita: una sola tela senza bordi, dove ci si sposta liberamente e si
+     * scrive anche fuori dalla pagina. I tratti e gli oggetti stanno tutti nella prima pagina.
+     */
+    val lavagna: Boolean = false,
 )
 
 data class Pagina(

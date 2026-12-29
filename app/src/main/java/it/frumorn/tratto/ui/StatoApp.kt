@@ -341,6 +341,19 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
         }
     }
 
+    /** Crea una lavagna infinita vuota e la apre subito. */
+    fun nuovaLavagna(origine: String = "nuova") {
+        scope.launch {
+            val cartella = (filtro as? Filtro.InCartella)?.id
+            val info = withContext(Dispatchers.IO) {
+                archivio.caricaIndice()
+                archivio.nuovaNota(Sfondo.PUNTINI, cartella, lavagna = true)
+            }
+            indiceCaricato = true
+            schermata = Schermata.Editor(info.id, origine)
+        }
+    }
+
     /** Importa un PDF come nota annotabile. */
     fun importaPdf(uri: Uri) {
         scope.launch {

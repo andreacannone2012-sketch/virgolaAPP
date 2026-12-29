@@ -14,6 +14,7 @@ Il progetto è in sviluppo attivo. Questa repository contiene il codice sorgente
 ### Scrivere e organizzare
 
 - Creare note a mano libera e organizzarle in notebook e cartelle.
+- Creare una **lavagna infinita** dal menu di «Nuova nota»: una tela senza bordi, dove ci si sposta e si zooma in ogni direzione e si scrive, si disegna e si aggiungono testi e immagini anche fuori dalla pagina.
 - Usare penna, matita, pennarello ed evidenziatore, con supporto alla pressione e all'inclinazione della penna compatibile.
 - Selezionare i tratti con il lazo per spostarli, ridimensionarli, copiarli e modificarne il colore.
 - Aggiungere caselle di testo formattate e immagini alle pagine.

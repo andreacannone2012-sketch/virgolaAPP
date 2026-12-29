@@ -492,7 +492,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                 }
                 // In modalita' libro questi comandi agirebbero sulla nota nascosta, non sulla pagina del PDF:
                 // si mostrano solo fuori dal libro.
-                if (!s.libro && !barraCompatta) {
+                if (!s.libro && !s.lavagna && !barraCompatta) {
                     Spacer(Modifier.width(8.dp))
                     GruppoBarra {
                         BottoneIcona(R.drawable.ic_note_add, "Aggiungi pagina") { s.aggiungiPagina() }
@@ -553,7 +553,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                 }
                             }
                             else -> {
-                                if (barraCompatta && !s.libro) {
+                                if (barraCompatta && !s.libro && !s.lavagna) {
                                     DropdownMenuItem(text = { Text("Aggiungi pagina") }, leadingIcon = { Icona(R.drawable.ic_note_add, null) },
                                         onClick = { menu = false; s.aggiungiPagina() })
                                 }
@@ -589,10 +589,11 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                         onClick = { menu = false; stato.libroApriPagina = s.pagina; stato.apri(l) })
                                 }
                                 // In modalita' libro la struttura e lo sfondo della nota nascosta non si toccano.
-                                if (!s.libro) VoceSottomenu("Pagina", R.drawable.ic_description) { sottomenu = 1 }
+                                // Nella lavagna infinita non ci sono pagine da aggiungere, togliere o cambiare.
+                                if (!s.libro && !s.lavagna) VoceSottomenu("Pagina", R.drawable.ic_description) { sottomenu = 1 }
                                 VoceSottomenu("Esporta e condividi", R.drawable.ic_ios_share) { sottomenu = 2 }
                                 VociGoogleDocs(docs) { menu = false }
-                                if (!s.libro) {
+                                if (!s.libro && !s.lavagna) {
                                     HorizontalDivider()
                                     DropdownMenuItem(text = { Text("Elimina questa pagina") }, enabled = s.pagine > 1,
                                         leadingIcon = { Icona(R.drawable.ic_delete, null) }, onClick = {

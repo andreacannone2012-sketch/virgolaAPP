@@ -198,9 +198,14 @@ class FoglioView(context: Context) : View(context) {
     }
     private val cache = HashMap<PaginaViva, CachePagina>()
 
+    /** Vero se la nota e' una lavagna infinita: una sola tela senza bordi, dove ci si sposta liberamente. */
+    val lavagna: Boolean get() = documento?.info?.lavagna == true
+
     /** Posizione verticale (in unita' mondo) dell'inizio di ogni pagina. */
     fun cimaPagina(i: Int): Float {
         val d = documento ?: return 0f
+        // Nella lavagna la tela non ha inizio ne' fine: l'origine e' quella dello schermo all'apertura.
+        if (d.info.lavagna) return 0f
         var y = MARGINE_ALTO
         for (k in 0 until i) y += d.pagine[k].pagina.altezza + SPAZIO
         return y
@@ -232,7 +237,11 @@ class FoglioView(context: Context) : View(context) {
         return min(largoUtile / LARGHEZZA, disponibile / altezzaPagina).coerceAtLeast(0.001f)
     }
 
-    fun scalaMin() = if (soloPagina >= 0) scalaAdattaPagina() else scalaAdatta() * 0.5f
+    fun scalaMin() = when {
+        lavagna -> scalaAdatta() * 0.2f
+        soloPagina >= 0 -> scalaAdattaPagina()
+        else -> scalaAdatta() * 0.5f
+    }
     fun scalaMax() = if (soloPagina >= 0) scalaAdattaPagina() * 5f else scalaAdatta() * 5f
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -456,9 +465,9 @@ class FoglioView(context: Context) : View(context) {
         alleaMovimento()
     }
 
-    /** Impedisce di perdere di vista le pagine. */
+    /** Impedisce di perdere di vista le pagine. Nella lavagna infinita non si limita nulla. */
     fun limita() {
-        if (width == 0) return
+        if (width == 0 || lavagna) return
         val largo = LARGHEZZA * scala
         if (unito) {
             // Foglio unito: le due pagine insieme sono larghe 2 pannelli; si limita il bordo sinistro del foglio, non quello di una pagina.
@@ -512,6 +521,7 @@ class FoglioView(context: Context) : View(context) {
 
     val limiteTy: ClosedFloatingPointRange<Float>
         get() {
+            if (lavagna) return LIBERO
             val doc = documento
             if (soloPagina >= 0 && doc != null && soloPagina < doc.pagine.size) {
                 val cima = cimaPagina(soloPagina) * scala
@@ -531,6 +541,7 @@ class FoglioView(context: Context) : View(context) {
         }
     val limiteTx: ClosedFloatingPointRange<Float>
         get() {
+            if (lavagna) return LIBERO
             val largo = LARGHEZZA * scala
             if (unito) {
                 val totale = 2 * largo + 2 * margineDorso
@@ -543,6 +554,8 @@ class FoglioView(context: Context) : View(context) {
     /** Indice della pagina sotto un punto dello schermo, o -1. */
     fun paginaSotto(x: Float, y: Float, tolleranza: Float = 0f): Int {
         val d = documento ?: return -1
+        // Nella lavagna ogni punto dello schermo e' tela: la pagina e' sempre la prima.
+        if (d.info.lavagna) return if (d.pagine.isEmpty()) -1 else 0
         val wy = (y - ty) / scala
         val wx = (x - tx) / scala
         if (wx < -tolleranza || wx > LARGHEZZA + tolleranza) return -1
@@ -557,6 +570,7 @@ class FoglioView(context: Context) : View(context) {
     /** Pagina piu' vicina al centro dello schermo. */
     fun paginaCorrente(): Int {
         val d = documento ?: return 0
+        if (d.info.lavagna) return 0
         if (soloPagina >= 0 && soloPagina < d.pagine.size) return soloPagina
         val cy = (height / 2f - ty) / scala
         var cima = MARGINE_ALTO
@@ -585,6 +599,7 @@ class FoglioView(context: Context) : View(context) {
 
     fun pagineVisibili(): IntRange {
         val d = documento ?: return IntRange.EMPTY
+        if (d.info.lavagna) return if (d.pagine.isEmpty()) IntRange.EMPTY else 0..0
         if (soloPagina >= 0 && soloPagina < d.pagine.size) return soloPagina..soloPagina
         val alto = -ty / scala
         val basso = (height - ty) / scala
@@ -611,6 +626,11 @@ class FoglioView(context: Context) : View(context) {
     private fun disegnaTutto(canvas: Canvas) {
         if (!soloAnnotazioni) canvas.drawColor(coloreScrivania)
         val d = documento ?: return
+        // Lavagna infinita: niente pagine, niente bordi. Carta, puntini e contenuto ovunque si guardi.
+        if (d.info.lavagna) {
+            disegnaLavagna(canvas, d)
+            return
+        }
         val salvato = canvas.save()
         if (tirata > 0f) canvas.translate(0f, -tirata)
         pCarta.color = colorePagina
@@ -632,6 +652,38 @@ class FoglioView(context: Context) : View(context) {
         }
         if (paginaFantasma && tirata > 0f) disegnaPaginaNuova(canvas, d)
         canvas.restoreToCount(salvato)
+    }
+
+    /**
+     * Disegna la lavagna infinita: carta piena, griglia di puntini allineata alla tela e, sopra,
+     * oggetti e tratti senza ritaglio di pagina. Si vede solo cio' che cade nello schermo.
+     */
+    private fun disegnaLavagna(canvas: Canvas, d: Documento) {
+        canvas.drawColor(colorePagina)
+        pPunti.color = coloreRighe
+        val passo = PASSO_LAVAGNA * scala
+        // A zoom molto basso i puntini sarebbero una macchia unita: si lasciano fuori.
+        if (passo >= 10f) {
+            val r = max(1.2f * densita, 1f * scala)
+            val primoX = kotlin.math.ceil(-tx / passo) * passo
+            val primoY = kotlin.math.ceil(-ty / passo) * passo
+            var sy = ty + primoY
+            while (sy <= height) {
+                var sx = tx + primoX
+                while (sx <= width) {
+                    canvas.drawCircle(sx, sy, r, pPunti)
+                    sx += passo
+                }
+                sy += passo
+            }
+        }
+        val p = d.pagine.getOrNull(0) ?: return
+        if (!p.caricata) return
+        m.setScale(scala, scala)
+        m.postTranslate(tx, ty)
+        val oggetti = synchronized(p) { ArrayList(p.oggetti) }
+        disegnaOggetti(canvas, oggetti, m, oggettiNascosti)
+        disegnaTrattiSu(canvas, p, m)
     }
 
     internal fun disegnaPagine(canvas: Canvas, d: Documento) {
@@ -919,5 +971,8 @@ class FoglioView(context: Context) : View(context) {
         const val PASSO_RIGHE = 38f
         const val RIGHE_INIZIO = 120f
         const val PASSO_QUADRETTI = 24f
+        const val PASSO_LAVAGNA = 48f
+        /** Limiti aperti della lavagna infinita: non c'e' un bordo oltre cui non si puo' scorrere. */
+        private val LIBERO = -1e9f..1e9f
     }
 }

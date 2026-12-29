@@ -163,11 +163,11 @@ class Archivio(
     }
 
     @Synchronized
-    fun nuovaNota(sfondo: Sfondo, cartellaId: String?, titolo: String = "", copertina: Boolean = false): NotaInfo {
+    fun nuovaNota(sfondo: Sfondo, cartellaId: String?, titolo: String = "", copertina: Boolean = false, lavagna: Boolean = false): NotaInfo {
         val ora = System.currentTimeMillis()
         val info = NotaInfo(
             id = nuovoId(), titolo = titolo, cartellaId = cartellaId, creata = ora, modificata = ora,
-            preferita = false, pagine = 1, sfondo = sfondo, conPdf = false, copertina = copertina,
+            preferita = false, pagine = 1, sfondo = sfondo, conPdf = false, copertina = copertina, lavagna = lavagna,
         )
         salvaPagine(info.id, listOf(Pagina(nuovoId(), sfondo)))
         _note.update { listOf(info) + it }
@@ -611,6 +611,7 @@ class Archivio(
                 n.libroId?.let { o.put("libro", it) }
                 n.appuntiId?.let { o.put("appunti", it) }
                 if (n.inLibri) o.put("inLibri", true)
+                if (n.lavagna) o.put("lavagna", true)
                 aNote.put(o)
             }
             return JSONObject().put("versione", 1).put("cartelle", aCartelle).put("note", aNote).toString()
@@ -647,7 +648,8 @@ class Archivio(
                 val libro = testoDi(o, "libro")
                 val appunti = testoDi(o, "appunti")
                 val inLibri = o.optBoolean("inLibri", false)
-                note += NotaInfo(id, titolo, cartella, creata, modificata, preferita, pagine, sfondo, pdf, copertina, eliminata, libro, appunti, inLibri)
+                val lavagna = o.optBoolean("lavagna", false)
+                note += NotaInfo(id, titolo, cartella, creata, modificata, preferita, pagine, sfondo, pdf, copertina, eliminata, libro, appunti, inLibri, lavagna)
             }
             return note to cartelle
         }

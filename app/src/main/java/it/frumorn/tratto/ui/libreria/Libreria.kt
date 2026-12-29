@@ -394,6 +394,8 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
             androidx.compose.material3.DropdownMenu(menuNuovo, { menuNuovo = false }, shape = MaterialTheme.shapes.medium) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Nota rapida") }, leadingIcon = { Icona(R.drawable.ic_draw, null, dimensione = 20.dp) },
                     onClick = { menuNuovo = false; it.frumorn.tratto.notarapida.NotaRapidaActivity.apri(contestoLibreria) })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Lavagna infinita") }, leadingIcon = { Icona(R.drawable.ic_open_with, null, dimensione = 20.dp) },
+                    onClick = { menuNuovo = false; stato.nuovaLavagna() })
                 androidx.compose.material3.DropdownMenuItem(text = { Text("PDF") }, leadingIcon = { Icona(R.drawable.ic_picture_as_pdf, null, dimensione = 20.dp) },
                     onClick = { menuNuovo = false; importa.launch(arrayOf("application/pdf")) })
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Notebook") }, leadingIcon = { Icona(R.drawable.ic_folder, null, dimensione = 20.dp) },

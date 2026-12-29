@@ -38,8 +38,10 @@ import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.data.Testo
 import it.frumorn.tratto.data.Tratto
 import it.frumorn.tratto.editor.Anteprima
+import it.frumorn.tratto.editor.DisegnoOggetti
 import it.frumorn.tratto.editor.Impaginazione
 import it.frumorn.tratto.editor.ImmaginiEditor
+import it.frumorn.tratto.editor.Lavagna
 import it.frumorn.tratto.ink.Pennelli
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -93,10 +95,15 @@ object EsportaPdf {
         val livelli = ArrayList<PDDocument>()
         try {
             doc.use {
-                ScrittorePdf.componi(
-                    doc, allegato, pagine, titolo(info),
-                    oggetti = { p -> oggettiPdf(archivio, info, p, livelli) },
-                ) { p -> trattiPdf(archivio.tratti(info.id, p.id)) }
+                if (info.lavagna) {
+                    // La lavagna infinita e' una sola tela: in PDF diventa una pagina che inquadra tutto.
+                    esportaLavagna(archivio, info, pagine, doc, livelli)
+                } else {
+                    ScrittorePdf.componi(
+                        doc, allegato, pagine, titolo(info),
+                        oggetti = { p -> oggettiPdf(archivio, info, p, livelli) },
+                    ) { p -> trattiPdf(archivio.tratti(info.id, p.id)) }
+                }
                 // PdfBox chiude lo stream che riceve: gli diamo un involucro che non chiude quello di chi chiama.
                 BufferedOutputStream(NonChiudere(out), 64 * 1024).use { doc.save(it) }
             }
@@ -111,14 +118,45 @@ object EsportaPdf {
      * su una pagina PDF di Android, che scrive testo vero con i caratteri incorporati, e quella pagina
      * diventa un livello del PDF esportato.
      */
-    private fun oggettiPdf(archivio: Archivio, info: NotaInfo, p: Pagina, aperti: MutableList<PDDocument>): List<OggettoPdf> {
+    private fun oggettiPdf(archivio: Archivio, info: NotaInfo, p: Pagina, aperti: MutableList<PDDocument>): List<OggettoPdf> =
+        oggettiPdf(archivio, info, archivio.oggetti(info.id, p.id), p.altezza, aperti)
+
+    /** L'area [sinistra, alto, destra, basso] che contiene tutto il contenuto della lavagna. */
+    private fun areaLavagna(tratti: List<Tratto>, oggetti: List<Oggetto>): FloatArray = Lavagna.areaContenuto(
+        tratti.map(Lavagna::scatola),
+        oggetti.map { o -> DisegnoOggetti.riquadro(o).let { floatArrayOf(it.left, it.top, it.right, it.bottom) } },
+    )
+
+    /**
+     * La lavagna infinita in PDF: una sola pagina che inquadra tutto il contenuto, spostato perche'
+     * cominci dall'angolo in alto a sinistra. La larghezza resta quella A4 dell'esportazione.
+     */
+    private fun esportaLavagna(archivio: Archivio, info: NotaInfo, pagine: List<Pagina>, doc: PDDocument, livelli: MutableList<PDDocument>) {
+        val p = pagine.firstOrNull() ?: return
+        val tratti = archivio.tratti(info.id, p.id)
         val oggetti = archivio.oggetti(info.id, p.id)
+        // Anche una lavagna vuota resta un PDF valido: una pagina A4 bianca.
+        val area = areaLavagna(tratti, oggetti)
+        val dx = -area[0]; val dy = -area[1]
+        val w = (area[2] - area[0]).coerceAtLeast(1f)
+        val h = (area[3] - area[1]).coerceAtLeast(1f)
+        val finta = Pagina(p.id, Sfondo.BIANCO, -1, Foglio.LARGHEZZA, h / w * Foglio.LARGHEZZA)
+        val spostati = oggetti.map { it.spostato(dx, dy) }
+        val trattiSpostati = tratti.map { Lavagna.trattoSpostato(it, dx, dy) }
+        ScrittorePdf.componi(
+            doc, false, listOf(finta), titolo(info),
+            oggetti = { oggettiPdf(archivio, info, spostati, finta.altezza, livelli) },
+            tratti = { trattiPdf(trattiSpostati) },
+        )
+    }
+
+    private fun oggettiPdf(archivio: Archivio, info: NotaInfo, oggetti: List<Oggetto>, altezza: Float, aperti: MutableList<PDDocument>): List<OggettoPdf> {
         if (oggetti.isEmpty()) return emptyList()
         val out = ArrayList<OggettoPdf>()
         val testi = ArrayList<Testo>()
         fun chiudiTesti() {
             if (testi.isEmpty()) return
-            livelloTesto(testi, p.altezza)?.let { (sorgente, livello) -> aperti += sorgente; out += livello }
+            livelloTesto(testi, altezza)?.let { (sorgente, livello) -> aperti += sorgente; out += livello }
             testi.clear()
         }
         for (o in oggetti) {
@@ -235,6 +273,7 @@ object EsportaPdf {
         tratti: List<Tratto> = archivio.tratti(info.id, pagina.id),
         oggetti: List<Oggetto> = archivio.oggetti(info.id, pagina.id),
     ): Bitmap {
+        if (info.lavagna) return immagineLavagna(archivio, info, pagina, larghezzaPx, tratti, oggetti)
         val scala = minOf(larghezzaPx.coerceIn(1, LATO_MAX_PX) / Foglio.LARGHEZZA, LATO_MAX_PX / pagina.altezza)
         val w = (Foglio.LARGHEZZA * scala).roundToInt().coerceAtLeast(1)
         val h = (pagina.altezza * scala).roundToInt().coerceAtLeast(1)
@@ -256,6 +295,63 @@ object EsportaPdf {
             }
         } finally {
             fondo?.recycle()
+        }
+    }
+
+    /** La lavagna infinita come immagine: si inquadra tutto il contenuto, puntini compresi. */
+    private fun immagineLavagna(
+        archivio: Archivio,
+        info: NotaInfo,
+        pagina: Pagina,
+        larghezzaPx: Int,
+        tratti: List<Tratto>,
+        oggetti: List<Oggetto>,
+    ): Bitmap {
+        val area = areaLavagna(tratti, oggetti)
+        val wUnita = (area[2] - area[0]).coerceAtLeast(1f)
+        val hUnita = (area[3] - area[1]).coerceAtLeast(1f)
+        val scala = minOf(larghezzaPx.coerceIn(1, LATO_MAX_PX) / wUnita, LATO_MAX_PX / hUnita)
+        val w = (wUnita * scala).roundToInt().coerceAtLeast(1)
+        val h = (hUnita * scala).roundToInt().coerceAtLeast(1)
+        val strokes = tratti.mapNotNull { t -> Pennelli.stroke(t)?.let { t to it } }
+        val dx = -area[0]; val dy = -area[1]
+        val disegna = { c: Canvas ->
+            c.drawColor(if (pagina.colore != 0) pagina.colore else Color.WHITE)
+            val m = Matrix().apply { setScale(scala, scala); postTranslate(dx * scala, dy * scala) }
+            val renderer = CanvasStrokeRenderer.create()
+            val v = MutableVec()
+            val pMatita = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+            val punti = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLORE_SFONDO }
+            c.save()
+            c.concat(m)
+            // I puntini della tela, come nell'editor: piu' radi se l'area e' molto grande.
+            val passo = if (wUnita > 4000f) Lavagna.PASSO * 2f else Lavagna.PASSO
+            var y = kotlin.math.ceil(area[1] / passo) * passo
+            while (y <= area[3]) {
+                var x = kotlin.math.ceil(area[0] / passo) * passo
+                while (x <= area[2]) {
+                    c.drawCircle(x, y, 1.4f, punti)
+                    x += passo
+                }
+                y += passo
+            }
+            Anteprima.disegnaOggetti(c, oggetti, w.toFloat()) { archivio.fileImmagine(info.id, it) }
+            for ((t, s) in strokes) {
+                if (!c.isHardwareAccelerated && t.penna == Penna.MATITA) {
+                    val stile = stilePdf(t)
+                    pMatita.color = (stile.alfa shl 24) or stile.rgb
+                    c.drawPath(percorso(contorni(s, v)), pMatita)
+                } else {
+                    renderer.draw(c, s, m)
+                }
+            }
+            c.restore()
+        }
+        return try {
+            disegnaInHardware(w, h, disegna)
+        } catch (e: Exception) {
+            Log.w(TAG, "Disegno con la GPU non riuscito, uso la CPU", e)
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { disegna(Canvas(it)) }
         }
     }
 

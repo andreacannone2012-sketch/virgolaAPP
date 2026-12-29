@@ -1254,13 +1254,16 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         if (anteprima == null && hypot(x - ox0, y - oy0) < soglia) return
         val dx = (x - ox0) / foglio.scala
         val dy = (y - oy0) / foglio.scala
-        val altezza = documento?.pagine?.getOrNull(s.pagina)?.pagina?.altezza ?: return
+        val pag = documento?.pagine?.getOrNull(s.pagina)?.pagina ?: return
+        val altezza = pag.altezza
+        // Nella lavagna infinita un oggetto si sposta ovunque, anche fuori dalla pagina.
+        val lavagna = documento?.info?.lavagna == true
         anteprima = when {
             maniglia == DENTRO -> {
                 // Almeno un pezzo resta sulla pagina.
                 val r = DisegnoOggetti.riquadro(o)
-                val nx = (o.x + dx).coerceIn(-r.width() + 40f, FoglioView.LARGHEZZA - 40f)
-                val ny = (o.y + dy).coerceIn(-r.height() + 40f, altezza - 40f)
+                val nx = if (lavagna) o.x + dx else (o.x + dx).coerceIn(-r.width() + 40f, FoglioView.LARGHEZZA - 40f)
+                val ny = if (lavagna) o.y + dy else (o.y + dy).coerceIn(-r.height() + 40f, altezza - 40f)
                 o.spostato(nx - o.x, ny - o.y)
             }
             o is Immagine -> ridimensionata(o, maniglia, dx, dy)

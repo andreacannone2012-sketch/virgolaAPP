@@ -182,7 +182,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         }
         vista.alCambioPagina = { pagina = it; ultimoScorrimento = System.currentTimeMillis() }
         vista.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(vista, p, nuovi) else calcola(vista, p, nuovi) }
-        vista.alTiraPagina = { aggiungiPagina() }
+        vista.alTiraPagina = { if (!lavagna) aggiungiPagina() }
         vista.alPennaGiu = { suggerimento.nascondi(); autoLavoro?.cancel() }
         vista.alMovimento = {
             if (suggerimento.proposta != null) suggerimento.nascondi()
@@ -217,6 +217,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     // Ogni superficie mostra una sola pagina PDF; in doppia pagina le due viste restano sincronizzate.
     /** Vero se la nota e' un PDF: solo allora si puo' leggere come libro. */
     val haPdf: Boolean get() = conPdf
+
+    /** Vero se la nota e' una lavagna infinita: una sola tela senza pagine. */
+    val lavagna: Boolean get() = documento?.info?.lavagna == true
 
     val saltoPrecedenteLibro: Int? get() = lettoreLibro.saltoPrecedente
 
@@ -1118,7 +1121,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
 
     fun aggiungiPagina() {
         // In modalita' libro i comandi pagina restano spenti: agirebbero sul foglio nascosto.
-        if (libro) return
+        // Nella lavagna infinita le pagine non esistono: la tela e' una sola.
+        if (libro || lavagna) return
         val d = documento ?: return
         d.aggiungiPagina(d.pagine.lastIndex)
         vista.ridisegna()
@@ -1129,7 +1133,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun eliminaPagina() {
-        if (libro) return
+        if (libro || lavagna) return
         val d = documento ?: return
         // Selezioni e caselle aperte si riferiscono alle pagine per posizione: si chiudono prima.
         vista.chiudiTesto()

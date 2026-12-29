@@ -101,6 +101,7 @@ object Anteprima {
         sfondoPdfDiretto: Bitmap? = null,
     ): Bitmap {
         doc.caricaTratti(p)
+        if (doc.info.lavagna) return disegnaLavagna(doc, p, larghezza)
         val s = larghezza / FoglioView.LARGHEZZA
         val w = larghezza
         val h = (p.pagina.altezza * s).toInt().coerceAtLeast(1)
@@ -119,6 +120,50 @@ object Anteprima {
         c.concat(m)
         // Immagini e caselle di testo sotto i tratti, come nell'editor.
         val oggetti = synchronized(p) { ArrayList(p.oggetti) }
+        disegnaOggetti(c, oggetti, w.toFloat()) { doc.fileImmagine(it) }
+        synchronized(p) {
+            for (passata in 0..1) for (t in p.tratti) {
+                if ((t.penna == it.frumorn.tratto.data.Penna.EVIDENZIATORE) != (passata == 0)) continue
+                p.stroke(t)?.let { renderer.draw(c, it, m) }
+            }
+        }
+        c.restore()
+        return bmp
+    }
+
+    /**
+     * La lavagna infinita: si inquadra tutto il contenuto (tratti e oggetti, anche fuori dalla
+     * pagina), con le proporzioni di una pagina A4 e i puntini della tela sullo sfondo.
+     */
+    private fun disegnaLavagna(doc: Documento, p: PaginaViva, larghezza: Int): Bitmap {
+        val tratti = synchronized(p) { ArrayList(p.tratti) }
+        val oggetti = synchronized(p) { ArrayList(p.oggetti) }
+        val area = Lavagna.areaContenuto(
+            tratti.map(Lavagna::scatola),
+            oggetti.map { o -> DisegnoOggetti.riquadro(o).let { floatArrayOf(it.left, it.top, it.right, it.bottom) } },
+            proporzioni = true,
+        )
+        val s = larghezza / (area[2] - area[0])
+        val w = larghezza
+        val h = ((area[3] - area[1]) * s).toInt().coerceAtLeast(1)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(if (p.pagina.colore != 0) p.pagina.colore else Color.WHITE)
+        val punti = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE0DDD2.toInt() }
+        val passo = Lavagna.PASSO
+        var y = kotlin.math.floor(area[1] / passo) * passo
+        while (y <= area[3]) {
+            var x = kotlin.math.floor(area[0] / passo) * passo
+            while (x <= area[2]) {
+                c.drawCircle((x - area[0]) * s, (y - area[1]) * s, 1f, punti)
+                x += passo
+            }
+            y += passo
+        }
+        val m = Matrix().apply { setScale(s, s); postTranslate(-area[0] * s, -area[1] * s) }
+        val renderer = CanvasStrokeRenderer.create()
+        c.save()
+        c.concat(m)
         disegnaOggetti(c, oggetti, w.toFloat()) { doc.fileImmagine(it) }
         synchronized(p) {
             for (passata in 0..1) for (t in p.tratti) {
