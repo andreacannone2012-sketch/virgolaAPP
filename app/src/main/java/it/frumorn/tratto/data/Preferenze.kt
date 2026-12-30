@@ -176,6 +176,10 @@ class Preferenze(context: Context) {
     var cancellaScarabocchio by mutableStateOf(sp.getBoolean("scarabocchio", true))
         private set
     fun impostaCancellaScarabocchio(v: Boolean) { cancellaScarabocchio = v; sp.edit { putBoolean("scarabocchio", v) } }
+    /** Vero se sulla lavagna si mostra il riquadro tratteggiato dell'area A4 di riferimento. */
+    var riquadroA4 by mutableStateOf(sp.getBoolean("riquadroA4", true))
+        private set
+    fun impostaRiquadroA4(v: Boolean) { riquadroA4 = v; sp.edit { putBoolean("riquadroA4", v) } }
     /** Carattere delle nuove caselle di testo e del testo trascritto. */
     var carattereTesto by mutableStateOf(it.frumorn.tratto.data.Carattere.daChiave(sp.getString("carattereTesto", null)) ?: it.frumorn.tratto.data.Carattere.MANROPE)
         private set

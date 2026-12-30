@@ -114,6 +114,8 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
     var alCampoTesto: ((CampoTesto?) -> Unit)? = null
     /** Tocco su un collegamento PDF: pagina PDF e coordinate in punti. */
     var alToccaLink: ((Int, Float, Float) -> Unit)? = null
+    /** Tocco sulla lavagna con lo strumento Segnalibro: coordinate dello schermo. */
+    var alToccaSegnalibro: ((Float, Float) -> Unit)? = null
 
     private val densita = resources.displayMetrics.density
     private val soglia = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
@@ -197,6 +199,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         alPressioneLunga = null
         alCampoTesto = null
         alToccaLink = null
+        alToccaSegnalibro = null
         vistaCompagna = null
     }
 
@@ -278,7 +281,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
             e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER ||
             (e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
 
-    private enum class Gesto { NESSUNO, INCHIOSTRO, GOMMA, LAZO, SPOSTA_SELEZIONE, SCALA_SELEZIONE, OGGETTO, TESTO, MANO }
+    private enum class Gesto { NESSUNO, INCHIOSTRO, GOMMA, LAZO, SPOSTA_SELEZIONE, SCALA_SELEZIONE, OGGETTO, TESTO, MANO, SEGNALIBRO }
     private var gesto = Gesto.NESSUNO
     private var manoX = 0f
     private var manoY = 0f
@@ -301,12 +304,13 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                 // Con la penna (o la gomma) si scrive sempre, anche sopra l'oggetto selezionato: la penna
                 // lo sposta solo con il lazo o lo strumento Testo. Il dito lo sposta con qualsiasi strumento.
                 val doppio = alDoppioTocco != null && doppioTocco() == DoppioTocco.PENNA && !chiusa && selezione == null && tUp > 0L &&
-                    strumenti.strumento != Strumento.LAZO && strumenti.strumento != Strumento.TESTO && strumenti.strumento != Strumento.GOMMA && strumenti.strumento != Strumento.MANO &&
+                    strumenti.strumento != Strumento.LAZO && strumenti.strumento != Strumento.TESTO && strumenti.strumento != Strumento.GOMMA && strumenti.strumento != Strumento.MANO && strumenti.strumento != Strumento.SEGNALIBRO &&
                     !gommaAttiva(e) && e.eventTime - tUp <= 350L && hypot(e.x - xUp, e.y - yUp) <= 24f * resources.displayMetrics.density
                 val maniglia = if (strumenti.strumento == Strumento.LAZO || strumenti.strumento == Strumento.TESTO) manigliaSotto(e.x, e.y) else NESSUNA
                 gesto = when {
                     chiusa -> Gesto.NESSUNO
                     doppio -> Gesto.NESSUNO.also { provaDoppioTocco(e.x, e.y) }
+                    strumenti.strumento == Strumento.SEGNALIBRO -> Gesto.SEGNALIBRO
                     strumenti.strumento == Strumento.MANO -> Gesto.MANO.also { manoX = e.x; manoY = e.y; manoSpostata = false }
                     gommaAttiva(e) -> Gesto.GOMMA.also { iniziaGomma(e) }
                     selezione?.let { dentroManiglia(e.x, e.y, it) } == true -> Gesto.SCALA_SELEZIONE.also { iniziaTrasforma(e, scala = true) }
@@ -335,6 +339,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                 Gesto.OGGETTO -> muoviOggetto(e.x, e.y)
                 Gesto.TESTO -> muoviRiquadroTesto(e.x, e.y)
                 Gesto.MANO -> muoviMano(e.x, e.y)
+                Gesto.SEGNALIBRO -> Unit
                 Gesto.NESSUNO -> Unit
             }
             MotionEvent.ACTION_UP -> {
@@ -349,6 +354,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                     Gesto.OGGETTO -> if (!fineOggetto()) toccoOggettoSelezionato(e.x, e.y, penna = true)
                     Gesto.TESTO -> fineRiquadroTesto(e.x, e.y)
                     Gesto.MANO -> if (!manoSpostata) toccaLinkPdf(e.x, e.y)
+                    Gesto.SEGNALIBRO -> if (hypot(e.x - xGiu, e.y - yGiu) <= soglia) alToccaSegnalibro?.invoke(e.x, e.y)
                     Gesto.NESSUNO -> Unit
                 }
                 trattoInCorso = null
@@ -1836,6 +1842,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
      */
     private fun toccoDito(x: Float, y: Float): Boolean {
         if (campo != null) { chiudiTesto(); return true }
+        if (strumenti.strumento == Strumento.SEGNALIBRO) { alToccaSegnalibro?.invoke(x, y); return true }
         if (strumenti.strumento == Strumento.MANO) { toccaLinkPdf(x, y); return true }
         val sotto = oggettoSotto(x, y)
         if (strumenti.strumento == Strumento.TESTO) {

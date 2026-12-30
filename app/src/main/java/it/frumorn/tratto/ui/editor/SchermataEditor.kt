@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.lerp
 import it.frumorn.tratto.ui.theme.accentoTesto
 import android.graphics.RectF
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -23,6 +24,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +59,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -90,6 +93,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -107,6 +112,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -193,6 +199,7 @@ fun SharedTransitionScope.SchermataEditor(
     androidx.activity.compose.BackHandler(enabled = pannello) { pannello = false }
     androidx.activity.compose.BackHandler(enabled = coloriSelezione) { coloriSelezione = false }
     androidx.activity.compose.BackHandler(enabled = sessione.trascrizione != null) { sessione.chiudiTrascrizione() }
+    androidx.activity.compose.BackHandler(enabled = sessione.bozzaSegnalibro != null) { sessione.annullaBozzaSegnalibro() }
     androidx.activity.compose.BackHandler(enabled = sessione.vaiPagina != null) { sessione.vaiPagina = null }
     androidx.activity.compose.BackHandler(enabled = sessione.aiuto != null) { sessione.chiudiAiuto() }
 
@@ -351,10 +358,39 @@ fun SharedTransitionScope.SchermataEditor(
             DisposableEffect(Unit) { onDispose { maschere.remove("minimappa") } }
             val posizione = Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(start = 16.dp, bottom = 20.dp).maschera("minimappa")
-            if (miniMappaNascosta) {
-                MiniMappaNascosta(posizione) { miniMappaNascosta = false }
-            } else {
-                MiniMappa(sessione, posizione, onNascondi = { miniMappaNascosta = true })
+            AnimatedContent(
+                targetState = miniMappaNascosta,
+                modifier = posizione,
+                transitionSpec = {
+                    (fadeIn(tween(TrattoMotion.ENTER_MS)) + scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.9f, transformOrigin = TransformOrigin(0f, 1f))) togetherWith
+                        (fadeOut(tween(TrattoMotion.EXIT_MS)) + scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.94f, transformOrigin = TransformOrigin(0f, 1f)))
+                },
+                label = "minimappa",
+            ) { nascosta ->
+                if (nascosta) MiniMappaNascosta { miniMappaNascosta = false }
+                else MiniMappa(sessione, onNascondi = { miniMappaNascosta = true })
+            }
+        }
+
+        // Il nome del segnalibro si scrive vicino al punto toccato sulla lavagna.
+        AnimatedContent(
+            targetState = sessione.bozzaSegnalibro,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                (scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.94f) + fadeIn(tween(140))) togetherWith
+                    (scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.97f) + fadeOut(tween(TrattoMotion.EXIT_MS)))
+            },
+            label = "bozzaSegnalibro",
+        ) { b ->
+            if (b != null) {
+                DisposableEffect(Unit) { onDispose { maschere.remove("segnalibro") } }
+                PannelloAncorato(
+                    ancora = Rect(b.schermoX - 1f, b.schermoY - 1f, b.schermoX + 1f, b.schermoY + 1f),
+                    larghezzaMassima = 340.dp,
+                    onChiudi = { sessione.annullaBozzaSegnalibro() },
+                ) { pannelloModifier ->
+                    PannelloNuovoSegnalibro(sessione, pannelloModifier.maschera("segnalibro"))
+                }
             }
         }
 
@@ -428,10 +464,8 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
     }
     var menu by remember { mutableStateOf(false) }
     var pannelloPagine by remember { mutableStateOf(false) }
-    var segnalibriAperti by remember { mutableStateOf(false) }
     var sottomenu by remember { mutableIntStateOf(0) }
     if (pannelloPagine) PannelloPagine(s) { pannelloPagine = false }
-    if (segnalibriAperti) PannelloSegnalibri(s) { segnalibriAperti = false }
     var confermaEliminaPagina by remember { mutableStateOf(false) }
     if (confermaEliminaPagina) {
         AlertDialog(
@@ -633,8 +667,6 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                     DropdownMenuItem(text = { Text("Vai al libro (pag. ${s.pagina + 1})") }, leadingIcon = { Icona(R.drawable.ic_pages, null) },
                                         onClick = { menu = false; stato.libroApriPagina = s.pagina; stato.apri(l) })
                                 }
-                                if (s.lavagna) DropdownMenuItem(text = { Text("Segnalibri…") }, leadingIcon = { Icona(R.drawable.ic_bookmark, null) },
-                                    onClick = { menu = false; segnalibriAperti = true })
                                 if (s.lavagna) DropdownMenuItem(
                                     text = { Text(if (s.riquadroA4) "Nascondi riquadro A4" else "Mostra riquadro A4") },
                                     leadingIcon = { Icona(R.drawable.ic_crop_square, null) },
@@ -758,6 +790,14 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
                     if (pannelloAperto) mostraPannello("testo", true)
                 }
             }
+            // Sulla lavagna il segnalibro e' uno strumento: si tocca il punto della tela e si scrive il nome.
+            if (s.lavagna) BottoneIcona(R.drawable.ic_bookmark, "Segnalibro", modifier = Modifier.ancora("segnalibro"), selezionato = st.strumento == Strumento.SEGNALIBRO, intenso = true, annunciaSelezione = true) {
+                if (st.strumento == Strumento.SEGNALIBRO) mostraPannello("segnalibro", !pannelloAperto)
+                else {
+                    s.cambiaStrumenti(st.copy(strumento = Strumento.SEGNALIBRO))
+                    if (pannelloAperto) mostraPannello("segnalibro", true)
+                }
+            }
             // Serve anche alla lavagna: con la penna si sposta la tela senza scrivere.
             if (s.haPdf || s.lavagna) BottoneIcona(R.drawable.ic_pan_tool, if (s.haPdf) "Mano / Link" else "Mano", modifier = Modifier.ancora("mano"), selezionato = st.strumento == Strumento.MANO, intenso = true, annunciaSelezione = true) {
                 if (st.strumento == Strumento.MANO) mostraPannello("mano", !pannelloAperto)
@@ -878,6 +918,12 @@ private fun PannelloStrumento(s: SessioneEditor, onChiudi: () -> Unit, modifier:
                     Text("Trascina per spostare la pagina. Tocca un collegamento incorporato nel PDF per seguirlo: i link esterni chiedono conferma prima di aprire il browser.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Strumento.SEGNALIBRO -> {
+                    Text("Segnalibro", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Tocca la lavagna nel punto che vuoi ricordare e scrivi il nome. Per andare a un segnalibro tocca il pulsante Segnalibri accanto alla mini-mappa.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 androidx.compose.material3.FilledTonalButton(
@@ -992,76 +1038,44 @@ private fun OpzioniGomma(s: SessioneEditor, st: StatoStrumenti) {
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** Segnalibri della lavagna: si aggiungono al punto che si sta guardando e si ritrovano da qui. */
+/** Nome del segnalibro appena posizionato con lo strumento: pannello vicino al punto toccato. */
 @Composable
-private fun PannelloSegnalibri(s: SessioneEditor, onChiudi: () -> Unit) {
+private fun PannelloNuovoSegnalibro(s: SessioneEditor, modifier: Modifier) {
     var nome by remember { mutableStateOf("") }
-    // Segnalibro in rinomina: id e nome che si sta scrivendo.
-    var modificaId by remember { mutableStateOf<String?>(null) }
-    var modificaNome by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onChiudi,
-        title = { Text("Segnalibri della lavagna") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (s.segnalibriLavagna.isEmpty()) {
-                    Text("Nessun segnalibro. Scrivi un nome e tocca «Aggiungi qui»: il segnalibro ricorda il punto che stai guardando.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    s.segnalibriLavagna.forEach { b ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (modificaId == b.id) {
-                                Box(
-                                    Modifier.weight(1f).height(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp),
-                                    contentAlignment = Alignment.CenterStart,
-                                ) {
-                                    BasicTextField(
-                                        value = modificaNome,
-                                        onValueChange = { modificaNome = it.replace("\n", "").take(80) },
-                                        singleLine = true,
-                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                        keyboardActions = KeyboardActions(onDone = { if (modificaNome.isNotBlank()) { s.rinominaSegnalibro(b.id, modificaNome); modificaId = null } }),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                                TextButton(onClick = { if (modificaNome.isNotBlank()) { s.rinominaSegnalibro(b.id, modificaNome); modificaId = null } }) { Text("Salva") }
-                            } else {
-                                TextButton(onClick = { s.vaiAlSegnalibro(b.id); onChiudi() }, modifier = Modifier.weight(1f)) {
-                                    Icona(R.drawable.ic_bookmark_filled, null, dimensione = 18.dp)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(b.nome, maxLines = 1)
-                                }
-                                BottoneIcona(R.drawable.ic_edit, "Rinomina il segnalibro ${b.nome}") { modificaId = b.id; modificaNome = b.nome }
-                                BottoneIcona(R.drawable.ic_delete, "Elimina il segnalibro ${b.nome}") { s.eliminaSegnalibro(b.id) }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (nome.isEmpty()) Text("Nome (vuoto = Segnalibro ${s.segnalibriLavagna.size + 1})", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    BasicTextField(
-                        value = nome,
-                        onValueChange = { nome = it.replace("\n", "").take(80) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { if (nome.isNotBlank()) { s.aggiungiSegnalibro(nome); nome = "" } }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 10.dp,
+        modifier = modifier.widthIn(min = 260.dp),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Nuovo segnalibro", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (nome.isEmpty()) Text("Nome (vuoto = Segnalibro ${s.segnalibriLavagna.size + 1})", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                BasicTextField(
+                    value = nome,
+                    onValueChange = { nome = it.replace("\n", "").take(80) },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { s.confermaBozzaSegnalibro(nome) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { s.aggiungiSegnalibro(nome); nome = "" }) { Text("Aggiungi qui") }
-        },
-        dismissButton = { TextButton(onClick = onChiudi) { Text("Chiudi") } },
-    )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { s.annullaBozzaSegnalibro() }) { Text("Annulla") }
+                TextButton(onClick = { s.confermaBozzaSegnalibro(nome) }) { Text("Salva") }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1256,13 +1270,16 @@ internal fun AzioneSelezione(icona: Int, nome: String, attivo: Boolean = true, m
  * «Vedi tutto», il segnalibro rapido e il comando per nascondere la mini-mappa.
  */
 @Composable
-private fun MiniMappa(s: SessioneEditor, modifier: Modifier, onNascondi: () -> Unit) {
+private fun MiniMappa(s: SessioneEditor, modifier: Modifier = Modifier, onNascondi: () -> Unit) {
     val quadro = s.quadroLavagna ?: return
     val superficie = MaterialTheme.colorScheme.surface
     val bordo = MaterialTheme.colorScheme.outlineVariant
     val colContenuto = MaterialTheme.colorScheme.surfaceVariant
     val colVista = MaterialTheme.colorScheme.primary
     val colSegnalibro = MaterialTheme.colorScheme.tertiary
+    var menuSegnalibri by remember { mutableStateOf(false) }
+    var modificaId by remember { mutableStateOf<String?>(null) }
+    var modificaNome by remember { mutableStateOf("") }
     Row(modifier, verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier
@@ -1345,12 +1362,22 @@ private fun MiniMappa(s: SessioneEditor, modifier: Modifier, onNascondi: () -> U
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BottoneIcona(R.drawable.ic_zoom_out, "Riduci zoom") { s.zooma(0.8f) }
-                    Text(
-                        "${(quadro.zoom * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        textAlign = TextAlign.Center,
+                    AnimatedContent(
+                        targetState = (quadro.zoom * 100).roundToInt(),
+                        transitionSpec = {
+                            (slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(180))) togetherWith
+                                (slideOutVertically(tween(120)) { -it / 2 } + fadeOut(tween(120)))
+                        },
+                        label = "zoomPercent",
                         modifier = Modifier.width(46.dp),
-                    )
+                    ) { v ->
+                        Text(
+                            "$v%",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     BottoneIcona(R.drawable.ic_zoom_in, "Aumenta zoom") { s.zooma(1.25f) }
                 }
             }
@@ -1372,16 +1399,64 @@ private fun MiniMappa(s: SessioneEditor, modifier: Modifier, onNascondi: () -> U
                     }
                 }
                 Spacer(Modifier.width(4.dp))
-                Surface(
-                    onClick = { s.aggiungiSegnalibro("") },
-                    shape = CircleShape,
-                    color = superficie.copy(alpha = 0.94f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, bordo),
-                    shadowElevation = 2.dp,
-                ) {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        Icona(R.drawable.ic_bookmark, "Aggiungi segnalibro qui", dimensione = 20.dp)
+                Box {
+                    Surface(
+                        onClick = { menuSegnalibri = true },
+                        shape = CircleShape,
+                        color = superficie.copy(alpha = 0.94f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, bordo),
+                        shadowElevation = 2.dp,
+                    ) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            Icona(if (s.segnalibriLavagna.isEmpty()) R.drawable.ic_bookmark else R.drawable.ic_bookmark_filled, "Segnalibri: vai a un segnalibro", dimensione = 20.dp)
+                        }
+                    }
+                    // Il menu nasce dal pulsante: si sceglie il segnalibro dove andare.
+                    DropdownMenu(
+                        expanded = menuSegnalibri,
+                        onDismissRequest = { menuSegnalibri = false; modificaId = null },
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        if (s.segnalibriLavagna.isEmpty()) {
+                            DropdownMenuItem(text = { Text("Nessun segnalibro") }, leadingIcon = { Icona(R.drawable.ic_bookmark, null) }, enabled = false, onClick = {})
+                            DropdownMenuItem(text = { Text("Tocca la lavagna con lo strumento Segnalibro nel punto che vuoi") }, enabled = false, onClick = {})
+                        } else {
+                            s.segnalibriLavagna.forEach { b ->
+                                if (modificaId == b.id) {
+                                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            Modifier.width(190.dp).height(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp),
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) {
+                                            BasicTextField(
+                                                value = modificaNome,
+                                                onValueChange = { modificaNome = it.replace("\n", "").take(80) },
+                                                singleLine = true,
+                                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                                cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
+                                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                                keyboardActions = KeyboardActions(onDone = { if (modificaNome.isNotBlank()) { s.rinominaSegnalibro(b.id, modificaNome); modificaId = null } }),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                        TextButton(onClick = { if (modificaNome.isNotBlank()) { s.rinominaSegnalibro(b.id, modificaNome); modificaId = null } }) { Text("Salva") }
+                                    }
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text(b.nome, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        leadingIcon = { Icona(R.drawable.ic_bookmark_filled, null) },
+                                        trailingIcon = {
+                                            Row {
+                                                BottoneIcona(R.drawable.ic_edit, "Rinomina il segnalibro ${b.nome}", dimensione = 36.dp) { modificaId = b.id; modificaNome = b.nome }
+                                                BottoneIcona(R.drawable.ic_delete, "Elimina il segnalibro ${b.nome}", dimensione = 36.dp) { s.eliminaSegnalibro(b.id); if (modificaId == b.id) modificaId = null }
+                                            }
+                                        },
+                                        onClick = { menuSegnalibri = false; s.vaiAlSegnalibro(b.id) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.width(4.dp))
@@ -1404,7 +1479,7 @@ private fun MiniMappa(s: SessioneEditor, modifier: Modifier, onNascondi: () -> U
 
 /** Il pulsante rotondo che riapre la mini-mappa quando e' nascosta. */
 @Composable
-private fun MiniMappaNascosta(modifier: Modifier, onMostra: () -> Unit) {
+private fun MiniMappaNascosta(modifier: Modifier = Modifier, onMostra: () -> Unit) {
     Surface(
         onClick = onMostra,
         shape = CircleShape,

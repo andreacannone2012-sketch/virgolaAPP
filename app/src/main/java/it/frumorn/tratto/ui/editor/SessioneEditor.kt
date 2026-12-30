@@ -128,11 +128,16 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** I segnalibri della lavagna: nomi in punti della tela, ritrovabili da un elenco. */
     var segnalibriLavagna by mutableStateOf<List<Segnalibro>>(emptyList())
 
+    /** Segnalibro posizionato con lo strumento, in attesa del nome: punto nella tela e punto toccato sullo schermo. */
+    data class BozzaSegnalibro(val x: Float, val y: Float, val schermoX: Float, val schermoY: Float)
+    var bozzaSegnalibro by mutableStateOf<BozzaSegnalibro?>(null)
+        private set
+
     /** Vero se sulla lavagna si mostra il riquadro tratteggiato dell'area A4 di riferimento. */
-    private var riquadroA4Stato by mutableStateOf(true)
+    private var riquadroA4Stato by mutableStateOf(stato.preferenze.riquadroA4)
     var riquadroA4: Boolean
         get() = riquadroA4Stato
-        set(v) { riquadroA4Stato = v; vista.foglio.mostraRiquadroA4 = v }
+        set(v) { riquadroA4Stato = v; vista.foglio.mostraRiquadroA4 = v; stato.preferenze.impostaRiquadroA4(v) }
     var pagine by mutableIntStateOf(1)
         private set
     var selezione by mutableStateOf(false)
@@ -213,6 +218,12 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         }
         vista.alPressioneLunga = { x, y -> menuContestuale = androidx.compose.ui.geometry.Offset(x, y) }
         vista.alToccaLink = { paginaPdf, x, y -> toccaCollegamentoPdf(paginaPdf, x, y) }
+        vista.alToccaSegnalibro = { x, y ->
+            if (lavagna) {
+                val p = vista.foglio.puntoSchermoInTela(x, y)
+                bozzaSegnalibro = BozzaSegnalibro(p[0], p[1], x, y)
+            }
+        }
         vista.foglio.mostraRiquadroA4 = riquadroA4
         applicaColori()
     }
@@ -1110,15 +1121,19 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         if (lavagna) vista.foglio.vaiAlPunto(x, y)
     }
 
-    /** Aggiunge un segnalibro al centro di cio' che si vede nella lavagna (nome vuoto: uno di serie). */
-    fun aggiungiSegnalibro(nome: String) {
-        if (!lavagna) return
+    /** Conferma il segnalibro appena posizionato sulla lavagna (nome vuoto: uno di serie). */
+    fun confermaBozzaSegnalibro(nome: String) {
+        val b = bozzaSegnalibro ?: return
+        if (!lavagna) { bozzaSegnalibro = null; return }
         val pulito = nome.trim().ifBlank { "Segnalibro ${segnalibriLavagna.size + 1}" }.take(80)
-        val c = vista.foglio.centroVista()
-        segnalibriLavagna = segnalibriLavagna + Segnalibro(it.frumorn.tratto.data.Archivio.nuovoId(), pulito, c[0], c[1])
+        segnalibriLavagna = segnalibriLavagna + Segnalibro(it.frumorn.tratto.data.Archivio.nuovoId(), pulito, b.x, b.y)
+        bozzaSegnalibro = null
         aggiornaSegnalibriLavagna()
         salvaSegnalibri()
     }
+
+    /** Chiude il segnalibro in attesa senza crearlo. */
+    fun annullaBozzaSegnalibro() { bozzaSegnalibro = null }
 
     /** Toglie il segnalibro [id]. */
     fun eliminaSegnalibro(id: String) {
@@ -1141,7 +1156,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Passa i segnalibri al foglio: entrano nell'area di «Vedi tutto» e della mini-mappa. */
     private fun aggiornaSegnalibriLavagna() {
         if (vista.documento?.info?.lavagna == true) {
-            vista.foglio.segnalibri = segnalibriLavagna.map { it.x to it.y }
+            vista.foglio.segnalibri = segnalibriLavagna
             aggiornaQuadroLavagna()
         } else {
             vista.foglio.segnalibri = emptyList()

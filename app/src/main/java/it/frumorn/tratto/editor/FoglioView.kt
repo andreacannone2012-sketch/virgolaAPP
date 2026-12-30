@@ -1,5 +1,8 @@
 package it.frumorn.tratto.editor
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -11,11 +14,13 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.RenderNode
 import android.view.View
+import android.view.animation.PathInterpolator
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import it.frumorn.tratto.BuildConfig
 import it.frumorn.tratto.R
 import it.frumorn.tratto.data.Oggetto
 import it.frumorn.tratto.data.Penna
+import it.frumorn.tratto.data.Segnalibro
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.pdf.PdfSfondo
 import kotlin.math.abs
@@ -111,8 +116,8 @@ class FoglioView(context: Context) : View(context) {
     var mostraRiquadroA4 = true
         set(v) { field = v; invalidate() }
 
-    /** Punti ([x], [y]) dei segnalibri della lavagna: entrano nell'area del contenuto e nella mini-mappa. */
-    var segnalibri: List<Pair<Float, Float>> = emptyList()
+    /** Segnalibri della lavagna: entrano nell'area del contenuto, nella mini-mappa e si disegnano sulla tela. */
+    var segnalibri: List<Segnalibro> = emptyList()
         set(v) {
             if (field == v) return
             field = v
@@ -224,6 +229,14 @@ class FoglioView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER; textSize = 15 * densita
         typeface = runCatching { alloUiTypeface }.getOrNull()
     }
+    private val pSegnalibro = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pSegnalibroBordo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val pSegnalibroFondo = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pSegnalibroTesto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 12f * densita
+        typeface = runCatching { alloUiTypeface }.getOrNull()
+    }
+    private val rSegnalibro = RectF()
 
     /**
      * Cache grafica di una pagina: [nodo] ha sfondo, oggetti e i tratti fino a [inBase]; [recente] ha i tratti
@@ -265,7 +278,7 @@ class FoglioView(context: Context) : View(context) {
         val oggetti = synchronized(p) { ArrayList(p.oggetti) }
         val scatole = tratti.map(Lavagna::scatola)
         val riquadri = oggetti.map { o -> DisegnoOggetti.riquadro(o).let { r -> floatArrayOf(r.left, r.top, r.right, r.bottom) } } +
-            segnalibri.map { (x, y) -> floatArrayOf(x - 1f, y - 1f, x + 1f, y + 1f) }
+            segnalibri.map { b -> floatArrayOf(b.x - 1f, b.y - 1f, b.x + 1f, b.y + 1f) }
         val nuova = Lavagna.areaContenuto(scatole, riquadri)
         areaLavagnaCache = nuova
         areaLavagnaVersione = p.versione
@@ -344,6 +357,7 @@ class FoglioView(context: Context) : View(context) {
     /** Porta al centro dello spazio visibile il punto ([x], [y]) della tela della lavagna (dalla mini-mappa). */
     fun vaiAlPunto(x: Float, y: Float) {
         if (!lavagna || width == 0 || height == 0) return
+        annullaAnimVai()
         val disponibile = (height - spazioSopra - spazioSotto).toFloat()
         tx = width / 2f - x * scala
         ty = spazioSopra + disponibile / 2f - y * scala
@@ -356,12 +370,47 @@ class FoglioView(context: Context) : View(context) {
         (spazioSopra + (height - spazioSopra - spazioSotto) / 2f - ty) / scala,
     )
 
-    /** Porta al centro il punto ([x], [y]) della tela; se si e' molto lontani, avvicina a una scala leggibile. */
+    /** Converte un punto dello schermo ([x], [y]) in coordinate della tela della lavagna. */
+    fun puntoSchermoInTela(x: Float, y: Float): FloatArray = floatArrayOf((x - tx) / scala, (y - ty) / scala)
+
+    private var animVaiSegnalibro: ValueAnimator? = null
+
+    private fun annullaAnimVai() {
+        animVaiSegnalibro?.cancel()
+        animVaiSegnalibro = null
+    }
+
+    /** Porta al centro il punto ([x], [y]) della tela con un movimento morbido; se si e' lontani, avvicina a una scala leggibile. */
     fun vaiAlSegnalibro(x: Float, y: Float) {
-        if (!lavagna) return
+        if (!lavagna || width == 0 || height == 0) return
         val minima = scalaAdatta() * 0.6f
         if (scala < minima) scala = minima.coerceIn(scalaMin(), scalaMax())
-        vaiAlPunto(x, y)
+        annullaAnimVai()
+        val disponibile = (height - spazioSopra - spazioSotto).toFloat()
+        val tx1 = width / 2f - x * scala
+        val ty1 = spazioSopra + disponibile / 2f - y * scala
+        val tx0 = tx; val ty0 = ty
+        if (abs(tx1 - tx0) < 0.5f && abs(ty1 - ty0) < 0.5f) { vaiAlPunto(x, y); return }
+        pizzicando = true
+        animVaiSegnalibro = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280
+            interpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
+            addUpdateListener {
+                val f = it.animatedValue as Float
+                tx = tx0 + (tx1 - tx0) * f
+                ty = ty0 + (ty1 - ty0) * f
+                invalidate()
+                alMovimento?.invoke()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    animVaiSegnalibro = null
+                    if (pizzicando) pizzicando = false
+                }
+                override fun onAnimationCancel(animation: Animator) { animVaiSegnalibro = null }
+            })
+            start()
+        }
     }
 
     /** Contenuto e porzione visibile della lavagna, per la mini-mappa; null se la nota non e' una lavagna. */
@@ -401,6 +450,7 @@ class FoglioView(context: Context) : View(context) {
     }
 
     fun trasla(dx: Float, dy: Float) {
+        annullaAnimVai()
         tx += dx; ty += dy
         limita()
         invalidate()
@@ -409,6 +459,7 @@ class FoglioView(context: Context) : View(context) {
     }
 
     fun zoom(fattore: Float, fx: Float, fy: Float, spostaX: Float = 0f, spostaY: Float = 0f) {
+        annullaAnimVai()
         val nuova = (scala * fattore).coerceIn(scalaMin(), scalaMax())
         val f = nuova / scala
         // Il centro e lo spostamento arrivano dal contenitore dell'intera doppia pagina:
@@ -430,6 +481,7 @@ class FoglioView(context: Context) : View(context) {
     }
 
     fun impostaVista(s: Float, x: Float, y: Float) {
+        annullaAnimVai()
         scala = s.coerceIn(scalaMin(), scalaMax()); tx = x; ty = y
         limita(); invalidate(); alMovimento?.invoke()
         alleaMovimento()
@@ -805,12 +857,13 @@ class FoglioView(context: Context) : View(context) {
         canvas.drawColor(carta)
         disegnaSfondoLavagna(canvas, Lavagna.sfondoValido(p?.pagina?.sfondo ?: Sfondo.PUNTINI))
         if (mostraRiquadroA4) disegnaRiquadroA4(canvas, carta)
-        if (p == null || !p.caricata) return
+        if (p == null || !p.caricata) { disegnaSegnalibri(canvas); return }
         val finestra = floatArrayOf(-tx / scala, -ty / scala, (width - tx) / scala, (height - ty) / scala)
         // Durante il pizzico la scala cambia a ogni fotogramma: si disegna direttamente e la cache
         // si rifa' una volta sola quando le dita si fermano.
         if (pizzicando || !canvas.isHardwareAccelerated) {
             disegnaContenutoDiretto(canvas, p, finestra)
+            disegnaSegnalibri(canvas)
             return
         }
         val c = cacheLavagna ?: CacheLavagna(RenderNode("lavagna")).also { cacheLavagna = it }
@@ -841,6 +894,31 @@ class FoglioView(context: Context) : View(context) {
         canvas.translate(tx + c.sinistra * c.scala, ty + c.alto * c.scala)
         canvas.drawRenderNode(c.nodo)
         canvas.restoreToCount(salvato)
+        disegnaSegnalibri(canvas)
+    }
+
+    /** Disegna sulla tela i segnalibri: un segno colorato con il nome accanto. */
+    private fun disegnaSegnalibri(canvas: Canvas) {
+        if (segnalibri.isEmpty()) return
+        val r = 7f * densita
+        val alto = 10f * densita
+        val pad = 5f * densita
+        pSegnalibro.color = coloreAccento
+        pSegnalibroFondo.color = Color.argb(238, Color.red(coloreAccento), Color.green(coloreAccento), Color.blue(coloreAccento))
+        pSegnalibroTesto.color = Color.rgb(30, 30, 30)
+        for (b in segnalibri) {
+            val x = tx + b.x * scala
+            val y = ty + b.y * scala
+            if (x < -200 * densita || x > width + 200 * densita || y < -60 * densita || y > height + 60 * densita) continue
+            canvas.drawCircle(x, y, r + 2f * densita, pSegnalibroBordo)
+            canvas.drawCircle(x, y, r, pSegnalibro)
+            val nome = if (b.nome.length > 26) b.nome.take(25) + "…" else b.nome
+            val w = pSegnalibroTesto.measureText(nome)
+            val sinistra = x + r + 5f * densita
+            rSegnalibro.set(sinistra, y - alto, sinistra + w + 2 * pad, y + alto)
+            canvas.drawRoundRect(rSegnalibro, 6f * densita, 6f * densita, pSegnalibroFondo)
+            canvas.drawText(nome, sinistra + pad, y + pSegnalibroTesto.textSize * 0.36f, pSegnalibroTesto)
+        }
     }
 
     /** Sfondo della lavagna, allineato alla tela: puntini, righe, quadretti o niente. */
