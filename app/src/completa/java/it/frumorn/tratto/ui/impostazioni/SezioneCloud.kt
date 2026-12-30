@@ -21,6 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.R
@@ -48,6 +51,7 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
     val noteLocali by stato.archivio.note.collectAsState()
     var datiBackup by remember { mutableStateOf<DatiBackup?>(null) }
     var fase by remember { mutableStateOf(FaseRipristino.SCELTA) }
+    var ancoraRipristino by remember { mutableStateOf(Rect.Zero) }
 
     fun avviso(t: String) = Toast.makeText(context, t, Toast.LENGTH_LONG).show()
 
@@ -103,7 +107,9 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
                         .onFailure { avviso(it.message ?: "Non riesco a leggere il backup su Drive") }
                     impostaLavoro(null)
                 }
-            }, enabled = !drive.inCorso && lavoro == null) { Text("Ripristina da Drive") }
+            }, enabled = !drive.inCorso && lavoro == null,
+                modifier = Modifier.onGloballyPositioned { ancoraRipristino = it.boundsInRoot() },
+            ) { Text("Ripristina da Drive") }
         }
     }
     if (drive.account != null) {
@@ -122,6 +128,7 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
     }
     DialoghiRipristino(
         info = datiBackup,
+        ancora = ancoraRipristino,
         noteLocali = noteLocali.size,
         fase = fase,
         onFase = { fase = it },

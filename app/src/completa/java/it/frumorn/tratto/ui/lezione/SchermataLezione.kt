@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import it.frumorn.tratto.lezione.Annotazione
@@ -80,7 +81,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -142,6 +142,8 @@ import it.frumorn.tratto.lezione.BloccoVisibile
 import it.frumorn.tratto.lezione.SessioneLezione
 import it.frumorn.tratto.lezione.sessioneLezione
 import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.ui.DialogoAncorato
+import it.frumorn.tratto.ui.IndietroPredittivo
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
@@ -221,10 +223,6 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
     }
     LaunchedEffect(s.attesa != null) { if (s.attesa != null) chiediAperto = false }
     LaunchedEffect(s.lezione?.id) { if (s.lezione != null) chiediAperto = false }
-    BackHandler(enabled = !incorporata || !elenco) {
-        if (chiediAperto && !elenco) chiediAperto = false
-        else if (elenco) elenco = false else if (incorporata) vaiAElenco() else stato.schermata = Schermata.Libreria
-    }
 
     val colori = LocalTrattoColors.current
     // Un esercizio scritto a mano in una nota, mandato qui con "Spiega" dalla selezione col lazo.
@@ -238,7 +236,17 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
     val sfondoPannello = MaterialTheme.colorScheme.surfaceContainerHigh
     LaunchedEffect(colori, s.pad, sfondoPannello) { s.pad.applicaColori(colori.paper.toArgb(), sfondoPannello.toArgb(), colori.paperLine.toArgb()) }
 
-    Box(if (incorporata) Modifier.fillMaxSize() else Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // Indietro predittivo: segue il dito, poi chiude Chiedi, l'elenco o la lezione.
+    IndietroPredittivo(
+        attivo = !incorporata || !elenco,
+        onIndietro = {
+            if (chiediAperto && !elenco) chiediAperto = false
+            else if (elenco) elenco = false
+            else if (incorporata) vaiAElenco()
+            else stato.schermata = Schermata.Libreria
+        },
+        modifier = if (incorporata) Modifier.fillMaxSize() else Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+    ) {
         BoxWithConstraints(
             if (incorporata) Modifier.fillMaxSize().imePadding().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)
             else Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
@@ -298,13 +306,25 @@ fun SchermataLezione(stato: StatoApp, incorporata: Boolean = false) {
                 }
             }
         }
-        if (elenco) ElencoLezioni(s, incorporato = incorporata, nRipasso = nDaRivedere, onRipasso = { inRipasso = true }, onChiudi = { elenco = false }, onNuova = { s.svuota(); elenco = false })
+        AnimatedVisibility(
+            visible = elenco,
+            enter = fadeIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) + slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 12 },
+            exit = fadeOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)),
+        ) {
+            ElencoLezioni(s, incorporato = incorporata, nRipasso = nDaRivedere, onRipasso = { inRipasso = true }, onChiudi = { elenco = false }, onNuova = { s.svuota(); elenco = false })
+        }
         Soglia(
             visibile = mostraSoglia,
             onFine = { mostraSoglia = false },
             modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 10.dp),
         )
-        if (inRipasso) SchermataRipasso(ripasso, s.salvate, onChiudi = { inRipasso = false })
+        AnimatedVisibility(
+            visible = inRipasso,
+            enter = fadeIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)),
+            exit = fadeOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)),
+        ) {
+            SchermataRipasso(ripasso, s.salvate, onChiudi = { inRipasso = false })
+        }
         if (s.chiediDove) DialogNotebook(s)
         s.quiz?.let { QuizUi(s, it) }
     }
@@ -523,7 +543,10 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
                             )
                             TextButton(onClick = s::apriCollocata) { Text("Apri la nota") }
                         }
-                        else -> OutlinedButton(onClick = s::chiediNotebook) {
+                        else -> OutlinedButton(
+                            onClick = { s.chiediNotebook() },
+                            modifier = Modifier.onGloballyPositioned { s.ancoraChiediDove = it.boundsInRoot() },
+                        ) {
                             Icona(R.drawable.ic_folder, null, dimensione = 20.dp)
                             Spacer(Modifier.width(8.dp))
                             Text("Metti in un notebook")
@@ -799,6 +822,7 @@ private fun SpuntiLezione(s: SessioneLezione, modifier: Modifier = Modifier) {
 private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: Int, onRipasso: () -> Unit, onChiudi: () -> Unit, onNuova: () -> Unit) {
     val formato = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
     var lezioneDaEliminare by remember { mutableStateOf<Lezione?>(null) }
+    var ancoraElimina by remember { mutableStateOf(Rect.Zero) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(if (incorporato) Modifier.fillMaxSize() else Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             if (incorporato) {
@@ -867,27 +891,24 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        BottoneIcona(R.drawable.ic_delete, "Elimina") { lezioneDaEliminare = l }
+                        var rettangolo by remember(l.id) { mutableStateOf(Rect.Zero) }
+                        BottoneIcona(R.drawable.ic_delete, "Elimina", modifier = Modifier.onGloballyPositioned { rettangolo = it.boundsInRoot() }) { ancoraElimina = rettangolo; lezioneDaEliminare = l }
                     }
                 }
             }
             lezioneDaEliminare?.let { daEliminare ->
-                AlertDialog(
-                    onDismissRequest = { lezioneDaEliminare = null },
-                    title = { Text("Eliminare la lezione?") },
-                    text = {
-                        Text("«${daEliminare.titolo}» verrà rimossa dall'archivio. Le note già create da questa lezione resteranno nella libreria.")
-                    },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            s.elimina(daEliminare)
-                            lezioneDaEliminare = null
-                        }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { lezioneDaEliminare = null }) { Text("Annulla") }
-                    },
-                )
+                DialogoAncorato(ancora = ancoraElimina, onChiudi = { lezioneDaEliminare = null }) {
+                    Column(Modifier.padding(20.dp)) {
+                        Text("Eliminare la lezione?", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(6.dp))
+                        Text("«${daEliminare.titolo}» verrà rimossa dall'archivio. Le note già create da questa lezione resteranno nella libreria.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { lezioneDaEliminare = null }) { Text("Annulla") }
+                            TextButton(onClick = { s.elimina(daEliminare); lezioneDaEliminare = null }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
             }
         }
     }
@@ -899,10 +920,11 @@ private fun DialogNotebook(s: SessioneLezione) {
     val cartelle by s.cartelle.collectAsState()
     var nuovo by remember { mutableStateOf(false) }
     var nome by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = { if (nuovo) nuovo = false else s.annullaDove() },
-        title = { Text("In quale notebook la metto?") },
-        text = {
+    val ancoraggio = if (s.ancoraChiediDove == Rect.Zero) Rect(240f, 120f, 241f, 121f) else s.ancoraChiediDove
+    DialogoAncorato(ancora = ancoraggio, onChiudi = { if (nuovo) nuovo = false else s.annullaDove() }) {
+        Column(Modifier.padding(20.dp)) {
+            Text("In quale notebook la metto?", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(10.dp))
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (nuovo) {
                     OutlinedTextField(
@@ -925,14 +947,13 @@ private fun DialogNotebook(s: SessioneLezione) {
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (nuovo) TextButton(enabled = nome.isNotBlank(), onClick = { s.mettiInNuovo(nome) }) { Text("Crea e metti qui") }
-        },
-        dismissButton = {
-            TextButton(onClick = { if (nuovo) nuovo = false else s.annullaDove() }) { Text(if (nuovo) "Indietro" else "Non adesso") }
-        },
-    )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { if (nuovo) nuovo = false else s.annullaDove() }) { Text(if (nuovo) "Indietro" else "Non adesso") }
+                if (nuovo) TextButton(enabled = nome.isNotBlank(), onClick = { s.mettiInNuovo(nome) }) { Text("Crea e metti qui") }
+            }
+        }
+    }
 }
 
 /** Sotto la lavagna: rispiega, ripasso, PDF. */

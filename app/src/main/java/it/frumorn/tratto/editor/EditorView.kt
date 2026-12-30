@@ -112,8 +112,8 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
     var alPressioneLunga: ((Float, Float) -> Unit)? = null
     /** Si apre (il campo) o si chiude (null) la modifica di una casella di testo. */
     var alCampoTesto: ((CampoTesto?) -> Unit)? = null
-    /** Tocco su un collegamento PDF: pagina PDF e coordinate in punti. */
-    var alToccaLink: ((Int, Float, Float) -> Unit)? = null
+    /** Tocco su un collegamento PDF: pagina PDF e coordinate in punti; poi il punto toccato sullo schermo. */
+    var alToccaLink: ((Int, Float, Float, Float, Float) -> Unit)? = null
     /** Tocco sulla lavagna con lo strumento Segnalibro: coordinate dello schermo. */
     var alToccaSegnalibro: ((Float, Float) -> Unit)? = null
 
@@ -390,7 +390,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
     private fun toccaLinkPdf(x: Float, y: Float) {
         val (indice, punto) = puntoPagina(x, y) ?: return
         val pdfPagina = documento?.pagine?.getOrNull(indice)?.pagina?.pdfPagina ?: -1
-        if (pdfPagina >= 0) alToccaLink?.invoke(pdfPagina, punto.x, punto.y)
+        if (pdfPagina >= 0) alToccaLink?.invoke(pdfPagina, punto.x, punto.y, x, y)
     }
 
     // ---------------------------------------------------------------- inchiostro

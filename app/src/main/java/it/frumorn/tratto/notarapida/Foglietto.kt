@@ -1,7 +1,7 @@
 package it.frumorn.tratto.notarapida
 
 import android.graphics.RectF
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -48,6 +48,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +88,8 @@ import it.frumorn.tratto.ui.premibile
 import it.frumorn.tratto.ui.theme.Eyebrow
 import it.frumorn.tratto.ui.theme.LocalTrattoColors
 import it.frumorn.tratto.ui.theme.TrattoMotion
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
  * Velo sopra l'app sottostante e, al centro, il foglietto: barra compatta degli strumenti e sotto
@@ -117,8 +120,20 @@ fun Foglietto(
     var pannello by remember { mutableStateOf(false) }
     var ancoraColore by remember { mutableStateOf<Rect?>(null) }
 
-    BackHandler(enabled = !inUscita && pannello) { pannello = false }
-    BackHandler(enabled = !inUscita && !pannello) { onChiudi() }
+    // Indietro predittivo: il foglietto si ritira seguendo il dito, poi chiude il pannello o la nota rapida.
+    val arretramento = remember { Animatable(0f) }
+    val ambitoIndietro = rememberCoroutineScope()
+    PredictiveBackHandler(enabled = !inUscita) { eventi ->
+        try {
+            eventi.collect { arretramento.snapTo(it.progress) }
+            val chiudiPannello = pannello
+            arretramento.snapTo(0f)
+            if (chiudiPannello) pannello = false else onChiudi()
+        } catch (annullato: CancellationException) {
+            ambitoIndietro.launch { arretramento.animateTo(0f, tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) }
+            throw annullato
+        }
+    }
 
     val velo = MaterialTheme.colorScheme.scrim
 
@@ -161,10 +176,11 @@ fun Foglietto(
         // entra o esce, e la superficie di scrittura non sta dentro la forma arrotondata: sfondo e
         // ombra sono un riquadro a parte, dietro.
         val p = comparsa.value.coerceIn(0f, 1f)
-        val animazione = if (p >= 1f) Modifier else Modifier.graphicsLayer {
-            val scala = 0.9f + 0.1f * p
+        val retro = arretramento.value.coerceIn(0f, 1f)
+        val animazione = if (p >= 1f && retro <= 0f) Modifier else Modifier.graphicsLayer {
+            val scala = (0.9f + 0.1f * p) * (1f - 0.06f * retro)
             scaleX = scala; scaleY = scala
-            alpha = p
+            alpha = p * (1f - 0.25f * retro)
             translationY = (1f - p) * 24.dp.toPx()
         }
         Box(

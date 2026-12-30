@@ -102,6 +102,8 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     val cartelle get() = stato.archivio.cartelle
     var chiediDove by mutableStateOf(false)
         private set
+    /** Rettangolo del pulsante «Metti in un notebook»: il pannello nasce da li'. */
+    var ancoraChiediDove by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
     var inSalvataggio by mutableStateOf(false)
         private set
     var collocata by mutableStateOf<NotaInfo?>(null)

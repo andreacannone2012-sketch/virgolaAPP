@@ -60,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -70,6 +71,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import it.frumorn.tratto.R
 import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.ui.DialogoAncorato
 import it.frumorn.tratto.ui.libri.ui.IconaAzioneLibro
 import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.Dispatchers
@@ -81,34 +83,19 @@ import kotlinx.coroutines.withContext
  * i segnalibri e le pagine su cui hai scritto o sottolineato. Toccando una pagina si va a quella.
  */
 @Composable
-fun SfogliaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
+fun SfogliaLibro(s: SessioneEditor, ancora: Rect, onChiudi: () -> Unit) {
     var scheda by remember { mutableIntStateOf(0) }
     val capitoli by produceState<List<SessioneEditor.Capitolo>?>(null) { value = s.capitoli() }
-    // Apertura e chiusura animate: il Dialog resta montato finche' l'uscita non e' finita.
-    // Solo allora si avvisa il chiamante, cosi' non restano finestre vuote ne' ritardi fissi.
-    val visibilita = remember { MutableTransitionState(false).apply { targetState = true } }
-    val chiudi: () -> Unit = { visibilita.targetState = false }
-    LaunchedEffect(visibilita.currentState, visibilita.targetState) {
-        if (!visibilita.currentState && !visibilita.targetState) onChiudi()
-    }
-    val vai = { p: Int -> s.vaiALibro(p); chiudi() }
+    val vai = { p: Int -> s.vaiALibro(p); onChiudi() }
 
-    // Appena l'uscita e' finita il Dialog viene tolto: nessuna finestra vuota resta aperta.
-    if (visibilita.currentState || visibilita.targetState) {
-    Dialog(onDismissRequest = chiudi, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        AnimatedVisibility(
-            visibleState = visibilita,
-            enter = fadeIn(tween(200)) + scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.94f),
-            exit = fadeOut(tween(TrattoMotion.EXIT_MS)) + androidx.compose.animation.scaleOut(tween(TrattoMotion.EXIT_MS), targetScale = 0.97f),
-        ) {
-        Surface(
-            // Su un tablet il pannello non si allarga per tutta la larghezza dello schermo.
-            modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth(0.96f).fillMaxHeight(0.9f),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(Modifier.fillMaxSize().padding(16.dp)) {
+    DialogoAncorato(
+        ancora = ancora,
+        onChiudi = onChiudi,
+        larghezzaMassima = 760.dp,
+        forma = RoundedCornerShape(24.dp),
+        colore = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(16.dp)) {
                 // Le schede vanno a capo se lo spazio non basta (schermi stretti o caratteri ingranditi).
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -139,11 +126,7 @@ fun SfogliaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
                         else -> Segni(s, vai)
                     }
                 }
-            }
         }
-        }
-        }
-    }
     }
 }
 

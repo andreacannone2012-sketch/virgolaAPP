@@ -148,7 +148,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         private set
     var linkInAttesa by mutableStateOf<android.net.Uri?>(null)
     var contenutoQrInAttesa by mutableStateOf<String?>(null)
-        private set
+    /** Punto dello schermo toccato per il collegamento o il QR: il pannello nasce da li'. */
+    var puntoCollegamento by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+    /** Rettangolo del numero di pagina toccato: «Vai a pagina» nasce da li'. */
+    var ancoraVaiPagina by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
 
     /** L'oggetto (immagine o casella di testo) selezionato con un tocco, per la sua barra. */
     var oggetto by mutableStateOf<it.frumorn.tratto.data.Oggetto?>(null)
@@ -217,7 +220,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             }
         }
         vista.alPressioneLunga = { x, y -> menuContestuale = androidx.compose.ui.geometry.Offset(x, y) }
-        vista.alToccaLink = { paginaPdf, x, y -> toccaCollegamentoPdf(paginaPdf, x, y) }
+        vista.alToccaLink = { paginaPdf, x, y, schermoX, schermoY -> toccaCollegamentoPdf(paginaPdf, x, y, schermoX, schermoY) }
         vista.alToccaSegnalibro = { x, y ->
             if (lavagna) {
                 val p = vista.foglio.puntoSchermoInTela(x, y)
@@ -279,7 +282,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     /** Apre un link PDF, un URL scritto nella pagina o un QR toccato con lo strumento Mano/Link. */
-    private fun toccaCollegamentoPdf(paginaPdf: Int, x: Float, y: Float) {
+    private fun toccaCollegamentoPdf(paginaPdf: Int, x: Float, y: Float, schermoX: Float, schermoY: Float) {
+        // Il pannello del collegamento nasce dal punto toccato sullo schermo.
+        puntoCollegamento = androidx.compose.ui.geometry.Offset(schermoX, schermoY)
         val motore = pdf
         if (motore != null) {
             usaCollegamentoPdf(motore, paginaPdf, x, y, chiudiDopo = null)
@@ -383,21 +388,23 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         }
     }
 
-    fun annullaLinkEsterno() { linkInAttesa = null }
+    fun annullaLinkEsterno() { linkInAttesa = null; puntoCollegamento = null }
 
-    fun chiudiContenutoQr() { contenutoQrInAttesa = null }
+    fun chiudiContenutoQr() { contenutoQrInAttesa = null; puntoCollegamento = null }
 
     fun copiaContenutoQr() {
         val testo = contenutoQrInAttesa ?: return
         val appunti = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         appunti?.setPrimaryClip(ClipData.newPlainText("Contenuto QR", testo))
         contenutoQrInAttesa = null
+        puntoCollegamento = null
         android.widget.Toast.makeText(context, "Contenuto QR copiato", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     fun apriLinkEsterno() {
         val uri = linkInAttesa ?: return
         linkInAttesa = null
+        puntoCollegamento = null
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure {
@@ -548,7 +555,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         // Senza questo, quello che si scrive in questa vista non verrebbe salvato fino alla chiusura.
         v.alTratto = if (perAppunti) ({ alCambioAppunti() }) else ({ aggiornaStato(); programmaSalvataggio() })
         if (Trascrittore.DISPONIBILE) v.alDoppioTocco = { p, tratti, ids, box -> convertiInTesto(v, p, tratti, ids, box) }
-        if (!perAppunti) v.alToccaLink = { paginaPdf, x, y -> toccaCollegamentoPdf(paginaPdf, x, y) }
+        if (!perAppunti) v.alToccaLink = { paginaPdf, x, y, schermoX, schermoY -> toccaCollegamentoPdf(paginaPdf, x, y, schermoX, schermoY) }
         v.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(v, p, nuovi) else calcola(v, p, nuovi) }
         v.alPennaGiu = { suggerimento.nascondi(); autoLavoro?.cancel() }
         if (!perAppunti) v.alMovimento = { programmaSalvataggioVistaLibro() }

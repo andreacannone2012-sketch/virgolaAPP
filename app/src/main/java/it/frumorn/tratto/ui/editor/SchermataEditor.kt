@@ -133,6 +133,7 @@ import it.frumorn.tratto.editor.Strumento
 import it.frumorn.tratto.ink.Pennelli
 import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.ui.DialogoAncorato
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.PannelloAncorato
 import it.frumorn.tratto.ui.Schermata
@@ -187,6 +188,7 @@ fun SharedTransitionScope.SchermataEditor(
     var coloriSelezione by remember { mutableStateOf(false) }
     var ancoraColoriSelezione by remember { mutableStateOf<Rect?>(null) }
     var ancoraTrascrizione by remember { mutableStateOf<Rect?>(null) }
+    var ancoraAiuto by remember { mutableStateOf<Rect?>(null) }
     LaunchedEffect(sessione.selezione) { if (!sessione.selezione) coloriSelezione = false }
     val forma = MaterialTheme.shapes.extraLarge
     val scegliImmagine = rememberSceltaImmagine(sessione)
@@ -275,6 +277,7 @@ fun SharedTransitionScope.SchermataEditor(
                     if (ancora != null) ancoraColoriSelezione = ancora
                 },
                 onTrascriviAnchor = { ancoraTrascrizione = it },
+                onChiediAnchor = { ancoraAiuto = it },
             )
         }
 
@@ -320,6 +323,23 @@ fun SharedTransitionScope.SchermataEditor(
                     DisposableEffect(Unit) { onDispose { maschere.remove("trascrizione") } }
                     PannelloAncorato(ancora, larghezzaMassima = 560.dp, onChiudi = { sessione.chiudiTrascrizione() }) { pannelloModifier ->
                         PannelloTrascrizione(stato, sessione, pannelloModifier.maschera("trascrizione"))
+                    }
+                }
+            }
+        }
+
+        // «Chiedi su questa selezione»: nasce dal comando Chiedi della barra del lazo.
+        if (sessione.aiuto != null) {
+            ancoraAiuto?.let { ancora ->
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = true,
+                    modifier = Modifier.fillMaxSize(),
+                    enter = scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeIn(tween(160)),
+                    exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.98f, transformOrigin = TransformOrigin(0.5f, 1f)) + fadeOut(tween(TrattoMotion.EXIT_MS)),
+                ) {
+                    DisposableEffect(Unit) { onDispose { maschere.remove("aiuto") } }
+                    PannelloAncorato(ancora, larghezzaMassima = 460.dp, onChiudi = { sessione.chiudiAiuto() }) { pannelloModifier ->
+                        PannelloAiuto(sessione, pannelloModifier.maschera("aiuto"))
                     }
                 }
             }
@@ -406,31 +426,42 @@ fun SharedTransitionScope.SchermataEditor(
             )
         }
 
+        // I pannelli di collegamento e QR nascono dal punto toccato sulla pagina.
+        fun ancoraPunto(): Rect {
+            val p = sessione.puntoCollegamento ?: Offset.Zero
+            return Rect(p.x - 1f, p.y - 1f, p.x + 1f, p.y + 1f)
+        }
         sessione.linkInAttesa?.let { uri ->
-            AlertDialog(
-                onDismissRequest = { sessione.annullaLinkEsterno() },
-                title = { Text("Aprire il collegamento?") },
-                text = { Text(uri.host ?: uri.toString()) },
-                confirmButton = { TextButton(onClick = { sessione.apriLinkEsterno() }) { Text("Apri") } },
-                dismissButton = { TextButton(onClick = { sessione.annullaLinkEsterno() }) { Text("Annulla") } },
-            )
+            DialogoAncorato(ancoraPunto(), onChiudi = { sessione.annullaLinkEsterno() }) {
+                Column(Modifier.padding(20.dp)) {
+                    Text("Aprire il collegamento?", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(uri.host ?: uri.toString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { sessione.annullaLinkEsterno() }) { Text("Annulla") }
+                        TextButton(onClick = { sessione.apriLinkEsterno() }) { Text("Apri") }
+                    }
+                }
+            }
         }
         sessione.contenutoQrInAttesa?.let { contenuto ->
-            AlertDialog(
-                onDismissRequest = { sessione.chiudiContenutoQr() },
-                title = { Text("Contenuto del codice QR") },
-                text = { Text(contenuto) },
-                confirmButton = {
-                    TextButton(onClick = { sessione.copiaContenutoQr() }) { Text("Copia") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { sessione.chiudiContenutoQr() }) { Text("Chiudi") }
-                },
-            )
+            DialogoAncorato(ancoraPunto(), onChiudi = { sessione.chiudiContenutoQr() }) {
+                Column(Modifier.padding(20.dp)) {
+                    Text("Contenuto del codice QR", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(contenuto, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { sessione.chiudiContenutoQr() }) { Text("Chiudi") }
+                        TextButton(onClick = { sessione.copiaContenutoQr() }) { Text("Copia") }
+                    }
+                }
+            }
         }
-        // «Vai a pagina» sta nella schermata principale: la tastiera non lo copre.
+        // «Vai a pagina» nasce dal numero di pagina toccato nella barra del libro.
         sessione.vaiPagina?.let { pg ->
-            DialogVai(sessione, pg) { sessione.vaiPagina = null }
+            DialogVai(sessione, pg, sessione.ancoraVaiPagina) { sessione.vaiPagina = null }
         }
         MenuContestuale(sessione, scegliImmagine)
     }
@@ -465,16 +496,25 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
     var menu by remember { mutableStateOf(false) }
     var pannelloPagine by remember { mutableStateOf(false) }
     var sottomenu by remember { mutableIntStateOf(0) }
-    if (pannelloPagine) PannelloPagine(s) { pannelloPagine = false }
+    // I pannelli e le conferme nascono dai pulsanti che li aprono.
+    var ancoraAltro by remember { mutableStateOf(Rect.Zero) }
+    var rettangoloElimina by remember { mutableStateOf(Rect.Zero) }
+    var ancoraConferma by remember { mutableStateOf(Rect.Zero) }
+    if (pannelloPagine) PannelloPagine(s, ancoraAltro) { pannelloPagine = false }
     var confermaEliminaPagina by remember { mutableStateOf(false) }
     if (confermaEliminaPagina) {
-        AlertDialog(
-            onDismissRequest = { confermaEliminaPagina = false },
-            title = { Text("Eliminare la pagina ${s.pagina + 1}?") },
-            text = { Text("Se cambi idea puoi recuperarla con Annulla.") },
-            confirmButton = { TextButton({ s.eliminaPagina(); confermaEliminaPagina = false }) { Text("Elimina", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ confermaEliminaPagina = false }) { Text("Annulla") } },
-        )
+        DialogoAncorato(ancoraConferma, onChiudi = { confermaEliminaPagina = false }) {
+            Column(Modifier.padding(20.dp)) {
+                Text("Eliminare la pagina ${s.pagina + 1}?", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Text("Se cambi idea puoi recuperarla con Annulla.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton({ confermaEliminaPagina = false }) { Text("Annulla") }
+                    TextButton({ s.eliminaPagina(); confermaEliminaPagina = false }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        }
     }
     var inCorso by remember { mutableStateOf(false) }
     fun esporta(azione: suspend (it.frumorn.tratto.data.NotaInfo) -> Unit) {
@@ -565,15 +605,15 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                     Spacer(Modifier.width(8.dp))
                     GruppoBarra {
                         BottoneIcona(R.drawable.ic_note_add, "Aggiungi pagina") { s.aggiungiPagina() }
-                        BottoneIcona(R.drawable.ic_delete, "Elimina pagina", attivo = s.pagine > 1) {
+                        BottoneIcona(R.drawable.ic_delete, "Elimina pagina", modifier = Modifier.onGloballyPositioned { rettangoloElimina = it.boundsInRoot() }, attivo = s.pagine > 1) {
                             // Una pagina vuota se ne va subito; se c'e' qualcosa si chiede (si puo' comunque annullare).
-                            if (s.paginaVuota()) s.eliminaPagina() else confermaEliminaPagina = true
+                            if (s.paginaVuota()) s.eliminaPagina() else { ancoraConferma = rettangoloElimina; confermaEliminaPagina = true }
                         }
                     }
                 }
                 Spacer(Modifier.width(8.dp))
                 GruppoBarra { Box {
-                    BottoneIcona(R.drawable.ic_more_vert, "Altro") { sottomenu = 0; menu = true }
+                    BottoneIcona(R.drawable.ic_more_vert, "Altro", modifier = Modifier.onGloballyPositioned { ancoraAltro = it.boundsInRoot() }) { sottomenu = 0; menu = true }
                     DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.medium) {
                         when (sottomenu) {
                             1 -> {
@@ -682,7 +722,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                     DropdownMenuItem(text = { Text("Elimina questa pagina") }, enabled = s.pagine > 1,
                                         leadingIcon = { Icona(R.drawable.ic_delete, null) }, onClick = {
                                             menu = false
-                                            if (s.paginaVuota()) s.eliminaPagina() else confermaEliminaPagina = true
+                                            if (s.paginaVuota()) s.eliminaPagina() else { ancoraConferma = ancoraAltro; confermaEliminaPagina = true }
                                         })
                                 }
                             }
@@ -1086,6 +1126,7 @@ private fun BarraSelezione(
     coloriAperti: Boolean,
     onColori: (Boolean, Rect?) -> Unit,
     onTrascriviAnchor: (Rect) -> Unit,
+    onChiediAnchor: (Rect) -> Unit,
 ) {
     var ancoraColore by remember { mutableStateOf<Rect?>(null) }
     var condividiAperto by remember { mutableStateOf(false) }
@@ -1101,7 +1142,7 @@ private fun BarraSelezione(
         }
         if (Lezioni.DISPONIBILE) {
             // Nel libro la risposta resta a lato della pagina; fuori dal libro si apre la lezione.
-            if (s.libro) AzioneSelezione(R.drawable.ic_auto_stories, "Chiedi") { s.apriAiutoSelezione() }
+            if (s.libro) AzioneSelezione(R.drawable.ic_auto_stories, "Chiedi", modifier = Modifier.onGloballyPositioned { onChiediAnchor(it.boundsInRoot()) }) { s.apriAiutoSelezione() }
             else AzioneSelezione(R.drawable.ic_auto_stories, "Spiega") { s.spiegaSelezione() }
         }
         // Nella lavagna si puo' condividere solo cio' che e' stato preso col lazo.

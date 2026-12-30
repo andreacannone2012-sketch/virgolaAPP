@@ -4,7 +4,10 @@ import it.frumorn.tratto.ui.lezione.SchermataLezione
 import it.frumorn.tratto.ui.impostazioni.Impostazioni
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.animation.core.animateFloatAsState
@@ -86,7 +89,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
@@ -138,6 +140,8 @@ import it.frumorn.tratto.data.Cestino
 import it.frumorn.tratto.data.OrdineNote
 import it.frumorn.tratto.data.NotaInfo
 import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.ui.DialogoAncorato
+import it.frumorn.tratto.ui.IndietroPredittivo
 import it.frumorn.tratto.editor.Anteprima
 import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.pdf.CopertinaPdf
@@ -183,6 +187,10 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     var selezionate by remember { mutableStateOf(emptySet<String>()) }
     var mostraNuovaCartella by remember { mutableStateOf(false) }
     var menuNuovo by remember { mutableStateOf(false) }
+    // I pannelli nascono dal controllo che li apre.
+    var ancoraCartella by remember { mutableStateOf(Rect.Zero) }
+    var ancoraNuovoNotebook by remember { mutableStateOf(Rect.Zero) }
+    var ancoraNuovaNota by remember { mutableStateOf(Rect.Zero) }
     val contestoLibreria = androidx.compose.ui.platform.LocalContext.current
     var rinominaCartella by remember { mutableStateOf<Cartella?>(null) }
     val importa = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) stato.importaPdf(uri) }
@@ -214,9 +222,15 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     val sezione = when (stato.schermata) { Schermata.Lezione -> 1; Schermata.Impostazioni -> 2; else -> 0 }
     // "Nuova nota" ha senso solo dove si crea una nota: nelle note sciolte e dentro un notebook.
     val puoCreare = sezione == 0 && (stato.filtro is Filtro.Tutte || stato.filtro is Filtro.InCartella)
-    BackHandler(enabled = sezione != 0) { stato.schermata = Schermata.Libreria }
-    BackHandler(enabled = sezione == 0 && selezionate.isEmpty() && stato.filtro !is Filtro.Tutte) { stato.filtro = Filtro.Tutte }
-    BackHandler(enabled = selezionate.isNotEmpty()) { selezionate = emptySet() }
+    // Indietro predittivo: prima la selezione, poi la sezione, poi il filtro.
+    val indietroAttivo = selezionate.isNotEmpty() || sezione != 0 || (sezione == 0 && stato.filtro !is Filtro.Tutte)
+    val azioneIndietro: () -> Unit = {
+        when {
+            selezionate.isNotEmpty() -> selezionate = emptySet()
+            sezione != 0 -> stato.schermata = Schermata.Libreria
+            stato.filtro !is Filtro.Tutte -> stato.filtro = Filtro.Tutte
+        }
+    }
     // Il fondo della griglia lascia spazio sia al pulsante "Nuova nota" sia alla barra di navigazione di sistema.
     val fondoGriglia = 120.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -269,7 +283,11 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         }
     }
     val rialzo by animateDpAsState(if (compatta) 8.dp else 0.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "rialzo")
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    IndietroPredittivo(
+        attivo = indietroAttivo,
+        onIndietro = azioneIndietro,
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+    ) {
       Column(Modifier.fillMaxSize()) {
         // Il quiz sta a tutto schermo: l'intestazione e le linguette spariscono, cosi' si capisce che e' una schermata a se'.
         if (!stato.quizAperto) Surface(
@@ -286,7 +304,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     onRipristina = { stato.ripristina(selezionate); selezionate = emptySet() },
                     onSvuota = { stato.svuotaCestino() },
                     onImporta = { importa.launch(arrayOf("application/pdf")) },
-                    onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { rinominaCartella = c } } }, compatta = compatta)
+                    onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { r: Rect -> ancoraCartella = r; rinominaCartella = c } } }, compatta = compatta)
         }
         AnimatedContent(
             targetState = chiaveVista,
@@ -321,15 +339,21 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
             if (stato.filtro is Filtro.Tutte && stato.ricerca.isBlank()) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "titolo-notebook", contentType = "titolo") { TitoloSezione("Notebook") }
                 items(cartelle, key = { "nb-" + it.id }, contentType = { "notebook" }) { c ->
+                    var rettangolo by remember(c.id) { mutableStateOf(Rect.Zero) }
                     SchedaNotebook(
                         stato, c, copertina = if (c.copertinaDisegnata) copertinePerCartella[c.id] else null,
                         quante = conteggiPerCartella[c.id] ?: 0, ingresso = ingresso,
                         onClick = { stato.filtro = Filtro.InCartella(c.id) },
-                        onLungo = { rinominaCartella = c },
-                        modifier = Modifier.animateItem(),
+                        onLungo = { ancoraCartella = rettangolo; rinominaCartella = c },
+                        modifier = Modifier.animateItem().onGloballyPositioned { rettangolo = it.boundsInRoot() },
                     )
                 }
-                item(key = "nuovo-notebook", contentType = "nuovo-notebook") { SchedaNuovoNotebook(ingresso, onClick = { mostraNuovaCartella = true }) }
+                item(key = "nuovo-notebook", contentType = "nuovo-notebook") {
+                    var rettangolo by remember { mutableStateOf(Rect.Zero) }
+                    Box(Modifier.onGloballyPositioned { rettangolo = it.boundsInRoot() }) {
+                        SchedaNuovoNotebook(ingresso, onClick = { ancoraNuovoNotebook = rettangolo; mostraNuovaCartella = true })
+                    }
+                }
             }
             // Il titolo della sezione sta gia' nell'intestazione: qui si ripete solo tra le note sciolte della home.
             if (stato.filtro is Filtro.Tutte && stato.ricerca.isBlank()) {
@@ -372,7 +396,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
             enter = scaleIn(spring(dampingRatio = 0.45f, stiffness = 300f), initialScale = 0.2f) + fadeIn(),
             exit = scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) + fadeOut(),
         ) {
-            Box {
+            Box(Modifier.onGloballyPositioned { ancoraNuovaNota = it.boundsInRoot() }) {
             Surface(
                 onClick = { stato.nuovaNota(origine = "nuova") },
                 interactionSource = interazione,
@@ -407,18 +431,19 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                 androidx.compose.material3.DropdownMenuItem(text = { Text("PDF") }, leadingIcon = { Icona(R.drawable.ic_picture_as_pdf, null, dimensione = 20.dp) },
                     onClick = { menuNuovo = false; importa.launch(arrayOf("application/pdf")) })
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Notebook") }, leadingIcon = { Icona(R.drawable.ic_folder, null, dimensione = 20.dp) },
-                    onClick = { menuNuovo = false; mostraNuovaCartella = true })
+                    onClick = { menuNuovo = false; ancoraNuovoNotebook = ancoraNuovaNota; mostraNuovaCartella = true })
             }
             }
         }
     }
 
     if (mostraNuovaCartella) SchermataNuovoNotebook(
+        ancora = ancoraNuovoNotebook,
         suggerito = "Notebook-${cartelle.size + 1}", sfondoIniziale = stato.preferenze.sfondoPredefinito,
         onChiudi = { mostraNuovaCartella = false },
     ) { nome, sfondo -> stato.nuovaCartella(nome, sfondo) }
     rinominaCartella?.let { c ->
-        DialogoCartella(c, onChiudi = { rinominaCartella = null }, onElimina = { stato.eliminaCartella(c.id) }, onCopertina = { stato.modificaCopertina(c.id) }, copertinaDisegnata = c.copertinaDisegnata, onCopertinaGenerata = { stato.inBackground { stato.archivio.usaCopertinaDisegnata(c.id, false) } }, onInAlto = { stato.inBackground { stato.archivio.cartellaInAlto(c.id) } }, onPdf = { stato.esportaNotebook(c) }) { nome -> stato.inBackground { stato.archivio.rinominaCartella(c.id, nome) } }
+        DialogoCartella(c, ancora = ancoraCartella, onChiudi = { rinominaCartella = null }, onElimina = { stato.eliminaCartella(c.id) }, onCopertina = { stato.modificaCopertina(c.id) }, copertinaDisegnata = c.copertinaDisegnata, onCopertinaGenerata = { stato.inBackground { stato.archivio.usaCopertinaDisegnata(c.id, false) } }, onInAlto = { stato.inBackground { stato.archivio.cartellaInAlto(c.id) } }, onPdf = { stato.esportaNotebook(c) }) { nome -> stato.inBackground { stato.archivio.rinominaCartella(c.id, nome) } }
     }
 }
 
@@ -436,7 +461,7 @@ private fun Intestazione(
     onRipristina: () -> Unit,
     onSvuota: () -> Unit,
     onImporta: () -> Unit,
-    onModificaNotebook: (() -> Unit)? = null,
+    onModificaNotebook: ((Rect) -> Unit)? = null,
     nPreferite: Int = 0,
     nCestino: Int = 0,
     compatta: Boolean = false,
@@ -576,8 +601,9 @@ private fun FilaLinguette(stato: StatoApp, sezione: Int, nPreferite: Int, nCesti
 
 /** Cerca, ordina e importa servono solo alle note: nelle altre sezioni la pillola si ritira. */
 @Composable
-private fun PillolaRicerca(stato: StatoApp, sezione: Int, onModificaNotebook: (() -> Unit)?, onImporta: () -> Unit, onSvuota: () -> Unit) {
+private fun PillolaRicerca(stato: StatoApp, sezione: Int, onModificaNotebook: ((Rect) -> Unit)?, onImporta: () -> Unit, onSvuota: () -> Unit) {
     var confermaSvuota by remember { mutableStateOf(false) }
+    var ancoraModifica by remember { mutableStateOf(Rect.Zero) }
     AnimatedVisibility(visible = sezione == 0, enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = 380f)) + fadeIn(), exit = scaleOut(tween(120)) + fadeOut(tween(100))) {
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -594,7 +620,7 @@ private fun PillolaRicerca(stato: StatoApp, sezione: Int, onModificaNotebook: ((
                         }
                     }
                 }
-                if (onModificaNotebook != null) BottoneIcona(R.drawable.ic_edit, "Modifica il notebook", onClick = onModificaNotebook)
+                if (onModificaNotebook != null) BottoneIcona(R.drawable.ic_edit, "Modifica il notebook", modifier = Modifier.onGloballyPositioned { ancoraModifica = it.boundsInRoot() }, onClick = { onModificaNotebook(ancoraModifica) })
                 // Nel cestino lo svuotamento e' una parola, non un'altra icona del cestino accanto alla linguetta.
                 if (stato.filtro == Filtro.Cestino) Box {
                     TextButton(onClick = { confermaSvuota = true }) { Text("Svuota", color = MaterialTheme.colorScheme.error) }
@@ -1019,58 +1045,52 @@ fun quando(ms: Long): String {
 }
 
 @Composable
-private fun DialogoCartella(cartella: Cartella?, onChiudi: () -> Unit, onElimina: (() -> Unit)? = null, onCopertina: (() -> Unit)? = null, copertinaDisegnata: Boolean = false, onCopertinaGenerata: (() -> Unit)? = null, onInAlto: (() -> Unit)? = null, onPdf: (() -> Unit)? = null, onConferma: (String) -> Unit) {
+private fun DialogoCartella(cartella: Cartella?, ancora: Rect, onChiudi: () -> Unit, onElimina: (() -> Unit)? = null, onCopertina: (() -> Unit)? = null, copertinaDisegnata: Boolean = false, onCopertinaGenerata: (() -> Unit)? = null, onInAlto: (() -> Unit)? = null, onPdf: (() -> Unit)? = null, onConferma: (String) -> Unit) {
     var nome by remember { mutableStateOf(cartella?.nome ?: "") }
     var confermaEliminazione by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = {
-            if (confermaEliminazione) confermaEliminazione = false else onChiudi()
-        },
-        title = {
+    DialogoAncorato(
+        ancora = ancora,
+        onChiudi = { if (confermaEliminazione) confermaEliminazione = false else onChiudi() },
+        larghezzaMassima = 420.dp,
+    ) {
+        Column(Modifier.padding(20.dp)) {
             Text(
                 when {
                     confermaEliminazione -> "Eliminare il notebook?"
                     cartella == null -> "Nuovo notebook"
                     else -> "Modifica notebook"
                 },
+                style = MaterialTheme.typography.titleMedium,
             )
-        },
-        text = {
+            Spacer(Modifier.height(10.dp))
             if (confermaEliminazione) {
-                Text("Il notebook verrà rimosso. Le note contenute resteranno nella libreria principale; la copertina del notebook verrà spostata nel cestino.")
+                Text(
+                    "Il notebook verrà rimosso. Le note contenute resteranno nella libreria principale; la copertina del notebook verrà spostata nel cestino.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             } else {
-                Column {
-                    OutlinedTextField(nome, { nome = it }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    if (onCopertina != null) TextButton({ onCopertina(); onChiudi() }, Modifier.padding(top = 8.dp)) { Text(if (copertinaDisegnata) "Modifica la copertina disegnata" else "Disegna la tua copertina") }
-                    if (copertinaDisegnata && onCopertinaGenerata != null) TextButton({ onCopertinaGenerata(); onChiudi() }) { Text("Usa la copertina generata") }
-                    if (onInAlto != null) TextButton({ onInAlto(); onChiudi() }) { Text("Porta in alto") }
-                    if (onPdf != null) TextButton({ onPdf(); onChiudi() }) { Text("Esporta tutto in un PDF") }
-                }
+                OutlinedTextField(nome, { nome = it }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (onCopertina != null) TextButton({ onCopertina(); onChiudi() }, Modifier.padding(top = 8.dp)) { Text(if (copertinaDisegnata) "Modifica la copertina disegnata" else "Disegna la tua copertina") }
+                if (copertinaDisegnata && onCopertinaGenerata != null) TextButton({ onCopertinaGenerata(); onChiudi() }) { Text("Usa la copertina generata") }
+                if (onInAlto != null) TextButton({ onInAlto(); onChiudi() }) { Text("Porta in alto") }
+                if (onPdf != null) TextButton({ onPdf(); onChiudi() }) { Text("Esporta tutto in un PDF") }
             }
-        },
-        confirmButton = {
-            if (confermaEliminazione) {
-                TextButton(
-                    onClick = { onElimina?.invoke(); onChiudi() },
-                ) { Text("Elimina notebook", color = MaterialTheme.colorScheme.error) }
-            } else {
-                TextButton(
-                    onClick = { if (nome.isNotBlank()) { onConferma(nome.trim()); onChiudi() } },
-                    enabled = nome.isNotBlank(),
-                ) { Text(if (cartella == null) "Crea" else "Salva") }
-            }
-        },
-        dismissButton = {
-            if (confermaEliminazione) {
-                TextButton(onClick = { confermaEliminazione = false }) { Text("Indietro") }
-            } else {
-                Row {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (confermaEliminazione) {
+                    TextButton(onClick = { confermaEliminazione = false }) { Text("Indietro") }
+                    TextButton(onClick = { onElimina?.invoke(); onChiudi() }) { Text("Elimina notebook", color = MaterialTheme.colorScheme.error) }
+                } else {
                     if (onElimina != null) TextButton({ confermaEliminazione = true }) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
                     TextButton(onChiudi) { Text("Annulla") }
+                    TextButton(
+                        onClick = { if (nome.isNotBlank()) { onConferma(nome.trim()); onChiudi() } },
+                        enabled = nome.isNotBlank(),
+                    ) { Text(if (cartella == null) "Crea" else "Salva") }
                 }
             }
-        },
-    )
+        }
+    }
 }
 
 private fun nomeSfondo(s: it.frumorn.tratto.data.Sfondo) = when (s) {
@@ -1089,6 +1109,7 @@ private fun nomeSfondo(s: it.frumorn.tratto.data.Sfondo) = when (s) {
  */
 @Composable
 private fun SchermataNuovoNotebook(
+    ancora: Rect,
     suggerito: String,
     sfondoIniziale: it.frumorn.tratto.data.Sfondo,
     onChiudi: () -> Unit,
@@ -1096,14 +1117,14 @@ private fun SchermataNuovoNotebook(
 ) {
     var nome by remember { mutableStateOf(suggerito) }
     var sfondo by remember { mutableStateOf(sfondoIniziale) }
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onChiudi,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    DialogoAncorato(
+        ancora = ancora,
+        onChiudi = onChiudi,
+        larghezzaMassima = 640.dp,
+        colore = MaterialTheme.colorScheme.surface,
     ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BottoneIcona(R.drawable.ic_arrow_back, "Indietro", onClick = onChiudi)
                     OutlinedTextField(
                         nome, { nome = it }, singleLine = true, modifier = Modifier.weight(1f),
                         shape = MaterialTheme.shapes.large,
@@ -1117,10 +1138,10 @@ private fun SchermataNuovoNotebook(
                 }
                 LazyVerticalGrid(
                     GridCells.Adaptive(112.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "intestazione-modelli", contentType = "intestazione") {
                         Column {
@@ -1171,7 +1192,6 @@ private fun SchermataNuovoNotebook(
                     }
                 }
             }
-        }
     }
 }
 

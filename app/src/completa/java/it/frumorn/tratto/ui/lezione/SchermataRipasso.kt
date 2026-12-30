@@ -1,12 +1,12 @@
 package it.frumorn.tratto.ui.lezione
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +48,7 @@ import it.frumorn.tratto.lezione.Esito
 import it.frumorn.tratto.lezione.Lezione
 import it.frumorn.tratto.lezione.Ripasso
 import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.ui.IndietroPredittivo
 import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -61,7 +62,6 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun SchermataRipasso(ripasso: Ripasso, lezioni: List<Lezione>, onChiudi: () -> Unit) {
-    BackHandler(onBack = onChiudi)
     val c = rememberCaratteri()
     // Il salvataggio non si ferma se si chiude il ripasso: la risposta va scritta comunque.
     val scrittura = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
@@ -74,7 +74,7 @@ fun SchermataRipasso(ripasso: Ripasso, lezioni: List<Lezione>, onChiudi: () -> U
     val mano = TextStyle(fontFamily = c.mano, fontWeight = FontWeight.SemiBold)
     val etichetta = TextStyle(fontFamily = c.etichette)
 
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    IndietroPredittivo(attivo = true, onIndietro = onChiudi, modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

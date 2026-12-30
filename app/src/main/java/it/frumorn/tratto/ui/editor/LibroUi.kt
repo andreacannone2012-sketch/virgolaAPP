@@ -57,7 +57,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import it.frumorn.tratto.R
 import it.frumorn.tratto.editor.EditorView
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import it.frumorn.tratto.ui.BottoneIcona
+import it.frumorn.tratto.ui.DialogoAncorato
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.libri.model.LayoutLibro
 import it.frumorn.tratto.ui.libri.model.ModalitaPagineLibro
@@ -83,7 +87,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -368,64 +371,67 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
             }
         }
 
-        // «Chiedi su questa selezione»: la risposta sta a lato della pagina, sopra il libro,
-        // senza coprire la barra in alto né quella delle pagine in basso. Prima il suggerimento, poi la soluzione.
-        s.aiuto?.let { aiuto ->
-            val larghezzaAiuto = if (maxWidth < 700.dp) maxWidth * 0.92f else minOf(420.dp, maxWidth * 0.38f)
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shadowElevation = 12.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                // In alto c'e' la barra del titolo con la tavolozza: il pannello parte sotto di loro.
-                modifier = Modifier.align(Alignment.CenterEnd).padding(top = if (libro) 172.dp else 200.dp, bottom = 120.dp, end = 16.dp).width(larghezzaAiuto),
-            ) {
-                Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icona(R.drawable.ic_auto_stories, null, tinta = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(10.dp))
-                        Text("Chiedi su questa selezione", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        BottoneIcona(R.drawable.ic_close, "Chiudi") { s.chiudiAiuto() }
-                    }
-                    Spacer(Modifier.height(4.dp))
+    }
+}
+
+/**
+ * «Chiedi su questa selezione»: pannello ancorato al comando Chiedi della barra del lazo.
+ * Prima il suggerimento, poi, se serve, la soluzione.
+ */
+@Composable
+internal fun PannelloAiuto(s: SessioneEditor, modifier: Modifier = Modifier) {
+    val aiuto = s.aiuto ?: return
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 12.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier,
+    ) {
+        Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icona(R.drawable.ic_auto_stories, null, tinta = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(10.dp))
+                Text("Chiedi su questa selezione", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                BottoneIcona(R.drawable.ic_close, "Chiudi") { s.chiudiAiuto() }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Prima un suggerimento; poi, se serve, la soluzione.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (aiuto.attesa) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
                     Text(
-                        "Prima un suggerimento; poi, se serve, la soluzione.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (aiuto.suggerimento.isEmpty()) "Penso a un suggerimento…" else "Scrivo la soluzione…",
+                        style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (aiuto.attesa) {
-                        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                if (aiuto.suggerimento.isEmpty()) "Penso a un suggerimento…" else "Scrivo la soluzione…",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                    aiuto.errore?.let { errore ->
-                        Text(errore, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
-                        TextButton(onClick = s::riprovaAiuto) { Text("Riprova") }
-                    }
-                    if (aiuto.suggerimento.isNotEmpty()) {
-                        Text("Suggerimento", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
-                        Spacer(Modifier.height(6.dp))
-                        Text(aiuto.suggerimento, style = MaterialTheme.typography.bodyLarge)
-                    }
-                    if (aiuto.soluzione.isNotEmpty()) {
-                        Text("Soluzione", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
-                        Spacer(Modifier.height(6.dp))
-                        Text(aiuto.soluzione, style = MaterialTheme.typography.bodyLarge)
-                    }
-                    if (aiuto.suggerimento.isNotEmpty() && aiuto.soluzione.isEmpty() && !aiuto.attesa) {
-                        Spacer(Modifier.height(16.dp))
-                        androidx.compose.material3.Button(onClick = s::mostraSoluzione, modifier = Modifier.fillMaxWidth()) { Text("Mostra la soluzione") }
-                    }
-                    if (aiuto.attesa) {
-                        Spacer(Modifier.height(4.dp))
-                        TextButton(onClick = s::chiudiAiuto) { Text("Annulla") }
-                    }
                 }
+            }
+            aiuto.errore?.let { errore ->
+                Text(errore, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
+                TextButton(onClick = s::riprovaAiuto) { Text("Riprova") }
+            }
+            if (aiuto.suggerimento.isNotEmpty()) {
+                Text("Suggerimento", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+                Spacer(Modifier.height(6.dp))
+                Text(aiuto.suggerimento, style = MaterialTheme.typography.bodyLarge)
+            }
+            if (aiuto.soluzione.isNotEmpty()) {
+                Text("Soluzione", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
+                Spacer(Modifier.height(6.dp))
+                Text(aiuto.soluzione, style = MaterialTheme.typography.bodyLarge)
+            }
+            if (aiuto.suggerimento.isNotEmpty() && aiuto.soluzione.isEmpty() && !aiuto.attesa) {
+                Spacer(Modifier.height(16.dp))
+                androidx.compose.material3.Button(onClick = s::mostraSoluzione, modifier = Modifier.fillMaxWidth()) { Text("Mostra la soluzione") }
+            }
+            if (aiuto.attesa) {
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = s::chiudiAiuto) { Text("Annulla") }
             }
         }
     }
@@ -634,6 +640,10 @@ private fun BarraLibro(
 ) {
     var sfoglia by remember { mutableStateOf(false) }
     var cerca by remember { mutableStateOf(false) }
+    // I pannelli nascono dai pulsanti che li aprono.
+    var ancoraSfoglia by remember { mutableStateOf(Rect.Zero) }
+    var ancoraCerca by remember { mutableStateOf(Rect.Zero) }
+    var ancoraEtichetta by remember { mutableStateOf(Rect.Zero) }
     val scarto = s.scartoNumeri
     // Con i numeri stampati diversi da quelli del PDF si scrivono tutti e due: «Pag. 25-26 (PDF 26-27 di 323)».
     fun due(a: Int, b: Int) = if (b < 0) s.nomePagina(a) else "${s.nomePagina(a)}-${s.nomePagina(b)}"
@@ -650,8 +660,8 @@ private fun BarraLibro(
     val visibili = if (doppia) listOf(sinistra, sinistra + 1) else listOf(s.paginaLibro)
     val segnata = visibili.any { it in s.segnalibri }
     val passo = if (doppia) 2 else 1
-    val indiceBtn: @Composable () -> Unit = { BottoneIcona(IconaAzioneLibro.INDICE.risorsa, "Pagine, indice e segnalibri") { sfoglia = true } }
-    val cercaBtn: @Composable () -> Unit = { BottoneIcona(IconaAzioneLibro.CERCA.risorsa, "Cerca nel PDF") { cerca = true } }
+    val indiceBtn: @Composable () -> Unit = { BottoneIcona(IconaAzioneLibro.INDICE.risorsa, "Pagine, indice e segnalibri", modifier = Modifier.onGloballyPositioned { ancoraSfoglia = it.boundsInRoot() }) { sfoglia = true } }
+    val cercaBtn: @Composable () -> Unit = { BottoneIcona(IconaAzioneLibro.CERCA.risorsa, "Cerca nel PDF", modifier = Modifier.onGloballyPositioned { ancoraCerca = it.boundsInRoot() }) { cerca = true } }
     val segnalibroBtn: @Composable () -> Unit = {
         BottoneIcona(if (segnata) R.drawable.ic_bookmark_filled else IconaAzioneLibro.SEGNALIBRO.risorsa, if (segnata) "Togli il segnalibro" else "Segna la pagina", selezionato = segnata, annunciaSelezione = true) {
             s.alternaSegnalibro(visibili)
@@ -697,7 +707,8 @@ private fun BarraLibro(
     val etichettaPagina: @Composable (Modifier) -> Unit = { m ->
         Text(
             etichetta, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = m.clickable { s.vaiPagina = if (doppia) maxOf(sinistra, 0) else s.paginaLibro }.padding(horizontal = 8.dp, vertical = 12.dp),
+            modifier = m.onGloballyPositioned { ancoraEtichetta = it.boundsInRoot() }
+                .clickable { s.ancoraVaiPagina = ancoraEtichetta; s.vaiPagina = if (doppia) maxOf(sinistra, 0) else s.paginaLibro }.padding(horizontal = 8.dp, vertical = 12.dp),
         )
     }
     Surface(
@@ -731,32 +742,18 @@ private fun BarraLibro(
             }
         }
     }
-    if (sfoglia) SfogliaLibro(s) { sfoglia = false }
-    if (cerca) DialogCercaLibro(s) { cerca = false }
+    if (sfoglia) SfogliaLibro(s, ancoraSfoglia) { sfoglia = false }
+    if (cerca) DialogCercaLibro(s, ancoraCerca) { cerca = false }
 }
 
 /** «Vai a pagina»: il numero si intende quello stampato sulla carta; si puo' anche dire che numero ha la pagina che si sta guardando. */
 @Composable
-internal fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
+internal fun DialogVai(s: SessioneEditor, pagina: Int, ancora: Rect, onChiudi: () -> Unit) {
     var numero by remember { mutableStateOf("") }
     var questa by remember { mutableStateOf("") }
     var corrispondenza by remember { mutableStateOf(false) }
     var errore by remember { mutableStateOf<String?>(null) }
-    // Mentre si scrive il riquadro va in alto: la tastiera del tablet e' flottante e copre il centro
-    // dello schermo (non arriva nessun inset da lei). Senza tastiera resta al centro.
-    var inScrittura by remember { mutableStateOf(false) }
-    // Non e' una finestra separata: sta nella schermata principale, cosi' resta sopra il libro.
-    val niente = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).imePadding().statusBarsPadding().padding(24.dp)
-            .clickable(interactionSource = niente, indication = null, onClick = onChiudi),
-        contentAlignment = if (inScrittura) Alignment.TopCenter else Alignment.Center,
-    ) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 6.dp, modifier = Modifier.widthIn(max = 480.dp)
-                .clickable(interactionSource = niente, indication = null) {},
-        ) {
+    DialogoAncorato(ancora = ancora, onChiudi = onChiudi, larghezzaMassima = 480.dp) {
             Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState())) {
                 Text("Vai a pagina", style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(16.dp))
@@ -765,7 +762,7 @@ internal fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
                     numero, { numero = it.filter(Char::isDigit).take(5); errore = null }, singleLine = true,
                     label = { Text(if (s.scartoNumeri == 0) "Numero di pagina" else "Numero stampato sulla pagina") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.onFocusChanged { if (it.isFocused) inScrittura = true },
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (s.scartoNumeri != 0) {
                     Text(
@@ -787,7 +784,7 @@ internal fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
                         questa, { questa = it.filter(Char::isDigit).take(5); errore = null }, singleLine = true,
                         label = { Text("Numero stampato qui") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.padding(top = 6.dp).onFocusChanged { if (it.isFocused) inScrittura = true },
+                        modifier = Modifier.padding(top = 6.dp).fillMaxWidth(),
                     )
                 }
                 if (errore != null) Text(
@@ -822,14 +819,14 @@ internal fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
                     }) { Text("Vai") }
                 }
             }
-        }
     }
 }
 
 
+
 /** Ricerca nel testo incorporato del PDF. I risultati restano locali e portano direttamente alla pagina. */
 @Composable
-private fun DialogCercaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
+private fun DialogCercaLibro(s: SessioneEditor, ancora: Rect, onChiudi: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var risultati by remember { mutableStateOf<List<RicercaTestoPdf.Risultato>>(emptyList()) }
     var messaggio by remember { mutableStateOf<String?>(null) }
@@ -837,77 +834,77 @@ private fun DialogCercaLibro(s: SessioneEditor, onChiudi: () -> Unit) {
     val scope = rememberCoroutineScope()
     var lavoro by remember { mutableStateOf<Job?>(null) }
 
-    AlertDialog(
-        onDismissRequest = {
-            lavoro?.cancel()
-            onChiudi()
-        },
-        title = { Text("Cerca in questa pagina") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it; messaggio = null },
-                    singleLine = true,
-                    label = { Text("Parola o frase") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                messaggio?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+    DialogoAncorato(
+        ancora = ancora,
+        onChiudi = { lavoro?.cancel(); onChiudi() },
+        larghezzaMassima = 520.dp,
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            Text("Cerca in questa pagina", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it; messaggio = null },
+                singleLine = true,
+                label = { Text("Parola o frase") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            messaggio?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            }
+            if (caricamento) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("  Cerco in questa pagina…", style = MaterialTheme.typography.bodyMedium)
                 }
-                if (caricamento) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text("  Cerco in questa pagina…", style = MaterialTheme.typography.bodyMedium)
-                    }
-                } else if (risultati.isNotEmpty()) {
-                    Text("Risultato nella pagina ${s.nomePagina(s.paginaLibro)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
-                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                        items(risultati, key = { it.pagina }) { risultato ->
-                            Column(
-                                Modifier.fillMaxWidth().clickable {
-                                    s.vaiALibro(risultato.pagina)
-                                    onChiudi()
-                                }.padding(vertical = 9.dp),
-                            ) {
-                                Text(
-                                    "Pagina ${s.nomePagina(risultato.pagina)} · ${risultato.occorrenze} ${if (risultato.occorrenze == 1) "occorrenza" else "occorrenze"}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(risultato.estratto, style = MaterialTheme.typography.bodySmall, maxLines = 3)
-                            }
-                            androidx.compose.material3.HorizontalDivider()
+            } else if (risultati.isNotEmpty()) {
+                Text("Risultato nella pagina ${s.nomePagina(s.paginaLibro)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(risultati, key = { it.pagina }) { risultato ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable {
+                                s.vaiALibro(risultato.pagina)
+                                onChiudi()
+                            }.padding(vertical = 9.dp),
+                        ) {
+                            Text(
+                                "Pagina ${s.nomePagina(risultato.pagina)} · ${risultato.occorrenze} ${if (risultato.occorrenze == 1) "occorrenza" else "occorrenze"}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(risultato.estratto, style = MaterialTheme.typography.bodySmall, maxLines = 3)
                         }
+                        androidx.compose.material3.HorizontalDivider()
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !caricamento && query.trim().length >= 2,
-                onClick = {
-                    lavoro?.cancel()
-                    caricamento = true
-                    risultati = emptyList()
-                    messaggio = null
-                    val richiesta = query.trim()
-                    lavoro = scope.launch {
-                        try {
-                            risultati = s.cercaNelLibro(richiesta, s.paginaLibro)
-                            if (risultati.isEmpty()) messaggio = "Nessun risultato in questa pagina. Se è una scansione, il testo potrebbe non essere selezionabile."
-                        } catch (annullata: CancellationException) {
-                            throw annullata
-                        } catch (errore: Exception) {
-                            messaggio = errore.message ?: "Non riesco a leggere il testo di questo PDF."
-                        } finally {
-                            caricamento = false
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton({ lavoro?.cancel(); onChiudi() }) { Text("Chiudi") }
+                TextButton(
+                    enabled = !caricamento && query.trim().length >= 2,
+                    onClick = {
+                        lavoro?.cancel()
+                        caricamento = true
+                        risultati = emptyList()
+                        messaggio = null
+                        val richiesta = query.trim()
+                        lavoro = scope.launch {
+                            try {
+                                risultati = s.cercaNelLibro(richiesta, s.paginaLibro)
+                                if (risultati.isEmpty()) messaggio = "Nessun risultato in questa pagina. Se è una scansione, il testo potrebbe non essere selezionabile."
+                            } catch (annullata: CancellationException) {
+                                throw annullata
+                            } catch (errore: Exception) {
+                                messaggio = errore.message ?: "Non riesco a leggere il testo di questo PDF."
+                            } finally {
+                                caricamento = false
+                            }
                         }
-                    }
-                },
-            ) { Text("Cerca") }
-        },
-        dismissButton = { TextButton({ lavoro?.cancel(); onChiudi() }) { Text("Chiudi") } },
-    )
+                    },
+                ) { Text("Cerca") }
+            }
+        }
+    }
 }

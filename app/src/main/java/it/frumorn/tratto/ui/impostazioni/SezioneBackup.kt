@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +39,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -47,6 +49,7 @@ import it.frumorn.tratto.R
 import it.frumorn.tratto.backup.BackupLocale
 import it.frumorn.tratto.backup.DatiBackup
 import it.frumorn.tratto.backup.ModoRipristino
+import it.frumorn.tratto.ui.DialogoAncorato
 import it.frumorn.tratto.ui.Icona
 import it.frumorn.tratto.ui.StatoApp
 import it.frumorn.tratto.ui.libreria.quando
@@ -68,6 +71,7 @@ fun SezioneBackup(stato: StatoApp) {
     var datiBackup by remember { mutableStateOf<DatiBackup?>(null) }
     var fase by remember { mutableStateOf(FaseRipristino.SCELTA) }
     var lavoro by remember { mutableStateOf<String?>(null) }
+    var ancoraRipristino by remember { mutableStateOf(Rect.Zero) }
 
     fun avviso(t: String) = Toast.makeText(context, t, Toast.LENGTH_LONG).show()
 
@@ -136,7 +140,11 @@ fun SezioneBackup(stato: StatoApp) {
         Button(onClick = { esporta.launch(BackupLocale.nomeFile()) }, enabled = lavoro == null) {
             Icona(R.drawable.ic_backup, null, dimensione = 18.dp); Spacer(Modifier.width(8.dp)); Text("Esporta backup")
         }
-        OutlinedButton(onClick = { apri.launch(arrayOf("*/*")) }, enabled = lavoro == null) {
+        OutlinedButton(
+            onClick = { apri.launch(arrayOf("*/*")) },
+            enabled = lavoro == null,
+            modifier = Modifier.onGloballyPositioned { ancoraRipristino = it.boundsInRoot() },
+        ) {
             Icona(R.drawable.ic_history, null, dimensione = 18.dp); Spacer(Modifier.width(8.dp)); Text("Ripristina da file")
         }
     }
@@ -166,6 +174,7 @@ fun SezioneBackup(stato: StatoApp) {
 
     DialoghiRipristino(
         info = datiBackup,
+        ancora = ancoraRipristino,
         noteLocali = noteLocali.size,
         fase = fase,
         onFase = { fase = it },
@@ -185,6 +194,7 @@ internal enum class FaseRipristino { SCELTA, CONFERMA_SOSTITUISCI }
 @Composable
 internal fun DialoghiRipristino(
     info: DatiBackup?,
+    ancora: Rect,
     noteLocali: Int,
     fase: FaseRipristino,
     onFase: (FaseRipristino) -> Unit,
@@ -196,46 +206,47 @@ internal fun DialoghiRipristino(
     val creato = if (d.creato > 0) " creato ${quando(d.creato).replaceFirstChar { it.lowercase() }}" else ""
     val da = d.dispositivo?.let { " da $it" } ?: ""
     val contenuto = "Il backup contiene ${d.note} ${if (d.note == 1) "nota" else "note"}$creato$da. Sul dispositivo ci sono ${noteLocali} ${if (noteLocali == 1) "nota" else "note"}."
-    if (fase == FaseRipristino.SCELTA) {
-        AlertDialog(
-            onDismissRequest = onChiudi,
-            title = { Text("Ripristinare il backup?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(contenuto)
-                    Text("«Unisci» aggiunge le note del backup a quelle che hai: se una nota esiste in entrambi, tiene la versione più recente e conserva l'altra come copia.")
-                    Text("«Sostituisci» cancella le note attuali e mette quelle del backup.")
-                }
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    DialogoAncorato(
+        ancora = ancora,
+        onChiudi = onChiudi,
+        larghezzaMassima = 480.dp,
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            if (fase == FaseRipristino.SCELTA) {
+                Text("Ripristinare il backup?", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(10.dp))
+                Text(contenuto, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
+                Text("«Unisci» aggiunge le note del backup a quelle che hai: se una nota esiste in entrambi, tiene la versione più recente e conserva l'altra come copia.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Text("«Sostituisci» cancella le note attuali e mette quelle del backup.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onChiudi) { Text("Annulla") }
                     TextButton(onClick = { onFase(FaseRipristino.CONFERMA_SOSTITUISCI) }) {
                         Text("Sostituisci…", color = MaterialTheme.colorScheme.error)
                     }
                     TextButton(onClick = onUnisci) { Text("Unisci", color = MaterialTheme.colorScheme.accentoTesto) }
                 }
-            },
-            dismissButton = { TextButton(onClick = onChiudi) { Text("Annulla") } },
-        )
-    } else {
-        AlertDialog(
-            onDismissRequest = onChiudi,
-            title = { Text("Sostituire tutte le note?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(contenuto)
-                    Text(
-                        if (noteLocali == 0) "Le note attuali e il cestino vengono cancellati e sostituiti con le ${d.note} note del backup. L'operazione non si può annullare."
-                        else "Le $noteLocali note attuali e il cestino vengono cancellati e sostituiti con le ${d.note} note del backup. L'operazione non si può annullare.",
-                    )
-                    Text("Se vuoi tenere le note attuali, usa «Unisci».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text("Sostituire tutte le note?", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(10.dp))
+                Text(contenuto, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (noteLocali == 0) "Le note attuali e il cestino vengono cancellati e sostituiti con le ${d.note} note del backup. L'operazione non si può annullare."
+                    else "Le $noteLocali note attuali e il cestino vengono cancellati e sostituiti con le ${d.note} note del backup. L'operazione non si può annullare.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("Se vuoi tenere le note attuali, usa «Unisci».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { onFase(FaseRipristino.SCELTA) }) { Text("Torna indietro") }
+                    TextButton(onClick = onSostituisci) { Text("Sostituisci", color = MaterialTheme.colorScheme.error) }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = onSostituisci) { Text("Sostituisci", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { onFase(FaseRipristino.SCELTA) }) { Text("Torna indietro") } },
-        )
+            }
+        }
     }
 }
 

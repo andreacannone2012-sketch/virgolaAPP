@@ -63,9 +63,11 @@ import it.frumorn.tratto.lezione.Lezioni
 import it.frumorn.tratto.scrittura.Trascrittore
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
+import it.frumorn.tratto.ui.IndietroPredittivo
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.StatoApp
 import it.frumorn.tratto.ui.theme.Eyebrow
+import it.frumorn.tratto.ui.theme.TrattoMotion
 import it.frumorn.tratto.ui.theme.Tema
 import it.frumorn.tratto.ui.theme.TitoloPrincipale
 import it.frumorn.tratto.ui.theme.VirgolaGiallo
@@ -77,11 +79,11 @@ import kotlinx.coroutines.launch
 fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
     val p = stato.preferenze
     // Incorporata = sezione della libreria: l'intestazione con le linguette e il tasto indietro sono quelli della libreria.
-    BackHandler(enabled = !incorporata) { stato.schermata = Schermata.Libreria }
     val scroll = rememberScrollState()
     val ambito = rememberCoroutineScope()
     val richiesta = remember { mutableMapOf<String, BringIntoViewRequester>() }
 
+    IndietroPredittivo(attivo = !incorporata, onIndietro = { stato.schermata = Schermata.Libreria }, modifier = Modifier.fillMaxSize()) {
     Column(
         (if (incorporata) Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 8.dp)
         else Modifier.fillMaxSize()
@@ -293,19 +295,29 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("Come aprire una nota nuova da fuori Virgola", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    val rotazione by androidx.compose.animation.core.animateFloatAsState(
+                        if (aperte) 180f else 0f,
+                        androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 380f), label = "frecciaAiuto",
+                    )
                     Icona(
                         R.drawable.ic_keyboard_arrow_down, null,
-                        modifier = Modifier.graphicsLayer { rotationZ = if (aperte) 180f else 0f },
+                        modifier = Modifier.graphicsLayer { rotationZ = rotazione },
                     )
                 }
-                if (aperte) Text(
-                    "• aggiungi il riquadro «Nuova nota» alle impostazioni rapide;\n" +
-                        "• tieni premuta l'icona di Virgola e trascina «Nuova nota» sulla Home;\n" +
-                        "• per scrivere sopra qualsiasi app usa il riquadro «Nota rapida»;\n" +
-                        "• in Lawnchair: Impostazioni Home › Gesti › Doppio tocco › App › Virgola (Nuova nota).",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = aperte,
+                    enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) + androidx.compose.animation.fadeOut(),
+                ) {
+                    Text(
+                        "• aggiungi il riquadro «Nuova nota» alle impostazioni rapide;\n" +
+                            "• tieni premuta l'icona di Virgola e trascina «Nuova nota» sulla Home;\n" +
+                            "• per scrivere sopra qualsiasi app usa il riquadro «Nota rapida»;\n" +
+                            "• in Lawnchair: Impostazioni Home › Gesti › Doppio tocco › App › Virgola (Nuova nota).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             Gruppo("Informazioni su Virgola", R.drawable.ic_settings_filled, richiesta) {
@@ -328,6 +340,7 @@ fun Impostazioni(stato: StatoApp, incorporata: Boolean = false) {
             }
             Spacer(Modifier.height(40.dp))
         }
+    }
     }
 }
 
