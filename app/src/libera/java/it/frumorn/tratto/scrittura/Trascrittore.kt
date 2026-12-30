@@ -50,6 +50,12 @@ object Trascrittore {
         throw IllegalStateException(NON_DISPONIBILE)
     }
 
+    /** Come nella versione completa senza modello: nessun candidato, o IllegalStateException. */
+    suspend fun trascriviCandidati(context: Context, tratti: List<Tratto>): List<List<String>> {
+        if (tratti.none { it.penna != Penna.EVIDENZIATORE && it.quanti > 0 }) return emptyList()
+        throw IllegalStateException(NON_DISPONIBILE)
+    }
+
     /** Nessun candidato: le note matematiche non calcolano niente. */
     suspend fun candidati(context: Context, tratti: List<Tratto>, preContesto: String = "", altezzaRiga: Float = 0f): List<String> =
         emptyList()

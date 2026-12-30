@@ -271,7 +271,8 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
     val rialzo by animateDpAsState(if (compatta) 8.dp else 0.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "rialzo")
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
       Column(Modifier.fillMaxSize()) {
-        Surface(
+        // Il quiz sta a tutto schermo: l'intestazione e le linguette spariscono, cosi' si capisce che e' una schermata a se'.
+        if (!stato.quizAperto) Surface(
             color = MaterialTheme.colorScheme.background, shadowElevation = rialzo,
             shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp),
             modifier = Modifier.fillMaxWidth().zIndex(1f),
@@ -292,13 +293,20 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
             modifier = Modifier.weight(1f).fillMaxWidth(),
             transitionSpec = {
                 val avanti = targetState > initialState
-                (slideInHorizontally(spring(dampingRatio = 0.8f, stiffness = 420f)) { if (avanti) it / 6 else -it / 6 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(tween(160)) { if (avanti) -it / 6 else it / 6 } + fadeOut(tween(120)))
+                // Prima esce la schermata vecchia (90 ms), poi entra la nuova (210 ms): mai due schermate leggibili insieme.
+                (slideInHorizontally(tween(TrattoMotion.ENTER_MS, delayMillis = TrattoMotion.EXIT_MS, easing = TrattoMotion.Enter)) { if (avanti) it / 6 else -it / 6 } +
+                    fadeIn(tween(TrattoMotion.ENTER_MS, delayMillis = TrattoMotion.EXIT_MS, easing = TrattoMotion.Enter))) togetherWith
+                    (slideOutHorizontally(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { if (avanti) -it / 10 else it / 10 } + fadeOut(tween(TrattoMotion.EXIT_MS)))
             },
             label = "sezione",
         ) { chiave ->
-        // Una sola animazione di ingresso per vista: si azzera cambiando sezione o filtro.
-        val ingresso = remember(chiave) { IngressoLibreria() }
+        // La cascata delle schede si fa una volta sola, al primo avvio: tornando su una vista la griglia e' gia' li'.
+        val ingresso = remember(chiave) {
+            IngressoLibreria().also {
+                it.animare = !cascataFatta
+                if (it.animare) cascataFatta = true
+            }
+        }
         when (chiave / 10) {
         1 -> SchermataLezione(stato, incorporata = true)
         2 -> Impostazioni(stato, incorporata = true)
@@ -540,7 +548,9 @@ private fun TitoloTestata(stato: StatoApp, titolo: String, scalaTitolo: Float, s
 @Composable
 private fun FilaLinguette(stato: StatoApp, sezione: Int, nPreferite: Int, nCestino: Int, modifier: Modifier = Modifier) {
     val scroll = rememberScrollState()
-    Box(modifier) {
+    // Altezza fissa: le sfumature di bordo usano fillMaxHeight e senza un tetto allargherebbero
+    // l'intestazione a tutto lo schermo quando le linguette scorrono (Cestino, ricerca aperta).
+    Box(modifier.height(48.dp)) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -906,12 +916,17 @@ private fun SharedTransitionScope.SchedaNota(
 private class IngressoLibreria {
     var prossimo = 0
     var finito = false
+    /** Falso se la cascata non deve partire: le schede sono subito visibili. */
+    var animare = true
 }
+
+/** Vero dopo che la cascata e' partita una volta: non si ripete cambiando sezione, filtro o notebook. */
+private var cascataFatta = false
 
 /** Le schede entrano a cascata: salgono, si ingrandiscono, si raddrizzano e rimbalzano appena. */
 private fun Modifier.comparsaMolla(ingresso: IngressoLibreria): Modifier = composed {
     val ridotto = ricordaMovimentoRidotto()
-    val comparsa = remember { Animatable(if (ridotto || ingresso.finito) 1f else 0f) }
+    val comparsa = remember { Animatable(if (ridotto || ingresso.finito || !ingresso.animare) 1f else 0f) }
     LaunchedEffect(Unit) {
         // Solo le schede della prima schermata si animano; quelle che compaiono scorrendo sono gia' ferme
         // e non avviano un timer in piu' ciascuna. Da qui in poi la cascata e' partita: una scheda che

@@ -96,6 +96,8 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     }
 
     var schermata by mutableStateOf<Schermata>(Schermata.Libreria)
+    /** Vero mentre e' aperto un quiz: la schermata del quiz sta a tutto schermo, senza l'intestazione della libreria. */
+    var quizAperto by mutableStateOf(false)
     /** Un'immagine da far spiegare alla sezione Lezioni (arriva dalla selezione col lazo nell'editor). */
     var richiestaLezione by mutableStateOf<RichiestaLezione?>(null)
     /** L'id di una lezione da riaprire appena si entra nella sezione Lezioni (arriva dal menu di una nota nata da una lezione). */

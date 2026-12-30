@@ -67,7 +67,8 @@ fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
                         // Nota nuova aperta dalla penna mentre se ne scrive un'altra: sale dal basso.
                         (fadeIn(tween(TrattoMotion.ENTER_MS)) + scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.92f)) togetherWith
                             (fadeOut(tween(TrattoMotion.EXIT_MS)) + scaleOut(tween(TrattoMotion.EXIT_MS), targetScale = 1.04f))
-                    else -> fadeIn(tween(TrattoMotion.ENTER_MS, delayMillis = 40)) togetherWith fadeOut(tween(TrattoMotion.EXIT_MS + 60))
+                    // La schermata vecchia esce prima che la nuova entri: niente sovrapposizioni leggibili.
+                    else -> fadeIn(tween(TrattoMotion.ENTER_MS, delayMillis = TrattoMotion.EXIT_MS, easing = TrattoMotion.Enter)) togetherWith fadeOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit))
                 }
             },
             label = "schermata",

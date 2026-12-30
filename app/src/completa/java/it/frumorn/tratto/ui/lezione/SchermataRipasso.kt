@@ -134,7 +134,8 @@ fun SchermataRipasso(ripasso: Ripasso, lezioni: List<Lezione>, onChiudi: () -> U
                                         Text(formatta(carta.retro), style = etichetta.copy(fontSize = 26.sp, lineHeight = 34.sp), textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
                                         carta.esempio?.let {
                                             Spacer(Modifier.height(14.dp))
-                                            Text(formatta("Esempio:  $it"), style = etichetta.copy(fontSize = 22.sp, lineHeight = 30.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+                                            val testoEsempio = if (it.trimStart().startsWith("Esempio", ignoreCase = true)) it else "Esempio:  $it"
+                                            Text(formatta(testoEsempio), style = etichetta.copy(fontSize = 22.sp, lineHeight = 30.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
                                         }
                                     }
                                 }

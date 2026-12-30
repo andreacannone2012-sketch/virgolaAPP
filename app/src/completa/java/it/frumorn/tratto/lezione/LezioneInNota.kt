@@ -390,9 +390,12 @@ object LezioneInNota {
      * utile a partire dal margine; con true sta dentro una scheda, che lo allinea a x = margine + 28.
      */
     private fun esempio(testo: CharSequence, larghezza: Float, mano: Typeface, etichette: Typeface, conCornice: Boolean): Pezzo {
-        val s = SpannableStringBuilder("Esempio  ").append(testo)
-        s.setSpan(ForegroundColorSpan(VERDE), 0, 8, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        s.setSpan(RelativeSizeSpan(1.35f), 0, 8, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val already = testo.toString().trimStart().startsWith("Esempio", ignoreCase = true)
+        val s = if (already) SpannableStringBuilder(testo) else SpannableStringBuilder("Esempio  ").append(testo)
+        if (!already) {
+            s.setSpan(ForegroundColorSpan(VERDE), 0, 8, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            s.setSpan(RelativeSizeSpan(1.35f), 0, 8, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         val l = layout(s, pennello(etichette, 29f, INCHIOSTRO), larghezza - 36f)
         val h = l.height + 22f
         return Pezzo(h) { c, y ->

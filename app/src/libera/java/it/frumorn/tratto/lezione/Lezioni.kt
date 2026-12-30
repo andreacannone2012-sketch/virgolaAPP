@@ -9,6 +9,10 @@ object Lezioni {
 
     @Suppress("UNUSED_PARAMETER")
     fun riascolto(contesto: android.content.Context, archivio: it.frumorn.tratto.data.Archivio) = Riascolto()
+
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun aiuto(contesto: android.content.Context, immagine: String, domanda: String): String =
+        throw IllegalStateException("Non disponibile nella versione libera")
 }
 
 /** Nella versione libera non c'e' nessuna lezione: il lettore non fa nulla. */

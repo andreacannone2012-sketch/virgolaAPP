@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -101,10 +102,14 @@ internal fun BloccoRicco(b: Blocco, scritti: Int, attivo: Boolean, c: Caratteri)
 
     @Composable
     fun Esempio(testo: String, modifier: Modifier) {
+        // L'etichetta si mette solo se il testo non la contiene gia' (evita «Esempio Esempio:»).
+        val giaEtichettato = testo.trimStart().startsWith("Esempio", ignoreCase = true)
         Column(modifier.fillMaxWidth().tratteggiato(etichettaEsempio, 10.dp).padding(horizontal = 14.dp, vertical = 8.dp)) {
             Text(
                 buildAnnotatedString {
-                    withStyle(SpanStyle(color = etichettaEsempio, fontFamily = c.mano, fontWeight = FontWeight.SemiBold, fontSize = 28.sp)) { append("Esempio  ") }
+                    if (!giaEtichettato) {
+                        withStyle(SpanStyle(color = etichettaEsempio, fontFamily = c.mano, fontWeight = FontWeight.SemiBold, fontSize = 28.sp)) { append("Esempio  ") }
+                    }
                     append(formatta(testo))
                 },
                 color = inchiostro, style = etichetta(22),
@@ -156,31 +161,35 @@ private fun RamoMappa(nodi: List<NodoVisibile>, inchiostro: Color, accento: Colo
 @Composable
 private fun NodoUi(n: NodoVisibile, ultimo: Boolean, inchiostro: Color, accento: Color, c: Caratteri) {
     var altezzaTesta by remember { mutableIntStateOf(0) }
+    var altezzaLegame by remember { mutableIntStateOf(0) }
     val forma = RoundedCornerShape(12.dp)
     Column(
         Modifier.fillMaxWidth()
             .drawBehind {
                 val spessore = 2.5.dp.toPx()
                 val x = spessore / 2
-                val yTesta = 14.dp.toPx() + altezzaTesta / 2f
+                // La linea entra nel riquadro del concetto, dopo la scritta della relazione.
+                val yTesta = 14.dp.toPx() + altezzaLegame + altezzaTesta / 2f
                 val fine = if (ultimo) yTesta else size.height
                 drawLine(inchiostro, Offset(x, 0f), Offset(x, fine), spessore, StrokeCap.Round)
                 drawLine(inchiostro, Offset(x, yTesta), Offset(30.dp.toPx(), yTesta), spessore, StrokeCap.Round)
             }
             .padding(start = 32.dp, top = 14.dp),
     ) {
-        Column(
-            Modifier.onSizeChanged { altezzaTesta = it.height }
-                .border(2.dp, inchiostro, forma)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-        ) {
-            if (n.legame.raggiunta) {
-                Text(
-                    formatta(n.legame.testo), color = accento,
-                    style = TextStyle(fontFamily = c.mano, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 24.sp),
-                )
-            }
-            if (n.testo.raggiunta) {
+        // La relazione sta sulla linea che porta al nodo, non dentro al concetto.
+        if (n.legame.raggiunta) {
+            Text(
+                formatta(n.legame.testo), color = accento,
+                style = TextStyle(fontFamily = c.mano, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 24.sp),
+                modifier = Modifier.onSizeChanged { altezzaLegame = it.height },
+            )
+        }
+        if (n.testo.raggiunta) {
+            Column(
+                Modifier.onSizeChanged { altezzaTesta = it.height }
+                    .border(2.dp, inchiostro, forma)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
                 Text(
                     formatta(n.testo.testo), color = inchiostro,
                     style = TextStyle(fontFamily = c.etichette, fontSize = 21.sp, lineHeight = 26.sp),

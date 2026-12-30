@@ -106,9 +106,18 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         private set
     var collocata by mutableStateOf<NotaInfo?>(null)
         private set
-    var collocataIn by mutableStateOf("")
+    /** Nome del notebook dove e' stata salvata, o null se e' finita nella libreria. */
+    var collocataIn by mutableStateOf<String?>(null)
         private set
     private val giaChiesto = HashSet<String>()
+
+    /** Posizione di lettura della lavagna: resta dove l'hai lasciata uscendo e rientrando. */
+    var posizioneLavagna by mutableIntStateOf(0)
+        private set
+
+    fun salvaPosizioneLavagna(id: String?, v: Int) {
+        if (id != null && id == lezione?.id) posizioneLavagna = v
+    }
 
     // ---- penna sopra la lavagna
     var penna by mutableStateOf(false)
@@ -165,6 +174,10 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     private var lavoro: Job? = null
     private var richiesta: Job? = null
     private var voceJob: Job? = null
+    /** Avanza il testo dell'attesa a fasi mentre il server prepara la risposta. */
+    private var faseJob: Job? = null
+    /** Vero se la pausa l'ha messa l'app (uscita dalla schermata), non l'utente. */
+    private var pausaAutomatica = false
     /** Vero se annullando la richiesta in corso conviene salvare la parte gia' arrivata. */
     private var salvaParzialeAnnullo = false
     private var neurale: VoceNeurale? = null
@@ -202,8 +215,36 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
 
     fun alternaPausa() {
         if (!inEsecuzione) return
+        pausaAutomatica = false
         inPausa = !inPausa
         if (inPausa) voceAttiva?.pausa() else voceAttiva?.riprendi()
+    }
+
+    /** Ferma la voce appena la lezione non e' visibile (altra sezione, nota, app in secondo piano). */
+    fun mettiInPausa() {
+        if (!inEsecuzione || inPausa) return
+        inPausa = true
+        pausaAutomatica = true
+        voceAttiva?.pausa()
+    }
+
+    /** Tornando sulla lezione riparte da sola, ma solo se era stata fermata dall'app. */
+    fun riprendiDopoPausa() {
+        if (!pausaAutomatica) return
+        pausaAutomatica = false
+        if (inEsecuzione && inPausa) {
+            inPausa = false
+            voceAttiva?.riprendi()
+        }
+    }
+
+    /** Annulla la richiesta in attesa: si torna alla domanda, senza perdere quello che e' gia' arrivato. */
+    fun annullaAttesa() {
+        if (attesa == null) return
+        salvaParzialeAnnullo = true
+        faseJob?.cancel()
+        richiesta?.cancel()
+        attesa = null
     }
 
     // ---- domande
@@ -230,7 +271,19 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         info = null
         quiz = null
         spunti = emptyList()
-        attesa = if (aggiungi) (ATTESE[modo] ?: "Preparo una spiegazione più semplice…") else "Preparo la lezione…"
+        val primaAttesa = if (aggiungi) (ATTESE[modo] ?: "Preparo una spiegazione più semplice…") else "Preparo la lezione…"
+        attesa = primaAttesa
+        // Fasi visibili: dopo qualche secondo il messaggio cambia, cosi' si vede che l'attesa avanza.
+        faseJob?.cancel()
+        faseJob = scope.launch {
+            val fasi = if (aggiungi) listOf("Rileggo la lezione…", "Sto per aggiungere i passaggi…")
+            else listOf("Cerco i punti principali…", "Sto per iniziare…", "Ci vuole ancora un momento…")
+            for (f in fasi) {
+                delay(if (primaAttesa == "Preparo la lezione…") 7000 else 6000)
+                if (attesa == null) break
+                attesa = f
+            }
+        }
         penna = false
         if (!aggiungi) { visibili.clear(); lezione = null; collocata = null; avvisoVoce = null; annotazioni.clear() }
         val testoDomanda = d.ifEmpty { "Spiegami questo esercizio." }
@@ -417,6 +470,9 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
     private fun interrompi() {
         lavoro?.cancel()
         voceJob?.cancel()
+        faseJob?.cancel()
+        faseJob = null
+        pausaAutomatica = false
         // Se era in pausa, la voce resta altrimenti bloccata anche alla lezione successiva.
         voceAttiva?.riprendi()
         lavoro = null
@@ -430,6 +486,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         salvaParzialeAnnullo = false
         richiesta?.cancel()
         interrompi()
+        posizioneLavagna = 0
         visibili.clear()
         spunti = emptyList()
         quiz = null
@@ -541,7 +598,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
             }.onSuccess { (info, aggiornata) ->
                 if (lezione?.id == aggiornata.id) lezione = aggiornata
                 collocata = info
-                collocataIn = nomeNotebook ?: "la libreria"
+                collocataIn = nomeNotebook
                 stato.segnalaAnteprimaAggiornata(info.id)
             }.onFailure { e ->
                 errore = "Non sono riuscito a mettere la lezione nel notebook: ${e.message ?: e.javaClass.simpleName}"
@@ -597,6 +654,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         quiz = null
         info = null
         passoCorrente = null
+        posizioneLavagna = 0
         visibili.clear()
         lezione = l
         annotazioni.clear(); annotazioni.addAll(l.annotazioni); penna = false
@@ -613,7 +671,8 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         salvaParzialeAnnullo = false
         richiesta?.cancel(); attesa = null; interrompi()
         errore = null; quiz = null; info = null; passoCorrente = null
-        visibili.clear(); lezione = null; collocata = null; avvisoVoce = null; spunti = emptyList()
+        posizioneLavagna = 0
+        visibili.clear(); lezione = null; collocata = null; collocataIn = null; avvisoVoce = null; spunti = emptyList()
         annotazioni.clear(); penna = false
     }
 

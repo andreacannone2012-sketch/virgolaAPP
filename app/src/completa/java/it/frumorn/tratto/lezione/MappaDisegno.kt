@@ -12,6 +12,7 @@ import android.text.TextPaint
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -111,9 +112,10 @@ object MappaDisegno {
             val larghezza = (if (radice) LARGHEZZA_CENTRO else LARGHEZZA_NODO) - 2 * DENTRO_X
             m.layoutTesto = layout(pulisci(m.testo), pennello(etichette, if (radice) 32f else 26f, inchiostro), larghezza)
             m.layoutLegame = m.legame.takeIf { it.isNotBlank() }?.let { layout(pulisci(it), pennello(mano, 27f, accento), larghezza) }
+            // Il nodo contiene solo il concetto: la relazione si scrive sulla linea che lo lega al padre.
             val wt = max(larghezzaMassima(m.layoutTesto), m.layoutLegame?.let { larghezzaMassima(it) } ?: 0f)
             m.w = wt + 2 * DENTRO_X
-            m.h = (m.layoutLegame?.height ?: 0) + m.layoutTesto.height + 2 * DENTRO_Y
+            m.h = m.layoutTesto.height + 2 * DENTRO_Y
         }
 
         val livelloMax = n.maxOf { it.livello }
@@ -157,7 +159,30 @@ object MappaDisegno {
                 val p = n[m.padre]
                 val da = bordo(p, m)
                 val a2 = bordo(m, p)
-                c.drawLine(da.x, da.y, a2.x, a2.y, linea)
+                val legame = m.layoutLegame
+                if (legame == null) {
+                    c.drawLine(da.x, da.y, a2.x, a2.y, linea)
+                } else {
+                    // La linea si interrompe dove c'e' la scritta della relazione: la relazione sta sulla linea.
+                    val mx = (da.x + a2.x) / 2f
+                    val my = (da.y + a2.y) / 2f
+                    val dx = a2.x - da.x
+                    val dy = a2.y - da.y
+                    val len = hypot(dx, dy).coerceAtLeast(1f)
+                    val ux = dx / len
+                    val uy = dy / len
+                    val meta = abs(ux) * larghezzaMassima(legame) / 2f + abs(uy) * legame.height / 2f + 4f
+                    if (len > 2f * meta + 6f) {
+                        c.drawLine(da.x, da.y, mx - ux * meta, my - uy * meta, linea)
+                        c.drawLine(mx + ux * meta, my + uy * meta, a2.x, a2.y, linea)
+                    } else {
+                        c.drawLine(da.x, da.y, a2.x, a2.y, linea)
+                    }
+                    c.save()
+                    c.translate(mx - legame.width / 2f, my - legame.height / 2f)
+                    legame.draw(c)
+                    c.restore()
+                }
             }
             for (m in n) {
                 val r = RectF(m.x - m.w / 2, m.y - m.h / 2, m.x + m.w / 2, m.y + m.h / 2)
@@ -167,8 +192,7 @@ object MappaDisegno {
                 } else {
                     c.drawRoundRect(r, 16f, 16f, linea)
                 }
-                var yt = r.top + DENTRO_Y
-                m.layoutLegame?.let { l -> c.save(); c.translate(r.left + (m.w - l.width) / 2, yt); l.draw(c); c.restore(); yt += l.height }
+                val yt = r.top + DENTRO_Y
                 c.save(); c.translate(r.left + (m.w - m.layoutTesto.width) / 2, yt); m.layoutTesto.draw(c); c.restore()
             }
             c.restore()

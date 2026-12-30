@@ -106,7 +106,15 @@ class OggettiSessione(private val s: SessioneEditor, private val stato: StatoApp
         val html = item.htmlText
         val testo = if (html != null) Impaginazione.modello(Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT))
         else TestoRicco.semplice(item.coerceToText(contesto).toString())
-        val pulito = senzaRigheVuoteAiBordi(testo)
+        // Il testo incollato non deve nascere piu' piccolo della scrittura a mano: dimensione leggibile
+        // (poi si regola dalla barra del testo, con Riduci / Aumenta).
+        val leggibile = TestoRicco(senzaRigheVuoteAiBordi(testo).paragrafi.map { p ->
+            p.copy(frammenti = p.frammenti.map { f ->
+                val punti = f.puntiEffettivi(p)
+                if (punti < 21f) f.copy(punti = 21f) else f
+            })
+        })
+        val pulito = senzaRigheVuoteAiBordi(leggibile)
         if (pulito.vuoto) return
         val (i, pt) = dove(schermo)
         val larghezza = EditorView.LARGHEZZA_TESTO

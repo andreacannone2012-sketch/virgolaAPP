@@ -184,6 +184,8 @@ fun SharedTransitionScope.SchermataEditor(
     androidx.activity.compose.BackHandler(enabled = pannello) { pannello = false }
     androidx.activity.compose.BackHandler(enabled = coloriSelezione) { coloriSelezione = false }
     androidx.activity.compose.BackHandler(enabled = sessione.trascrizione != null) { sessione.chiudiTrascrizione() }
+    androidx.activity.compose.BackHandler(enabled = sessione.vaiPagina != null) { sessione.vaiPagina = null }
+    androidx.activity.compose.BackHandler(enabled = sessione.aiuto != null) { sessione.chiudiAiuto() }
 
     Box(
         Modifier
@@ -378,6 +380,10 @@ fun SharedTransitionScope.SchermataEditor(
                     TextButton(onClick = { sessione.chiudiContenutoQr() }) { Text("Chiudi") }
                 },
             )
+        }
+        // «Vai a pagina» sta nella schermata principale: la tastiera non lo copre.
+        sessione.vaiPagina?.let { pg ->
+            DialogVai(sessione, pg) { sessione.vaiPagina = null }
         }
         MenuContestuale(sessione, scegliImmagine)
     }
@@ -1039,7 +1045,11 @@ private fun BarraSelezione(
                 modifier = Modifier.onGloballyPositioned { onTrascriviAnchor(it.boundsInRoot()) },
             ) { s.trascrivi() }
         }
-        if (Lezioni.DISPONIBILE) AzioneSelezione(R.drawable.ic_auto_stories, "Spiega") { s.spiegaSelezione() }
+        if (Lezioni.DISPONIBILE) {
+            // Nel libro la risposta resta a lato della pagina; fuori dal libro si apre la lezione.
+            if (s.libro) AzioneSelezione(R.drawable.ic_auto_stories, "Chiedi") { s.apriAiutoSelezione() }
+            else AzioneSelezione(R.drawable.ic_auto_stories, "Spiega") { s.spiegaSelezione() }
+        }
         // Nella lavagna si puo' condividere solo cio' che e' stato preso col lazo.
         if (s.lavagna) {
             Box {
@@ -1130,6 +1140,31 @@ private fun PannelloTrascrizione(stato: StatoApp, s: SessioneEditor, modifier: M
                         textStyle = MaterialTheme.typography.bodyLarge, minLines = 2, maxLines = 6,
                         supportingText = { Text("Puoi correggere il testo prima di usarlo") },
                     )
+                    // Le altre letture di ML Kit, riga per riga: toccarne una sostituisce quella riga.
+                    val conAlternative = t.alternative.withIndex().filter { it.value.size > 1 }
+                    if (conAlternative.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("Se una parola non torna, scegli un'altra lettura:",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        for ((i, candidati) in conAlternative) {
+                            Spacer(Modifier.height(4.dp))
+                            if (conAlternative.size > 1) Text("Riga ${i + 1}", style = MaterialTheme.typography.labelLarge)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                for (c in candidati.drop(1)) {
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            val righe = testo.split("\n").toMutableList()
+                                            if (i in righe.indices) { righe[i] = c; testo = righe.joinToString("\n") }
+                                        },
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    ) { Text(c) }
+                                }
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
                     val predefinito = stato.preferenze.stileBellaScrittura
                     val altro = if (predefinito == it.frumorn.tratto.scrittura.Stile.CORSIVO) it.frumorn.tratto.scrittura.Stile.STAMPATELLO else it.frumorn.tratto.scrittura.Stile.CORSIVO

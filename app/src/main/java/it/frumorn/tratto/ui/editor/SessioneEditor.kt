@@ -1383,6 +1383,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         stato.rinomina(id, nuovo.trim())
     }
 
+    /** Pagina di partenza di «Vai a pagina»; null = chiuso. Si mostra nella schermata principale, non in una finestra a parte. */
+    var vaiPagina by mutableStateOf<Int?>(null)
+
     /** Pannello della trascrizione: null se chiuso. */
     var trascrizione by mutableStateOf<Trascrizione?>(null)
         private set
@@ -1391,20 +1394,20 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         /** Il modello italiano non c'e' ancora: si chiede di scaricarlo. */
         data object ServeModello : Trascrizione
         data object InCorso : Trascrizione
-        data class Pronta(val testo: String) : Trascrizione
+        /** [alternative] sono le letture di ML Kit riga per riga (la prima e' quella in [testo]). */
+        data class Pronta(val testo: String, val alternative: List<List<String>> = emptyList()) : Trascrizione
         data class Errore(val messaggio: String) : Trascrizione
     }
 
     private var contesto: android.content.Context = context.applicationContext
 
-    /** Manda a "Lezioni" la zona selezionata col lazo, come immagine: un esercizio scritto a mano da far spiegare. */
-    fun spiegaSelezione() {
-        val sel = vista.selezione ?: return
-        val d = documento ?: return
-        val p = d.pagine.getOrNull(sel.pagina) ?: return
-        stato.scope.launch {
-            val dataUrl = runCatching {
-                withContext(Dispatchers.Default) {
+    /** Ritaglio della zona selezionata col lazo, come data URL JPEG: serve a «Spiega» e a «Chiedi». */
+    private suspend fun selezioneDataUrl(): String? {
+        val sel = vista.selezione ?: return null
+        val d = documento ?: return null
+        val p = d.pagine.getOrNull(sel.pagina) ?: return null
+        return runCatching {
+            withContext(Dispatchers.Default) {
                     val larghezza = 1600
                     // In modalità libro il renderer di sfondo può non esistere: la pagina si rasterizza diretta.
                     val sfondoDiretto = if (pdf == null && p.pagina.pdfPagina >= 0) {
@@ -1431,10 +1434,90 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                         pagina.recycle()
                     }
                 }
-            }.getOrNull() ?: return@launch
+            }.getOrNull()
+        
+    }
+
+    /** Manda a "Lezioni" la zona selezionata col lazo, come immagine: un esercizio scritto a mano da far spiegare. */
+    fun spiegaSelezione() {
+        if (vista.selezione == null) return
+        stato.scope.launch {
+            val dataUrl = selezioneDataUrl() ?: return@launch
             stato.richiestaLezione = RichiestaLezione(dataUrl)
             stato.schermata = Schermata.Lezione
         }
+    }
+
+    /** «Chiedi su questa selezione»: un pannello a lato della pagina, prima il suggerimento poi la soluzione. */
+    data class AiutoSelezione(
+        val immagine: String,
+        val suggerimento: String = "",
+        val soluzione: String = "",
+        val attesa: Boolean = false,
+        val errore: String? = null,
+    )
+    var aiuto by mutableStateOf<AiutoSelezione?>(null)
+        private set
+    private var lavoroAiuto: Job? = null
+
+    fun apriAiutoSelezione() {
+        if (vista.selezione == null) return
+        lavoroAiuto?.cancel()
+        aiuto = null
+        stato.scope.launch {
+            val immagine = selezioneDataUrl() ?: return@launch
+            aiuto = AiutoSelezione(immagine, attesa = true)
+            chiediSuggerimento(immagine)
+        }
+    }
+
+    private fun chiediSuggerimento(immagine: String) {
+        lavoroAiuto?.cancel()
+        aiuto = aiuto?.copy(attesa = true, errore = null)
+        lavoroAiuto = stato.scope.launch {
+            try {
+                val risposta = it.frumorn.tratto.lezione.Lezioni.aiuto(
+                    contesto, immagine,
+                    "Questo è un esercizio da un libro. Dammi solo un suggerimento per iniziare, senza risolvere: due o tre frasi semplici.",
+                )
+                aiuto = aiuto?.copy(suggerimento = risposta, attesa = false)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                aiuto = aiuto?.copy(attesa = false, errore = e.message ?: "Non sono riuscito a chiedere aiuto.")
+            }
+        }
+    }
+
+    /** Dopo il suggerimento, a richiesta, la soluzione completa. */
+    fun mostraSoluzione() {
+        val a = aiuto ?: return
+        lavoroAiuto?.cancel()
+        aiuto = a.copy(attesa = true, errore = null)
+        lavoroAiuto = stato.scope.launch {
+            try {
+                val risposta = it.frumorn.tratto.lezione.Lezioni.aiuto(
+                    contesto, a.immagine,
+                    "Questo è un esercizio da un libro. Mostra la soluzione completa passo per passo, in modo semplice.",
+                )
+                aiuto = aiuto?.copy(soluzione = risposta, attesa = false)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                aiuto = aiuto?.copy(attesa = false, errore = e.message ?: "Non sono riuscito a chiedere la soluzione.")
+            }
+        }
+    }
+
+    fun riprovaAiuto() {
+        val a = aiuto ?: return
+        if (a.soluzione.isNotEmpty()) mostraSoluzione() else chiediSuggerimento(a.immagine)
+    }
+
+    fun chiudiAiuto() {
+        lavoroAiuto?.cancel()
+        lavoroAiuto = null
+        aiuto = null
     }
 
     fun trascrivi() {
@@ -1444,7 +1527,10 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         stato.scope.launch {
             trascrizione = try {
                 if (!Trascrittore.modelloPronto(contesto)) Trascrizione.ServeModello
-                else Trascrizione.Pronta(Trascrittore.trascrivi(contesto, tratti).trim())
+                else {
+                    val righe = Trascrittore.trascriviCandidati(contesto, tratti)
+                    Trascrizione.Pronta(righe.joinToString("\n") { it.firstOrNull().orEmpty() }.trim(), righe)
+                }
             } catch (e: Exception) {
                 Trascrizione.Errore(e.message ?: "Non sono riuscito a leggere la scrittura")
             }
@@ -1892,6 +1978,19 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                 salvato = runCatching { d.salva() }
                     .onFailure { android.util.Log.e("Editor", "Salvataggio alla chiusura non riuscito", it) }
                     .isSuccess
+                // Una nota nata e chiusa senza niente dentro (una pagina vuota, senza titolo) sparisce dalla libreria.
+                val vuota = d.pagine.isNotEmpty() && d.pagine.all {
+                    it.caricata && it.tratti.isEmpty() && it.oggetti.isEmpty() && it.pagina.pdfPagina < 0
+                } && d.info.titolo.isBlank() && !d.info.copertina && d.info.libroId == null
+                if (salvato && vuota) {
+                    runCatching { stato.archivio.elimina(setOf(id)) }
+                    p?.close()
+                    withContext(Dispatchers.Main.immediate) {
+                        runCatching { stato.preferenze.dimenticaNota(id) }
+                        stato.salvataggioRiuscito()
+                    }
+                    return@launch
+                }
                 // Ora che la cronologia non serve piu', le immagini tolte possono sparire dal disco.
                 runCatching { stato.archivio.immaginiOrfane(id) }
                 val fileAnteprima = stato.archivio.fileAnteprima(id)

@@ -6,6 +6,8 @@ import android.content.ContextWrapper
 import android.view.View
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +20,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.rememberCoroutineScope
@@ -362,6 +367,67 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
                 }
             }
         }
+
+        // «Chiedi su questa selezione»: la risposta sta a lato della pagina, sopra il libro,
+        // senza coprire la barra in alto né quella delle pagine in basso. Prima il suggerimento, poi la soluzione.
+        s.aiuto?.let { aiuto ->
+            val larghezzaAiuto = if (maxWidth < 700.dp) maxWidth * 0.92f else minOf(420.dp, maxWidth * 0.38f)
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shadowElevation = 12.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                // In alto c'e' la barra del titolo con la tavolozza: il pannello parte sotto di loro.
+                modifier = Modifier.align(Alignment.CenterEnd).padding(top = if (libro) 172.dp else 200.dp, bottom = 120.dp, end = 16.dp).width(larghezzaAiuto),
+            ) {
+                Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icona(R.drawable.ic_auto_stories, null, tinta = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Chiedi su questa selezione", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        BottoneIcona(R.drawable.ic_close, "Chiudi") { s.chiudiAiuto() }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Prima un suggerimento; poi, se serve, la soluzione.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (aiuto.attesa) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                if (aiuto.suggerimento.isEmpty()) "Penso a un suggerimento…" else "Scrivo la soluzione…",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                    aiuto.errore?.let { errore ->
+                        Text(errore, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
+                        TextButton(onClick = s::riprovaAiuto) { Text("Riprova") }
+                    }
+                    if (aiuto.suggerimento.isNotEmpty()) {
+                        Text("Suggerimento", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+                        Spacer(Modifier.height(6.dp))
+                        Text(aiuto.suggerimento, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    if (aiuto.soluzione.isNotEmpty()) {
+                        Text("Soluzione", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
+                        Spacer(Modifier.height(6.dp))
+                        Text(aiuto.soluzione, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    if (aiuto.suggerimento.isNotEmpty() && aiuto.soluzione.isEmpty() && !aiuto.attesa) {
+                        Spacer(Modifier.height(16.dp))
+                        androidx.compose.material3.Button(onClick = s::mostraSoluzione, modifier = Modifier.fillMaxWidth()) { Text("Mostra la soluzione") }
+                    }
+                    if (aiuto.attesa) {
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(onClick = s::chiudiAiuto) { Text("Annulla") }
+                    }
+                }
+            }
+        }
     }
 }
 /**
@@ -567,7 +633,6 @@ private fun BarraLibro(
     onCambiaLayout: (Boolean) -> Unit,
 ) {
     var sfoglia by remember { mutableStateOf(false) }
-    var vai by remember { mutableStateOf(false) }
     var cerca by remember { mutableStateOf(false) }
     val scarto = s.scartoNumeri
     // Con i numeri stampati diversi da quelli del PDF si scrivono tutti e due: «Pag. 25-26 (PDF 26-27 di 323)».
@@ -632,7 +697,7 @@ private fun BarraLibro(
     val etichettaPagina: @Composable (Modifier) -> Unit = { m ->
         Text(
             etichetta, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = m.clickable { vai = true }.padding(horizontal = 8.dp, vertical = 12.dp),
+            modifier = m.clickable { s.vaiPagina = if (doppia) maxOf(sinistra, 0) else s.paginaLibro }.padding(horizontal = 8.dp, vertical = 12.dp),
         )
     }
     Surface(
@@ -667,71 +732,98 @@ private fun BarraLibro(
         }
     }
     if (sfoglia) SfogliaLibro(s) { sfoglia = false }
-    if (vai) DialogVai(s, if (doppia) maxOf(sinistra, 0) else s.paginaLibro) { vai = false }
     if (cerca) DialogCercaLibro(s) { cerca = false }
 }
 
 /** «Vai a pagina»: il numero si intende quello stampato sulla carta; si puo' anche dire che numero ha la pagina che si sta guardando. */
 @Composable
-private fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
+internal fun DialogVai(s: SessioneEditor, pagina: Int, onChiudi: () -> Unit) {
     var numero by remember { mutableStateOf("") }
     var questa by remember { mutableStateOf("") }
+    var corrispondenza by remember { mutableStateOf(false) }
     var errore by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onChiudi,
-        title = { Text("Vai a pagina") },
-        text = {
-            Column {
+    // Mentre si scrive il riquadro va in alto: la tastiera del tablet e' flottante e copre il centro
+    // dello schermo (non arriva nessun inset da lei). Senza tastiera resta al centro.
+    var inScrittura by remember { mutableStateOf(false) }
+    // Non e' una finestra separata: sta nella schermata principale, cosi' resta sopra il libro.
+    val niente = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).imePadding().statusBarsPadding().padding(24.dp)
+            .clickable(interactionSource = niente, indication = null, onClick = onChiudi),
+        contentAlignment = if (inScrittura) Alignment.TopCenter else Alignment.Center,
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 6.dp, modifier = Modifier.widthIn(max = 480.dp)
+                .clickable(interactionSource = niente, indication = null) {},
+        ) {
+            Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState())) {
+                Text("Vai a pagina", style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(16.dp))
+                // Un campo solo per il numero: la corrispondenza con il PDF si imposta una volta per libro.
                 OutlinedTextField(
                     numero, { numero = it.filter(Char::isDigit).take(5); errore = null }, singleLine = true,
-                    label = { Text("Numero di pagina") },
+                    label = { Text(if (s.scartoNumeri == 0) "Numero di pagina" else "Numero stampato sulla pagina") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.onFocusChanged { if (it.isFocused) inScrittura = true },
                 )
-                Spacer(Modifier.size(16.dp))
-                Text(
-                    "I numeri stampati non coincidono con quelli del PDF? Scrivi quello che c'è stampato sulla pagina che stai guardando.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    questa, { questa = it.filter(Char::isDigit).take(5); errore = null }, singleLine = true,
-                    label = { Text("Numero stampato qui") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.padding(top = 6.dp),
-                )
+                if (s.scartoNumeri != 0) {
+                    Text(
+                        "Per questo libro la pagina stampata ${pagina + 1 - s.scartoNumeri} corrisponde alla pagina ${pagina + 1} del PDF.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    TextButton({ s.impostaScarto(0); onChiudi() }) { Text("Usa i numeri del PDF") }
+                } else if (!corrispondenza) {
+                    TextButton({ corrispondenza = true }) { Text("I numeri non corrispondono al PDF?") }
+                }
+                if (corrispondenza && s.scartoNumeri == 0) {
+                    Spacer(Modifier.size(10.dp))
+                    Text(
+                        "Si imposta una volta per questo libro: scrivi il numero stampato sulla pagina che stai guardando (la pagina ${pagina + 1} del PDF).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        questa, { questa = it.filter(Char::isDigit).take(5); errore = null }, singleLine = true,
+                        label = { Text("Numero stampato qui") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.padding(top = 6.dp).onFocusChanged { if (it.isFocused) inScrittura = true },
+                    )
+                }
                 if (errore != null) Text(
                     errore!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 8.dp),
                 )
-                if (s.scartoNumeri != 0) TextButton({ s.impostaScarto(0); onChiudi() }) { Text("Usa i numeri del PDF") }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onChiudi) { Text("Annulla") }
+                    TextButton({
+                        val num = numero.toIntOrNull()
+                        val qui = questa.toIntOrNull()
+                        val nuovoScarto = qui?.let { pagina + 1 - it }
+                        val scartoEffettivo = nuovoScarto ?: s.scartoNumeri
+                        val messaggio = when {
+                            num == null && qui == null -> "Scrivi il numero di pagina."
+                            (num != null && num <= 0) || (qui != null && qui <= 0) -> "I numeri di pagina devono essere maggiori di zero."
+                            num != null -> {
+                                val minimo = 1 - scartoEffettivo
+                                val massimo = s.numeroPagine - scartoEffettivo
+                                if (num !in minimo..massimo) "Pagina fuori intervallo. Scegli un numero tra $minimo e $massimo." else null
+                            }
+                            else -> null
+                        }
+                        if (messaggio != null) {
+                            errore = messaggio
+                        } else {
+                            if (nuovoScarto != null) s.impostaScarto(nuovoScarto)
+                            if (num != null) s.vaiAStampata(num)
+                            onChiudi()
+                        }
+                    }) { Text("Vai") }
+                }
             }
-        },
-        confirmButton = {
-            TextButton({
-                val num = numero.toIntOrNull()
-                val qui = questa.toIntOrNull()
-                val nuovoScarto = qui?.let { pagina + 1 - it }
-                val scartoEffettivo = nuovoScarto ?: s.scartoNumeri
-                val messaggio = when {
-                    num == null && qui == null -> "Scrivi il numero di pagina."
-                    (num != null && num <= 0) || (qui != null && qui <= 0) -> "I numeri di pagina devono essere maggiori di zero."
-                    num != null -> {
-                        val minimo = 1 - scartoEffettivo
-                        val massimo = s.numeroPagine - scartoEffettivo
-                        if (num !in minimo..massimo) "Pagina fuori intervallo. Scegli un numero tra $minimo e $massimo." else null
-                    }
-                    else -> null
-                }
-                if (messaggio != null) {
-                    errore = messaggio
-                } else {
-                    if (nuovoScarto != null) s.impostaScarto(nuovoScarto)
-                    if (num != null) s.vaiAStampata(num)
-                    onChiudi()
-                }
-            }) { Text("Vai") }
-        },
-        dismissButton = { TextButton(onChiudi) { Text("Annulla") } },
-    )
+        }
+    }
 }
 
 

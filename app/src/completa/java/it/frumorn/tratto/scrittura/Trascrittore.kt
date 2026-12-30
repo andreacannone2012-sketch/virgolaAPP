@@ -138,9 +138,18 @@ object Trascrittore {
      *
      * @throws IllegalStateException se il modello non e' stato scaricato (vedi [scaricaModello]).
      */
-    suspend fun trascrivi(context: Context, tratti: List<Tratto>): String {
+    suspend fun trascrivi(context: Context, tratti: List<Tratto>): String =
+        trascriviCandidati(context, tratti).joinToString("\n") { it.firstOrNull().orEmpty() }
+
+    /**
+     * Come [trascrivi], ma per ogni riga restituisce i candidati di ML Kit dal piu' probabile (al
+     * massimo [MAX_CANDIDATI]), cosi' l'utente puo' scegliere la lettura giusta.
+     *
+     * @throws IllegalStateException se il modello non e' stato scaricato (vedi [scaricaModello]).
+     */
+    suspend fun trascriviCandidati(context: Context, tratti: List<Tratto>): List<List<String>> {
         val scritti = tratti.filter { it.penna != Penna.EVIDENZIATORE && it.quanti > 0 }
-        if (scritti.isEmpty()) return ""
+        if (scritti.isEmpty()) return emptyList()
         inizializza(context)
         return mutex.withLock {
             if (!modelloPronto(context)) throw IllegalStateException("Il modello per la scrittura in italiano non e' ancora scaricato")
@@ -152,7 +161,7 @@ object Trascrittore {
             val interlinea = if (righe.size > 1) {
                 Righe.mediana(righe.zipWithNext { a, b -> b.centro - a.centro })
             } else 3f * BellaScrittura.altezzaXStimata(scritti)
-            val testi = ArrayList<String>()
+            val testi = ArrayList<List<String>>()
             var precedente = ""
             for (riga in righe) {
                 val altezza = max(riga.altezza, interlinea)
@@ -162,13 +171,21 @@ object Trascrittore {
                     .setWritingArea(WritingArea(riga.larghezza.coerceAtLeast(1f), altezza.coerceAtLeast(1f)))
                     .build()
                 val risultato = client.recognize(inchiostro(riga.tratti, riga.sinistra, riga.alto - (altezza - riga.altezza) / 2f), contesto).attendi()
-                val testo = risultato.candidates.firstOrNull()?.text.orEmpty()
-                testi += testo
-                if (testo.isNotBlank()) precedente = testo
+                val candidati = risultato.candidates
+                    .map { it.text.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .take(MAX_CANDIDATI)
+                    .ifEmpty { listOf("") }
+                testi += candidati
+                if (candidati.first().isNotEmpty()) precedente = candidati.first()
             }
-            testi.joinToString("\n")
+            testi
         }
     }
+
+    /** Quante letture alternative si mostrano per ogni riga. */
+    private const val MAX_CANDIDATI = 5
 
     /**
      * Riconosce [tratti] come una sola riga, nell'ordine dato, e restituisce tutti i candidati
