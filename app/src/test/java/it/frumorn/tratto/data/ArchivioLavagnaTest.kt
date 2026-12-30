@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** La lavaagna infinita e' una nota come le altre nell'indice: il suo contrassegno sopravvive al salvataggio. */
+/** La lavagna infinita e' una nota come le altre nell'indice: il suo contrassegno sopravvive al salvataggio. */
 class ArchivioLavagnaTest {
     @get:Rule val tmp = TemporaryFolder()
 

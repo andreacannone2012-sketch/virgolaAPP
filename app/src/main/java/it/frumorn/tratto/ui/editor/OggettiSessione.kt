@@ -19,6 +19,7 @@ import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.editor.FoglioView
 import it.frumorn.tratto.editor.Impaginazione
 import it.frumorn.tratto.editor.ImmaginiEditor
+import it.frumorn.tratto.editor.Lavagna
 import it.frumorn.tratto.ui.StatoApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -80,8 +81,9 @@ class OggettiSessione(private val s: SessioneEditor, private val stato: StatoApp
                 var larghezza = min(LARGHEZZA_MAX, w.toFloat())
                 var altezza = larghezza * h / w
                 if (altezza > ALTEZZA_MAX) { altezza = ALTEZZA_MAX; larghezza = altezza * w / h }
-                val x = (pt.x - larghezza / 2).coerceIn(0f, max(0f, FoglioView.LARGHEZZA - larghezza))
-                val y = (pt.y - altezza / 2).coerceIn(0f, max(0f, p.pagina.altezza - altezza))
+                val lavagna = d.info.lavagna
+                val x = Lavagna.vincola(lavagna, pt.x - larghezza / 2, 0f, max(0f, FoglioView.LARGHEZZA - larghezza))
+                val y = Lavagna.vincola(lavagna, pt.y - altezza / 2, 0f, max(0f, p.pagina.altezza - altezza))
                 vista.aggiungiOggetto(i, Immagine(Archivio.nuovoId(), file, x, y, larghezza, altezza))
             }.onFailure {
                 Toast.makeText(contesto, "Immagine non inserita: ${it.message ?: "formato non leggibile"}", Toast.LENGTH_LONG).show()
@@ -108,8 +110,10 @@ class OggettiSessione(private val s: SessioneEditor, private val stato: StatoApp
         if (pulito.vuoto) return
         val (i, pt) = dove(schermo)
         val larghezza = EditorView.LARGHEZZA_TESTO
-        val x = pt.x.coerceIn(40f, FoglioView.LARGHEZZA - 40f - larghezza)
-        vista.aggiungiOggetto(i, Testo(Archivio.nuovoId(), x, max(0f, pt.y - 12f), larghezza, pulito))
+        val lavagna = s.documento?.info?.lavagna == true
+        val x = Lavagna.vincola(lavagna, pt.x, 40f, FoglioView.LARGHEZZA - 40f - larghezza)
+        val y = if (lavagna) pt.y - 12f else max(0f, pt.y - 12f)
+        vista.aggiungiOggetto(i, Testo(Archivio.nuovoId(), x, y, larghezza, pulito))
     }
 
     private fun senzaRigheVuoteAiBordi(t: TestoRicco): TestoRicco {

@@ -59,6 +59,16 @@ object Lavagna {
         return floatArrayOf(sinistra, alto, destra, basso)
     }
 
+    /**
+     * Tiene [valore] entro [minimo] e [massimo] nelle note normali. Nella lavagna infinita non limita
+     * nulla: testi, immagini e incollaggi restano dove si e' toccato, anche fuori dalla pagina A4.
+     */
+    fun vincola(lavagna: Boolean, valore: Float, minimo: Float, massimo: Float): Float =
+        if (lavagna) valore else valore.coerceIn(minimo, massimo)
+
+    /** Vero se i comandi delle pagine (aggiungi, elimina, sfondo, duplica...) valgono per questa nota. */
+    fun comandiPagina(libro: Boolean, lavagna: Boolean): Boolean = !libro && !lavagna
+
     /** Riquadro [minX, minY, maxX, maxY] di un tratto, allargato di mezzo spessore. */
     fun scatola(t: Tratto): FloatArray {
         var a = Float.MAX_VALUE; var b = Float.MAX_VALUE; var c = -Float.MAX_VALUE; var d = -Float.MAX_VALUE

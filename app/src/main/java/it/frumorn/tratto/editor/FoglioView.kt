@@ -659,7 +659,8 @@ class FoglioView(context: Context) : View(context) {
      * oggetti e tratti senza ritaglio di pagina. Si vede solo cio' che cade nello schermo.
      */
     private fun disegnaLavagna(canvas: Canvas, d: Documento) {
-        canvas.drawColor(colorePagina)
+        val p = d.pagine.getOrNull(0)
+        canvas.drawColor(if (p != null && p.pagina.colore != 0) p.pagina.colore else colorePagina)
         pPunti.color = coloreRighe
         val passo = PASSO_LAVAGNA * scala
         // A zoom molto basso i puntini sarebbero una macchia unita: si lasciano fuori.
@@ -677,8 +678,7 @@ class FoglioView(context: Context) : View(context) {
                 sy += passo
             }
         }
-        val p = d.pagine.getOrNull(0) ?: return
-        if (!p.caricata) return
+        if (p == null || !p.caricata) return
         m.setScale(scala, scala)
         m.postTranslate(tx, ty)
         val oggetti = synchronized(p) { ArrayList(p.oggetti) }
@@ -971,7 +971,7 @@ class FoglioView(context: Context) : View(context) {
         const val PASSO_RIGHE = 38f
         const val RIGHE_INIZIO = 120f
         const val PASSO_QUADRETTI = 24f
-        const val PASSO_LAVAGNA = 48f
+        const val PASSO_LAVAGNA = Lavagna.PASSO
         /** Limiti aperti della lavagna infinita: non c'e' un bordo oltre cui non si puo' scorrere. */
         private val LIBERO = -1e9f..1e9f
     }

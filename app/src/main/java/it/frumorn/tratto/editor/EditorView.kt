@@ -1114,8 +1114,10 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
         tratti.forEach { t -> for (k in 0 until t.quanti) { val x = t.punti[k * Tratto.CAMPI]; val y = t.punti[k * Tratto.CAMPI + 1]; minX = min(minX, x); minY = min(minY, y); maxX = max(maxX, x); maxY = max(maxY, y) } }
         oggetti.forEach { o -> val r = DisegnoOggetti.riquadro(o); minX = min(minX, r.left); minY = min(minY, r.top); maxX = max(maxX, r.right); maxY = max(maxY, r.bottom) }
+        val lavagna = inLavagna
+        val cx = if (lavagna) (width / 2f - foglio.tx) / foglio.scala - foglio.cimaPagina(i) else FoglioView.LARGHEZZA / 2
         val cy = (height / 2f - foglio.ty) / foglio.scala - foglio.cimaPagina(i)
-        val dx = FoglioView.LARGHEZZA / 2 - (minX + maxX) / 2 + 20f
+        val dx = cx - (minX + maxX) / 2 + 20f
         val dy = cy - (minY + maxY) / 2 + 20f
         val nuovi = tratti.map { t ->
             val pts = t.punti.copyOf()
@@ -1184,6 +1186,9 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         modificaTesto?.originale?.let { n += it.id }
         foglio.oggettiNascosti = n
     }
+
+    /** Vero se la nota aperta e' una lavagna infinita. */
+    private val inLavagna: Boolean get() = documento?.info?.lavagna == true
 
     /** Punto dello schermo in coordinate della pagina [i]. */
     private fun inPagina(i: Int, x: Float, y: Float) =
@@ -1257,7 +1262,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         val pag = documento?.pagine?.getOrNull(s.pagina)?.pagina ?: return
         val altezza = pag.altezza
         // Nella lavagna infinita un oggetto si sposta ovunque, anche fuori dalla pagina.
-        val lavagna = documento?.info?.lavagna == true
+        val lavagna = inLavagna
         anteprima = when {
             maniglia == DENTRO -> {
                 // Almeno un pezzo resta sulla pagina.
@@ -1412,7 +1417,11 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         val altezza = documento?.pagine?.getOrNull(i)?.pagina?.altezza ?: FoglioView.LARGHEZZA
         val alto = foglio.spazioSopra
         val pt = inPagina(i, width / 2f, (alto + height) / 2f)
-        return i to PointF(pt.x.coerceIn(0f, FoglioView.LARGHEZZA), pt.y.coerceIn(0f, altezza))
+        val lavagna = inLavagna
+        return i to PointF(
+            Lavagna.vincola(lavagna, pt.x, 0f, FoglioView.LARGHEZZA),
+            Lavagna.vincola(lavagna, pt.y, 0f, altezza),
+        )
     }
 
     // ---------------------------------------------------------------- caselle di testo
@@ -1474,10 +1483,12 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
      */
     fun nuovoTesto(i: Int, x: Float, y: Float, larghezza: Float? = null, tenereX: Boolean = false) {
         val p = documento?.pagine?.getOrNull(i) ?: return
+        val lavagna = inLavagna
         val w = (larghezza ?: LARGHEZZA_TESTO).coerceIn(Testo.LARGHEZZA_MIN, FoglioView.LARGHEZZA - 2 * MARGINE_TESTO)
-        val x0 = if (tenereX) x.coerceIn(0f, FoglioView.LARGHEZZA - w) else x.coerceIn(MARGINE_TESTO, FoglioView.LARGHEZZA - MARGINE_TESTO - w)
+        val x0 = if (tenereX) Lavagna.vincola(lavagna, x, 0f, FoglioView.LARGHEZZA - w)
+                 else Lavagna.vincola(lavagna, x, MARGINE_TESTO, FoglioView.LARGHEZZA - MARGINE_TESTO - w)
         val riga = Impaginazione.ALTEZZA_MIN
-        val y0 = (y - riga / 2f).coerceIn(0f, p.pagina.altezza - riga)
+        val y0 = Lavagna.vincola(lavagna, y - riga / 2f, 0f, p.pagina.altezza - riga)
         apri(i, null, Archivio.nuovoId(), x0, y0, w, TestoRicco.VUOTO, null)
     }
 
@@ -1887,15 +1898,20 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
     fun adattaLarghezza() {
         val da = foglio.scala
         val a = foglio.scalaAdatta()
+        val cx = width / 2f
         val cy = height / 2f
+        val wx = (cx - foglio.tx) / da
         val wy = (cy - foglio.ty) / da
+        val lavagna = inLavagna
         android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 260
             interpolator = android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
             addUpdateListener {
                 val f = it.animatedValue as Float
                 val s = da + (a - da) * f
-                foglio.impostaVista(s, (width - FoglioView.LARGHEZZA * s) / 2f, cy - wy * s)
+                // Nella lavagna si resta sul punto che si sta guardando, non sul centro della pagina A4.
+                val x = if (lavagna) cx - wx * s else (width - FoglioView.LARGHEZZA * s) / 2f
+                foglio.impostaVista(s, x, cy - wy * s)
             }
             start()
         }

@@ -108,6 +108,7 @@ import it.frumorn.tratto.lezione.Lezioni
 import it.frumorn.tratto.R
 import it.frumorn.tratto.data.Penna
 import it.frumorn.tratto.data.Sfondo
+import it.frumorn.tratto.editor.Lavagna
 import it.frumorn.tratto.editor.ModoGomma
 import it.frumorn.tratto.editor.StatoStrumenti
 import it.frumorn.tratto.editor.Strumento
@@ -492,7 +493,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                 }
                 // In modalita' libro questi comandi agirebbero sulla nota nascosta, non sulla pagina del PDF:
                 // si mostrano solo fuori dal libro.
-                if (!s.libro && !s.lavagna && !barraCompatta) {
+                if (Lavagna.comandiPagina(s.libro, s.lavagna) && !barraCompatta) {
                     Spacer(Modifier.width(8.dp))
                     GruppoBarra {
                         BottoneIcona(R.drawable.ic_note_add, "Aggiungi pagina") { s.aggiungiPagina() }
@@ -510,7 +511,8 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                             1 -> {
                                 VoceIndietro { sottomenu = 0 }
                                 DropdownMenuItem(text = { Text("Pagine…") }, leadingIcon = { Icona(R.drawable.ic_pages, null) }, onClick = { menu = false; pannelloPagine = true })
-                                VoceSottomenu("Sfondo", R.drawable.ic_grid_view) { sottomenu = 3 }
+                                // Nella lavagna lo sfondo e' sempre la tela a puntini: la voce non comparirebbe.
+                                if (!s.lavagna) VoceSottomenu("Sfondo", R.drawable.ic_grid_view) { sottomenu = 3 }
                                 VoceSottomenu("Colore", R.drawable.ic_palette) { sottomenu = 4 }
                             }
                             2 -> {
@@ -525,10 +527,15 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                             })
                         DropdownMenuItem(text = { Text("Condividi le caselle di testo (.txt)") }, leadingIcon = { Icona(R.drawable.ic_text_fields, null) },
                             onClick = { esporta { info -> it.frumorn.tratto.ui.esporta.Esporta.condividiTesto(context, stato.archivio, info) } })
-                        if (!s.libro) DropdownMenuItem(text = { Text("Condividi pagina come immagine") }, leadingIcon = { Icona(R.drawable.ic_image, null) },
+                        if (!s.libro && !s.lavagna) DropdownMenuItem(text = { Text("Condividi pagina come immagine") }, leadingIcon = { Icona(R.drawable.ic_image, null) },
                             onClick = {
                                 val numero = s.pagina + 1
                                 esporta { info -> s.paginaCorrente()?.let { p -> it.frumorn.tratto.ui.esporta.Esporta.condividiPagina(context, stato.archivio, info, p, numero) } }
+                            })
+                        // Nella lavagna non esistono pagine: si condivide tutto il contenuto come un'immagine sola.
+                        if (!s.libro && s.lavagna) DropdownMenuItem(text = { Text("Condividi come immagine") }, leadingIcon = { Icona(R.drawable.ic_image, null) },
+                            onClick = {
+                                esporta { info -> s.paginaCorrente()?.let { p -> it.frumorn.tratto.ui.esporta.Esporta.condividiPagina(context, stato.archivio, info, p, 1) } }
                             })
                             }
                             3 -> {
@@ -553,7 +560,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                 }
                             }
                             else -> {
-                                if (barraCompatta && !s.libro && !s.lavagna) {
+                                if (barraCompatta && Lavagna.comandiPagina(s.libro, s.lavagna)) {
                                     DropdownMenuItem(text = { Text("Aggiungi pagina") }, leadingIcon = { Icona(R.drawable.ic_note_add, null) },
                                         onClick = { menu = false; s.aggiungiPagina() })
                                 }
@@ -590,10 +597,10 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                 }
                                 // In modalita' libro la struttura e lo sfondo della nota nascosta non si toccano.
                                 // Nella lavagna infinita non ci sono pagine da aggiungere, togliere o cambiare.
-                                if (!s.libro && !s.lavagna) VoceSottomenu("Pagina", R.drawable.ic_description) { sottomenu = 1 }
+                                if (Lavagna.comandiPagina(s.libro, s.lavagna)) VoceSottomenu("Pagina", R.drawable.ic_description) { sottomenu = 1 }
                                 VoceSottomenu("Esporta e condividi", R.drawable.ic_ios_share) { sottomenu = 2 }
                                 VociGoogleDocs(docs) { menu = false }
-                                if (!s.libro && !s.lavagna) {
+                                if (Lavagna.comandiPagina(s.libro, s.lavagna)) {
                                     HorizontalDivider()
                                     DropdownMenuItem(text = { Text("Elimina questa pagina") }, enabled = s.pagine > 1,
                                         leadingIcon = { Icona(R.drawable.ic_delete, null) }, onClick = {

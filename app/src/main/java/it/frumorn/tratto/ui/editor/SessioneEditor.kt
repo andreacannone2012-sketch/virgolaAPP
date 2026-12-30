@@ -24,6 +24,7 @@ import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.editor.StatoStrumenti
 import it.frumorn.tratto.editor.FoglioView
+import it.frumorn.tratto.editor.Lavagna
 import it.frumorn.tratto.editor.VistaPaginaSalvata
 import it.frumorn.tratto.data.Penna
 import it.frumorn.tratto.scrittura.BellaScrittura
@@ -182,7 +183,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         }
         vista.alCambioPagina = { pagina = it; ultimoScorrimento = System.currentTimeMillis() }
         vista.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(vista, p, nuovi) else calcola(vista, p, nuovi) }
-        vista.alTiraPagina = { if (!lavagna) aggiungiPagina() }
+        vista.alTiraPagina = { if (Lavagna.comandiPagina(libro = false, lavagna = lavagna)) aggiungiPagina() }
         vista.alPennaGiu = { suggerimento.nascondi(); autoLavoro?.cancel() }
         vista.alMovimento = {
             if (suggerimento.proposta != null) suggerimento.nascondi()
@@ -1122,7 +1123,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun aggiungiPagina() {
         // In modalita' libro i comandi pagina restano spenti: agirebbero sul foglio nascosto.
         // Nella lavagna infinita le pagine non esistono: la tela e' una sola.
-        if (libro || lavagna) return
+        if (!Lavagna.comandiPagina(libro, lavagna)) return
         val d = documento ?: return
         d.aggiungiPagina(d.pagine.lastIndex)
         vista.ridisegna()
@@ -1133,7 +1134,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun eliminaPagina() {
-        if (libro || lavagna) return
+        if (!Lavagna.comandiPagina(libro, lavagna)) return
         val d = documento ?: return
         // Selezioni e caselle aperte si riferiscono alle pagine per posizione: si chiudono prima.
         vista.chiudiTesto()
@@ -1147,7 +1148,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun cambiaSfondoTutte(s: Sfondo) {
-        if (libro) return
+        if (!Lavagna.comandiPagina(libro, lavagna)) return
         val d = documento ?: return
         d.cambiaSfondoTutte(s)
         vista.ridisegna()
@@ -1234,7 +1235,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun duplicaPagina(i: Int) {
-        if (libro) return
+        if (!Lavagna.comandiPagina(libro, lavagna)) return
         val d = documento ?: return
         chiudiPerPagine()
         d.duplicaPagina(i)
@@ -1242,7 +1243,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun spostaPagina(da: Int, a: Int) {
-        if (libro) return
+        if (!Lavagna.comandiPagina(libro, lavagna)) return
         val d = documento ?: return
         chiudiPerPagine()
         d.spostaPagina(da, a)
@@ -1250,7 +1251,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun eliminaPaginaNumero(i: Int) {
-        if (libro) return
+        if (!Lavagna.comandiPagina(libro, lavagna)) return
         val d = documento ?: return
         chiudiPerPagine()
         d.eliminaPagina(i)
@@ -1258,7 +1259,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun cambiaSfondo(s: Sfondo) {
-        if (libro) return
+        if (!Lavagna.comandiPagina(libro, lavagna)) return
         val d = documento ?: return
         d.cambiaSfondo(vista.foglio.paginaCorrente(), s)
         vista.ridisegna()

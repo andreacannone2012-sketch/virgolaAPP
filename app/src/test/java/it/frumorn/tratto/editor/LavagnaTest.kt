@@ -3,6 +3,7 @@ package it.frumorn.tratto.editor
 import it.frumorn.tratto.data.Penna
 import it.frumorn.tratto.data.Tratto
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,6 +59,56 @@ class LavagnaTest {
         // L'originale non cambia.
         assertEquals(10f, t.punti[0], 0.001f)
         assertEquals(20f, t.punti[1], 0.001f)
+    }
+
+    @Test
+    fun conContenutoSoloInBassoASinistraLAreaNonTornaAllaPagina() {
+        val tratto = floatArrayOf(-900f, -700f, -800f, -600f)
+        val area = Lavagna.areaContenuto(listOf(tratto), emptyList())
+        assertEquals(-900f - Lavagna.MARGINE, area[0], 0.01f)
+        assertEquals(-700f - Lavagna.MARGINE, area[1], 0.01f)
+        assertEquals(-800f + Lavagna.MARGINE, area[2], 0.01f)
+        assertEquals(-600f + Lavagna.MARGINE, area[3], 0.01f)
+    }
+
+    @Test
+    fun unContenutoPiccoloNonScendeSottoUnaPaginaA4() {
+        val area = Lavagna.areaContenuto(emptyList(), listOf(floatArrayOf(10f, 10f, 10f, 10f)), proporzioni = true)
+        val rapporto = (area[2] - area[0]) / (area[3] - area[1])
+        assertEquals(Lavagna.RAPPORTO, rapporto, 0.001f)
+        assertTrue(area[2] - area[0] >= Lavagna.LARGHEZZA_MINIMA - 0.01f)
+        assertTrue(area[3] - area[1] >= Lavagna.ALTEZZA_MINIMA - 0.01f)
+        assertTrue(area[0] <= 10f && area[2] >= 10f)
+        assertTrue(area[1] <= 10f && area[3] >= 10f)
+    }
+
+    @Test
+    fun unContenutoAltoConLeProporzioniRestaCentrato() {
+        val riquadro = floatArrayOf(0f, 0f, 100f, 5000f)
+        val area = Lavagna.areaContenuto(emptyList(), listOf(riquadro), proporzioni = true)
+        assertEquals(Lavagna.RAPPORTO, (area[2] - area[0]) / (area[3] - area[1]), 0.001f)
+        assertTrue(area[0] <= 0f && area[2] >= 100f)
+        assertTrue(area[1] <= 0f && area[3] >= 5000f)
+        assertEquals(50f, (area[0] + area[2]) / 2f, 0.01f)
+    }
+
+    @Test
+    fun vincolaSoloLeNoteNormali() {
+        // Note normali: un testo o un'immagine restano dentro la pagina.
+        assertEquals(40f, Lavagna.vincola(false, -100f, 40f, 900f), 0.001f)
+        assertEquals(900f, Lavagna.vincola(false, 5000f, 40f, 900f), 0.001f)
+        assertEquals(500f, Lavagna.vincola(false, 500f, 40f, 900f), 0.001f)
+        // Lavagna: il punto resta dov'e', anche fuori dalla pagina A4.
+        assertEquals(-100f, Lavagna.vincola(true, -100f, 40f, 900f), 0.001f)
+        assertEquals(5000f, Lavagna.vincola(true, 5000f, 40f, 900f), 0.001f)
+    }
+
+    @Test
+    fun iComandiPaginaValgonoSoloNelleNoteNormali() {
+        assertTrue(Lavagna.comandiPagina(libro = false, lavagna = false))
+        assertFalse(Lavagna.comandiPagina(libro = true, lavagna = false))
+        assertFalse(Lavagna.comandiPagina(libro = false, lavagna = true))
+        assertFalse(Lavagna.comandiPagina(libro = true, lavagna = true))
     }
 
     @Test
