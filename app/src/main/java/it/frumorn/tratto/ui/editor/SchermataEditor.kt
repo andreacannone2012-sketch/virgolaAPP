@@ -27,8 +27,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +49,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.selection.selectable
@@ -102,11 +106,14 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import it.frumorn.tratto.lezione.Lezioni
@@ -131,6 +138,7 @@ import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -168,6 +176,7 @@ fun SharedTransitionScope.SchermataEditor(
     }
 
     var pannello by remember { mutableStateOf(false) }
+    var miniMappaNascosta by remember { mutableStateOf(false) }
     var ancoraPannello by remember { mutableStateOf<Rect?>(null) }
     var coloriSelezione by remember { mutableStateOf(false) }
     var ancoraColoriSelezione by remember { mutableStateOf<Rect?>(null) }
@@ -337,14 +346,16 @@ fun SharedTransitionScope.SchermataEditor(
 
         IndicatorePagina(sessione, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBars).padding(20.dp))
 
-        // Mini-mappa e «Vedi tutto»: solo sulla lavagna, quando non ci sono barre in basso che si sovrappongono.
+        // Mini-mappa, zoom e «Vedi tutto»: solo sulla lavagna, quando non ci sono barre in basso che si sovrappongono.
         if (sessione.lavagna && !sessione.selezione && sessione.oggetto == null && sessione.campoTesto == null) {
             DisposableEffect(Unit) { onDispose { maschere.remove("minimappa") } }
-            MiniMappa(
-                sessione,
-                Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(start = 16.dp, bottom = 20.dp).maschera("minimappa"),
-            )
+            val posizione = Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 16.dp, bottom = 20.dp).maschera("minimappa")
+            if (miniMappaNascosta) {
+                MiniMappaNascosta(posizione) { miniMappaNascosta = false }
+            } else {
+                MiniMappa(sessione, posizione, onNascondi = { miniMappaNascosta = true })
+            }
         }
 
         // Barra di formato della casella di testo, sopra la tastiera.
@@ -557,7 +568,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                         // Nella lavagna non esistono pagine: si condivide tutto il contenuto come un'immagine sola.
                         if (!s.libro && s.lavagna) DropdownMenuItem(text = { Text("Condividi come immagine") }, leadingIcon = { Icona(R.drawable.ic_image, null) },
                             onClick = {
-                                esporta { info -> s.paginaCorrente()?.let { p -> it.frumorn.tratto.ui.esporta.Esporta.condividiPagina(context, stato.archivio, info, p, 1) } }
+                                esporta { info -> s.paginaCorrente()?.let { p -> it.frumorn.tratto.ui.esporta.Esporta.condividiPagina(context, stato.archivio, info, p, 1, etichetta = "lavagna") } }
                             })
                             }
                             3 -> {
@@ -624,6 +635,11 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                 }
                                 if (s.lavagna) DropdownMenuItem(text = { Text("Segnalibri…") }, leadingIcon = { Icona(R.drawable.ic_bookmark, null) },
                                     onClick = { menu = false; segnalibriAperti = true })
+                                if (s.lavagna) DropdownMenuItem(
+                                    text = { Text(if (s.riquadroA4) "Nascondi riquadro A4" else "Mostra riquadro A4") },
+                                    leadingIcon = { Icona(R.drawable.ic_crop_square, null) },
+                                    onClick = { menu = false; s.riquadroA4 = !s.riquadroA4 },
+                                )
                                 // In modalita' libro la struttura e lo sfondo della nota nascosta non si toccano.
                                 // Nella lavagna infinita non ci sono pagine da aggiungere, togliere o cambiare.
                                 if (Lavagna.comandiPagina(s.libro, s.lavagna)) VoceSottomenu("Pagina", R.drawable.ic_description) { sottomenu = 1 }
@@ -742,7 +758,8 @@ private fun Tavolozza(s: SessioneEditor, pannelloAperto: Boolean, onPannello: (B
                     if (pannelloAperto) mostraPannello("testo", true)
                 }
             }
-            if (s.haPdf) BottoneIcona(R.drawable.ic_pan_tool, "Mano / Link", modifier = Modifier.ancora("mano"), selezionato = st.strumento == Strumento.MANO, intenso = true, annunciaSelezione = true) {
+            // Serve anche alla lavagna: con la penna si sposta la tela senza scrivere.
+            if (s.haPdf || s.lavagna) BottoneIcona(R.drawable.ic_pan_tool, if (s.haPdf) "Mano / Link" else "Mano", modifier = Modifier.ancora("mano"), selezionato = st.strumento == Strumento.MANO, intenso = true, annunciaSelezione = true) {
                 if (st.strumento == Strumento.MANO) mostraPannello("mano", !pannelloAperto)
                 else {
                     s.cambiaStrumenti(st.copy(strumento = Strumento.MANO))
@@ -979,6 +996,9 @@ private fun OpzioniGomma(s: SessioneEditor, st: StatoStrumenti) {
 @Composable
 private fun PannelloSegnalibri(s: SessioneEditor, onChiudi: () -> Unit) {
     var nome by remember { mutableStateOf("") }
+    // Segnalibro in rinomina: id e nome che si sta scrivendo.
+    var modificaId by remember { mutableStateOf<String?>(null) }
+    var modificaNome by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onChiudi,
         title = { Text("Segnalibri della lavagna") },
@@ -989,12 +1009,32 @@ private fun PannelloSegnalibri(s: SessioneEditor, onChiudi: () -> Unit) {
                 } else {
                     s.segnalibriLavagna.forEach { b ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { s.vaiAlSegnalibro(b.id); onChiudi() }, modifier = Modifier.weight(1f)) {
-                                Icona(R.drawable.ic_bookmark_filled, null, dimensione = 18.dp)
-                                Spacer(Modifier.width(8.dp))
-                                Text(b.nome, maxLines = 1)
+                            if (modificaId == b.id) {
+                                Box(
+                                    Modifier.weight(1f).height(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    BasicTextField(
+                                        value = modificaNome,
+                                        onValueChange = { modificaNome = it.replace("\n", "").take(80) },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(onDone = { if (modificaNome.isNotBlank()) { s.rinominaSegnalibro(b.id, modificaNome); modificaId = null } }),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                TextButton(onClick = { if (modificaNome.isNotBlank()) { s.rinominaSegnalibro(b.id, modificaNome); modificaId = null } }) { Text("Salva") }
+                            } else {
+                                TextButton(onClick = { s.vaiAlSegnalibro(b.id); onChiudi() }, modifier = Modifier.weight(1f)) {
+                                    Icona(R.drawable.ic_bookmark_filled, null, dimensione = 18.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(b.nome, maxLines = 1)
+                                }
+                                BottoneIcona(R.drawable.ic_edit, "Rinomina il segnalibro ${b.nome}") { modificaId = b.id; modificaNome = b.nome }
+                                BottoneIcona(R.drawable.ic_delete, "Elimina il segnalibro ${b.nome}") { s.eliminaSegnalibro(b.id) }
                             }
-                            BottoneIcona(R.drawable.ic_delete, "Elimina il segnalibro ${b.nome}") { s.eliminaSegnalibro(b.id) }
                         }
                     }
                 }
@@ -1003,7 +1043,7 @@ private fun PannelloSegnalibri(s: SessioneEditor, onChiudi: () -> Unit) {
                     Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (nome.isEmpty()) Text("Nome (es. Idee)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (nome.isEmpty()) Text("Nome (vuoto = Segnalibro ${s.segnalibriLavagna.size + 1})", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     BasicTextField(
                         value = nome,
                         onValueChange = { nome = it.replace("\n", "").take(80) },
@@ -1212,10 +1252,11 @@ internal fun AzioneSelezione(icona: Int, nome: String, attivo: Boolean = true, m
 /** "3 / 7" in basso a destra: compare mentre si scorre e poi sparisce. */
 /**
  * Mini-mappa della lavagna infinita: mostra il contenuto e il riquadro di cio' che si vede.
- * Un tocco o un trascinamento portano la vista in quel punto della tela; «Vedi tutto» inquadra tutto.
+ * Un tocco o un trascinamento portano la vista in quel punto della tela; accanto ci sono lo zoom,
+ * «Vedi tutto», il segnalibro rapido e il comando per nascondere la mini-mappa.
  */
 @Composable
-private fun MiniMappa(s: SessioneEditor, modifier: Modifier) {
+private fun MiniMappa(s: SessioneEditor, modifier: Modifier, onNascondi: () -> Unit) {
     val quadro = s.quadroLavagna ?: return
     val superficie = MaterialTheme.colorScheme.surface
     val bordo = MaterialTheme.colorScheme.outlineVariant
@@ -1229,7 +1270,11 @@ private fun MiniMappa(s: SessioneEditor, modifier: Modifier) {
                 .clip(MaterialTheme.shapes.medium)
                 .background(superficie.copy(alpha = 0.94f))
                 .border(1.dp, bordo, MaterialTheme.shapes.medium)
-                .semantics { contentDescription = "Mini-mappa della lavagna: tocca o trascina per spostarti" },
+                .semantics {
+                    contentDescription = "Mini-mappa della lavagna: tocca o trascina per spostarti"
+                    role = Role.Button
+                    onClick(label = "Inquadra tutto il contenuto") { s.vediTutto(); true }
+                },
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val margine = 6.dp.toPx()
@@ -1259,53 +1304,118 @@ private fun MiniMappa(s: SessioneEditor, modifier: Modifier) {
                 val (x0, x1) = fascia(px(quadro.vistaSinistra), px(quadro.vistaDestra), 0f, size.width)
                 val (y0, y1) = fascia(py(quadro.vistaAlto), py(quadro.vistaBasso), 0f, size.height)
                 drawRect(colVista, Offset(x0, y0), Size(x1 - x0, y1 - y0), style = Stroke(width = 1.5.dp.toPx()))
-                // I segnalibri: un pallino nel punto della tela in cui sono stati messi.
+                // I segnalibri: un pallino nel punto della tela in cui sono stati messi (l'area li comprende sempre).
                 val r = 2.5.dp.toPx()
                 for (b in s.segnalibriLavagna) {
                     drawCircle(colSegnalibro, r, Offset(px(b.x).coerceIn(r, size.width - r), py(b.y).coerceIn(r, size.height - r)))
                 }
             }
             Box(
-                Modifier.fillMaxSize()
-                    .pointerInput(s) {
-                        val margine = 6.dp.toPx()
-                        detectTapGestures { pos ->
-                            val q = s.quadroLavagna ?: return@detectTapGestures
-                            val p = Lavagna.puntoMiniMappa(
-                                pos.x, pos.y, q.contenutoSinistra, q.contenutoAlto, q.contenutoDestra, q.contenutoBasso,
-                                size.width.toFloat(), size.height.toFloat(), margine,
-                            )
-                            s.vaiAlPunto(p[0], p[1])
+                Modifier.fillMaxSize().pointerInput(s) {
+                    val margine = 6.dp.toPx()
+                    fun vai(pos: Offset) {
+                        val q = s.quadroLavagna ?: return
+                        val p = Lavagna.puntoMiniMappa(
+                            pos.x, pos.y, q.contenutoSinistra, q.contenutoAlto, q.contenutoDestra, q.contenutoBasso,
+                            size.width.toFloat(), size.height.toFloat(), margine,
+                        )
+                        s.vaiAlPunto(p[0], p[1])
+                    }
+                    // Un solo gesto: il dito si appoggia e la vista salta li', poi segue il trascinamento.
+                    awaitEachGesture {
+                        val giu = awaitFirstDown()
+                        giu.consume()
+                        vai(giu.position)
+                        drag(giu.id) { change ->
+                            change.consume()
+                            vai(change.position)
                         }
                     }
-                    .pointerInput(s) {
-                        val margine = 6.dp.toPx()
-                        detectDragGestures { change, _ ->
-                            change.consume()
-                            val q = s.quadroLavagna ?: return@detectDragGestures
-                            val p = Lavagna.puntoMiniMappa(
-                                change.position.x, change.position.y, q.contenutoSinistra, q.contenutoAlto, q.contenutoDestra, q.contenutoBasso,
-                                size.width.toFloat(), size.height.toFloat(), margine,
-                            )
-                            s.vaiAlPunto(p[0], p[1])
-                        }
-                    },
+                },
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Surface(
-            onClick = { s.vediTutto() },
-            shape = CircleShape,
-            color = superficie.copy(alpha = 0.94f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = androidx.compose.foundation.BorderStroke(1.dp, bordo),
-            shadowElevation = 2.dp,
-        ) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icona(R.drawable.ic_fullscreen, null, dimensione = 18.dp)
-                Spacer(Modifier.width(6.dp))
-                Text("Vedi tutto", style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.width(6.dp))
+        Column {
+            Surface(
+                shape = CircleShape,
+                color = superficie.copy(alpha = 0.94f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, bordo),
+                shadowElevation = 2.dp,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BottoneIcona(R.drawable.ic_zoom_out, "Riduci zoom") { s.zooma(0.8f) }
+                    Text(
+                        "${(quadro.zoom * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(46.dp),
+                    )
+                    BottoneIcona(R.drawable.ic_zoom_in, "Aumenta zoom") { s.zooma(1.25f) }
+                }
             }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    onClick = { s.vediTutto() },
+                    shape = CircleShape,
+                    color = superficie.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, bordo),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icona(R.drawable.ic_fit_screen, null, dimensione = 18.dp)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Vedi tutto", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                Surface(
+                    onClick = { s.aggiungiSegnalibro("") },
+                    shape = CircleShape,
+                    color = superficie.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, bordo),
+                    shadowElevation = 2.dp,
+                ) {
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        Icona(R.drawable.ic_bookmark, "Aggiungi segnalibro qui", dimensione = 20.dp)
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                Surface(
+                    onClick = onNascondi,
+                    shape = CircleShape,
+                    color = superficie.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, bordo),
+                    shadowElevation = 2.dp,
+                ) {
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        Icona(R.drawable.ic_panel_hide, "Nascondi mini-mappa", dimensione = 20.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Il pulsante rotondo che riapre la mini-mappa quando e' nascosta. */
+@Composable
+private fun MiniMappaNascosta(modifier: Modifier, onMostra: () -> Unit) {
+    Surface(
+        onClick = onMostra,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp,
+        modifier = modifier,
+    ) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icona(R.drawable.ic_lavagna, "Mostra mini-mappa e zoom", dimensione = 22.dp)
         }
     }
 }

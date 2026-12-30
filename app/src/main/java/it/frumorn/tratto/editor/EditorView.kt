@@ -1115,8 +1115,10 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         tratti.forEach { t -> for (k in 0 until t.quanti) { val x = t.punti[k * Tratto.CAMPI]; val y = t.punti[k * Tratto.CAMPI + 1]; minX = min(minX, x); minY = min(minY, y); maxX = max(maxX, x); maxY = max(maxY, y) } }
         oggetti.forEach { o -> val r = DisegnoOggetti.riquadro(o); minX = min(minX, r.left); minY = min(minY, r.top); maxX = max(maxX, r.right); maxY = max(maxY, r.bottom) }
         val lavagna = inLavagna
-        val cx = if (lavagna) (width / 2f - foglio.tx) / foglio.scala - foglio.cimaPagina(i) else FoglioView.LARGHEZZA / 2
-        val cy = (height / 2f - foglio.ty) / foglio.scala - foglio.cimaPagina(i)
+        // Nella lavagna si incolla al centro della parte visibile (sotto la barra in alto), non al centro della vista.
+        val centro = if (lavagna) foglio.centroVista() else null
+        val cx = if (centro != null) centro[0] - foglio.cimaPagina(i) else FoglioView.LARGHEZZA / 2
+        val cy = if (centro != null) centro[1] - foglio.cimaPagina(i) else (height / 2f - foglio.ty) / foglio.scala - foglio.cimaPagina(i)
         val dx = cx - (minX + maxX) / 2 + 20f
         val dy = cy - (minY + maxY) / 2 + 20f
         val nuovi = tratti.map { t ->
@@ -1784,7 +1786,10 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                     // Doppio tocco con il dito: torna alla larghezza della pagina.
                     if (e.eventTime - ultimoTocco < 300 && hypot(e.x - ultimoToccoX, e.y - ultimoToccoY) < 60 * densita) {
                         // Su una riga scritta a mano diventa testo (se scelto); altrimenti la pagina torna a tutta larghezza.
-                        if (!(doppioTocco() == DoppioTocco.MANO && alDoppioTocco != null && provaDoppioTocco(e.x, e.y))) adattaLarghezza()
+                        // Nella lavagna il doppio tocco inquadra tutto il contenuto: la "larghezza pagina" non c'e'.
+                        if (!(doppioTocco() == DoppioTocco.MANO && alDoppioTocco != null && provaDoppioTocco(e.x, e.y))) {
+                            if (foglio.lavagna) foglio.vediTutto() else adattaLarghezza()
+                        }
                         ultimoTocco = 0
                     } else {
                         ultimoTocco = e.eventTime; ultimoToccoX = e.x; ultimoToccoY = e.y

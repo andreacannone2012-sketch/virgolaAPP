@@ -76,8 +76,8 @@ object Esporta {
         Toast.makeText(context, "PDF salvato", Toast.LENGTH_SHORT).show()
     }
 
-    suspend fun condividiPagina(context: Context, archivio: Archivio, info: NotaInfo, pagina: Pagina, numero: Int) {
-        val f = prepara(context, nomeFile(info, "png").removeSuffix(".png") + " - pagina $numero.png") { f ->
+    suspend fun condividiPagina(context: Context, archivio: Archivio, info: NotaInfo, pagina: Pagina, numero: Int, etichetta: String = "pagina $numero") {
+        val f = prepara(context, nomeFile(info, "png").removeSuffix(".png") + " - $etichetta.png") { f ->
             f.outputStream().use { EsportaPdf.esportaPagina(archivio, info, pagina, 1600, it) }
         }
         condividi(context, f, "image/png", EsportaPdf.titolo(info))

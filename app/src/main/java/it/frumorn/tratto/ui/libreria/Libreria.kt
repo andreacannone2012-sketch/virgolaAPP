@@ -402,7 +402,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
             androidx.compose.material3.DropdownMenu(menuNuovo, { menuNuovo = false }, shape = MaterialTheme.shapes.medium) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Nota rapida") }, leadingIcon = { Icona(R.drawable.ic_draw, null, dimensione = 20.dp) },
                     onClick = { menuNuovo = false; it.frumorn.tratto.notarapida.NotaRapidaActivity.apri(contestoLibreria) })
-                androidx.compose.material3.DropdownMenuItem(text = { Text("Lavagna infinita") }, leadingIcon = { Icona(R.drawable.ic_open_with, null, dimensione = 20.dp) },
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Lavagna infinita") }, leadingIcon = { Icona(R.drawable.ic_lavagna, null, dimensione = 20.dp) },
                     onClick = { menuNuovo = false; stato.nuovaLavagna() })
                 androidx.compose.material3.DropdownMenuItem(text = { Text("PDF") }, leadingIcon = { Icona(R.drawable.ic_picture_as_pdf, null, dimensione = 20.dp) },
                     onClick = { menuNuovo = false; importa.launch(arrayOf("application/pdf")) })
@@ -880,6 +880,17 @@ private fun SharedTransitionScope.SchedaNota(
             }
             if (n.preferita) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)), contentAlignment = Alignment.Center) {
                 Icona(R.drawable.ic_star_filled, "Preferita", tinta = VirgolaGiallo, dimensione = 18.dp)
+            }
+            // Contrassegno della lavagna infinita: si riconosce a colpo d'occhio tra le note.
+            if (n.lavagna) Row(
+                Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                    .clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icona(R.drawable.ic_lavagna, null, dimensione = 14.dp, tinta = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                Text("Lavagna", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             androidx.compose.animation.AnimatedVisibility(
                 visible = inSelezione,

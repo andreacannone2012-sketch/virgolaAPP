@@ -39,6 +39,8 @@ data class VistaPaginaSalvata(val zoomRelativo: Float, val centroX: Float, val c
 data class QuadroLavagna(
     val contenutoSinistra: Float, val contenutoAlto: Float, val contenutoDestra: Float, val contenutoBasso: Float,
     val vistaSinistra: Float, val vistaAlto: Float, val vistaDestra: Float, val vistaBasso: Float,
+    /** Zoom corrente rispetto alla scala che adatta la pagina alla larghezza (1 = 100%). */
+    val zoom: Float = 1f,
 )
 
 class FoglioView(context: Context) : View(context) {
@@ -104,6 +106,20 @@ class FoglioView(context: Context) : View(context) {
 
     /** Gli Appunti nel pannello laterale usano carta piatta, senza ombra esterna. */
     var mostraOmbraCarta = true
+
+    /** Vero se sulla lavagna si disegna il riquadro tratteggiato dell'area A4 di riferimento. */
+    var mostraRiquadroA4 = true
+        set(v) { field = v; invalidate() }
+
+    /** Punti ([x], [y]) dei segnalibri della lavagna: entrano nell'area del contenuto e nella mini-mappa. */
+    var segnalibri: List<Pair<Float, Float>> = emptyList()
+        set(v) {
+            if (field == v) return
+            field = v
+            areaLavagnaCache = null
+            areaLavagnaVersione = -1
+            invalidate()
+        }
 
     /**
      * Pixel di cui il foglio e' tirato oltre la fine dell'ultima pagina: sotto compare una pagina
@@ -248,7 +264,8 @@ class FoglioView(context: Context) : View(context) {
         val tratti = synchronized(p) { ArrayList(p.tratti) }
         val oggetti = synchronized(p) { ArrayList(p.oggetti) }
         val scatole = tratti.map(Lavagna::scatola)
-        val riquadri = oggetti.map { o -> DisegnoOggetti.riquadro(o).let { r -> floatArrayOf(r.left, r.top, r.right, r.bottom) } }
+        val riquadri = oggetti.map { o -> DisegnoOggetti.riquadro(o).let { r -> floatArrayOf(r.left, r.top, r.right, r.bottom) } } +
+            segnalibri.map { (x, y) -> floatArrayOf(x - 1f, y - 1f, x + 1f, y + 1f) }
         val nuova = Lavagna.areaContenuto(scatole, riquadri)
         areaLavagnaCache = nuova
         areaLavagnaVersione = p.versione
@@ -353,7 +370,8 @@ class FoglioView(context: Context) : View(context) {
         if (!d.info.lavagna || width == 0 || height == 0 || scala <= 0f) return null
         val p = d.pagine.getOrNull(0) ?: return null
         val a = areaContenutoLavagna(p)
-        return QuadroLavagna(a[0], a[1], a[2], a[3], -tx / scala, -ty / scala, (width - tx) / scala, (height - ty) / scala)
+        val zoom = scala / scalaAdatta().coerceAtLeast(0.001f)
+        return QuadroLavagna(a[0], a[1], a[2], a[3], -tx / scala, -ty / scala, (width - tx) / scala, (height - ty) / scala, zoom)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -402,6 +420,13 @@ class FoglioView(context: Context) : View(context) {
         invalidate()
         alMovimento?.invoke()
         alleaMovimento()
+    }
+
+    /** Zoom [fattore] attorno al centro della parte visibile (pulsanti piu' e meno della lavagna). */
+    fun zooma(fattore: Float) {
+        if (!lavagna || width == 0 || height == 0) return
+        val cy = spazioSopra + (height - spazioSopra - spazioSotto) / 2f
+        zoom(fattore, width / 2f, cy)
     }
 
     fun impostaVista(s: Float, x: Float, y: Float) {
@@ -776,9 +801,10 @@ class FoglioView(context: Context) : View(context) {
      */
     private fun disegnaLavagna(canvas: Canvas, d: Documento) {
         val p = d.pagine.getOrNull(0)
-        canvas.drawColor(if (p != null && p.pagina.colore != 0) p.pagina.colore else colorePagina)
+        val carta = if (p != null && p.pagina.colore != 0) p.pagina.colore else colorePagina
+        canvas.drawColor(carta)
         disegnaSfondoLavagna(canvas, Lavagna.sfondoValido(p?.pagina?.sfondo ?: Sfondo.PUNTINI))
-        disegnaRiquadroA4(canvas)
+        if (mostraRiquadroA4) disegnaRiquadroA4(canvas, carta)
         if (p == null || !p.caricata) return
         val finestra = floatArrayOf(-tx / scala, -ty / scala, (width - tx) / scala, (height - ty) / scala)
         // Durante il pizzico la scala cambia a ogni fotogramma: si disegna direttamente e la cache
@@ -869,18 +895,21 @@ class FoglioView(context: Context) : View(context) {
     }
 
     /** Riquadro A4 di riferimento: la zona della tela che sta in una pagina stampata. */
-    private fun disegnaRiquadroA4(canvas: Canvas) {
+    private fun disegnaRiquadroA4(canvas: Canvas, carta: Int) {
         val w = LARGHEZZA * scala
         if (w < 90f) return
         val h = Lavagna.ALTEZZA_MINIMA * scala
         rett.set(tx, ty, tx + w, ty + h)
-        pA4.color = coloreRighe
-        pTestoA4.color = coloreRighe
+        // Il bordo e la scritta devono leggersi sia su carta chiara sia su carta scura.
+        val scuro = Color.red(carta) * 0.299f + Color.green(carta) * 0.587f + Color.blue(carta) * 0.114f < 128f
+        pA4.color = if (scuro) Color.argb(150, 220, 216, 200) else Color.rgb(150, 146, 130)
+        pTestoA4.color = if (scuro) Color.argb(200, 230, 226, 210) else Color.rgb(120, 116, 100)
         canvas.drawRect(rett, pA4)
         if (w >= 180f) {
             val x = max(rett.left, 0f) + 8f * densita
             val y = max(rett.top, spazioSopra) + 16f * densita
-            if (x < rett.right && y < rett.bottom) canvas.drawText("A4", x, y, pTestoA4)
+            // La scritta si disegna solo se cade dentro lo schermo.
+            if (rett.right > 0f && rett.bottom > 0f && x < rett.right && y < rett.bottom) canvas.drawText("A4", x, y, pTestoA4)
         }
     }
 

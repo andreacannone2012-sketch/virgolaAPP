@@ -127,7 +127,12 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         private set
     /** I segnalibri della lavagna: nomi in punti della tela, ritrovabili da un elenco. */
     var segnalibriLavagna by mutableStateOf<List<Segnalibro>>(emptyList())
-        private set
+
+    /** Vero se sulla lavagna si mostra il riquadro tratteggiato dell'area A4 di riferimento. */
+    private var riquadroA4Stato by mutableStateOf(true)
+    var riquadroA4: Boolean
+        get() = riquadroA4Stato
+        set(v) { riquadroA4Stato = v; vista.foglio.mostraRiquadroA4 = v }
     var pagine by mutableIntStateOf(1)
         private set
     var selezione by mutableStateOf(false)
@@ -208,6 +213,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         }
         vista.alPressioneLunga = { x, y -> menuContestuale = androidx.compose.ui.geometry.Offset(x, y) }
         vista.alToccaLink = { paginaPdf, x, y -> toccaCollegamentoPdf(paginaPdf, x, y) }
+        vista.foglio.mostraRiquadroA4 = riquadroA4
         applicaColori()
     }
 
@@ -957,6 +963,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             documento = doc
             aggiornaStato()
             segnalibriLavagna = if (doc.info.lavagna) withContext(Dispatchers.IO) { stato.archivio.segnalibri(id) } else emptyList()
+            aggiornaSegnalibriLavagna()
             vista.post { vista.preriscalda() }
             // Arrivati dagli appunti con «Vai al libro»: si apre direttamente in modalita' libro, su quella pagina.
             stato.libroApriPagina = null
@@ -1093,6 +1100,11 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         if (lavagna) vista.foglio.vediTutto()
     }
 
+    /** Aumenta o riduce lo zoom della lavagna attorno al centro della parte visibile. */
+    fun zooma(fattore: Float) {
+        if (lavagna) vista.foglio.zooma(fattore)
+    }
+
     /** Porta al centro della vista il punto ([x], [y]) della tela della lavagna (dalla mini-mappa). */
     fun vaiAlPunto(x: Float, y: Float) {
         if (lavagna) vista.foglio.vaiAlPunto(x, y)
@@ -1104,6 +1116,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         val pulito = nome.trim().ifBlank { "Segnalibro ${segnalibriLavagna.size + 1}" }.take(80)
         val c = vista.foglio.centroVista()
         segnalibriLavagna = segnalibriLavagna + Segnalibro(it.frumorn.tratto.data.Archivio.nuovoId(), pulito, c[0], c[1])
+        aggiornaSegnalibriLavagna()
         salvaSegnalibri()
     }
 
@@ -1111,7 +1124,28 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun eliminaSegnalibro(id: String) {
         if (!lavagna) return
         segnalibriLavagna = segnalibriLavagna.filterNot { it.id == id }
+        aggiornaSegnalibriLavagna()
         salvaSegnalibri()
+    }
+
+    /** Cambia il nome del segnalibro [id]. */
+    fun rinominaSegnalibro(id: String, nome: String) {
+        if (!lavagna) return
+        val pulito = nome.trim().take(80)
+        if (pulito.isEmpty()) return
+        segnalibriLavagna = segnalibriLavagna.map { if (it.id == id) it.copy(nome = pulito) else it }
+        aggiornaSegnalibriLavagna()
+        salvaSegnalibri()
+    }
+
+    /** Passa i segnalibri al foglio: entrano nell'area di «Vedi tutto» e della mini-mappa. */
+    private fun aggiornaSegnalibriLavagna() {
+        if (vista.documento?.info?.lavagna == true) {
+            vista.foglio.segnalibri = segnalibriLavagna.map { it.x to it.y }
+            aggiornaQuadroLavagna()
+        } else {
+            vista.foglio.segnalibri = emptyList()
+        }
     }
 
     /** Porta la vista sul segnalibro [id]. */
