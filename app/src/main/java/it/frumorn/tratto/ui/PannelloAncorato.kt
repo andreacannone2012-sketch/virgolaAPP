@@ -1,5 +1,6 @@
 package it.frumorn.tratto.ui
 
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -9,10 +10,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -30,9 +39,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import it.frumorn.tratto.ui.theme.TrattoMotion
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /** Ricorda dove si trova un controllo sullo schermo, per ancorare il pannello che apre. */
@@ -46,10 +56,118 @@ fun ricordaAncora(): Ancora = remember { Ancora() }
 /** Segna il controllo come ancora per il pannello che apre. */
 fun Modifier.ancora(ancora: Ancora): Modifier = onGloballyPositioned { ancora.rect = it.boundsInRoot() }
 
+/** Un pannello ancorato disegnato sopra la schermata, senza una finestra a parte e senza velare il fondo. */
+internal class VocePannello(val id: Long) {
+    var ancora by mutableStateOf(Rect.Zero)
+    var larghezzaMassima by mutableStateOf(420.dp)
+    var margine by mutableStateOf(12.dp)
+    var forma by mutableStateOf<Shape?>(null)
+    var colore by mutableStateOf<Color?>(null)
+    var contenuto by mutableStateOf<@Composable () -> Unit>({})
+    var onChiudiEsterno by mutableStateOf<() -> Unit>({})
+    var entrata by mutableFloatStateOf(0f)
+    var arretramento by mutableFloatStateOf(0f)
+    var chiusura by mutableStateOf(false)
+}
+
+/** Elenco dei pannelli ancorati aperti nella schermata: li disegna [OspitePannelliUi] in cima. */
+class OspitePannelli {
+    internal val voci = mutableStateListOf<VocePannello>()
+    private val prossimoId = AtomicLong(1L)
+
+    internal fun nuovaVoce(): VocePannello = VocePannello(prossimoId.getAndIncrement())
+    internal fun aggiungi(v: VocePannello) { if (v !in voci) voci += v }
+    internal fun rimuovi(v: VocePannello) { voci.remove(v) }
+}
+
+val LocalOspitePannelli = compositionLocalOf<OspitePannelli?> { null }
+
 /**
- * Pannello che nasce dal controllo [ancora] (coordinate della radice dell'activity), in una finestra
- * a tutto schermo. Sostituisce i dialoghi al centro: compare con una comparsa leggera e si chiude
- * toccando fuori, con Indietro o con [onChiudi].
+ * Disegna i pannelli ancorati sopra il contenuto della schermata. Stanno nella stessa finestra
+ * dell'app: niente finestra di dialogo, niente fondo scurito, apertura piu' rapida.
+ */
+@Composable
+fun OspitePannelliUi(ospite: OspitePannelli, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize()) {
+        osservaSpazioClic()
+        ospite.voci.forEachIndexed { indice, voce ->
+            key(voce.id) {
+                PannelloOspite(ospite, voce, inCima = indice == ospite.voci.lastIndex)
+            }
+        }
+    }
+}
+
+@Composable
+private fun osservaSpazioClic() {}
+
+@Composable
+private fun PannelloOspite(ospite: OspitePannelli, voce: VocePannello, inCima: Boolean) {
+    val comparsa = remember { Animatable(0f) }
+    val arretramento = remember { Animatable(0f) }
+    val uscita = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        comparsa.animateTo(1f, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) {
+            voce.entrata = value
+        }
+    }
+    LaunchedEffect(voce.chiusura) {
+        if (!voce.chiusura) return@LaunchedEffect
+        uscita.animateTo(0f, tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) {
+            voce.entrata = value
+        }
+        ospite.rimuovi(voce)
+        voce.onChiudiEsterno()
+    }
+    PredictiveBackHandler(enabled = inCima && !voce.chiusura) { eventi ->
+        try {
+            eventi.collect { e ->
+                arretramento.snapTo(e.progress)
+                voce.arretramento = e.progress
+            }
+            voce.chiusura = true
+        } catch (annullato: CancellationException) {
+            scope.launch {
+                arretramento.animateTo(0f, tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) {
+                    voce.arretramento = value
+                }
+            }
+            throw annullato
+        }
+    }
+    val forma = voce.forma ?: MaterialTheme.shapes.extraLarge
+    val colore = voce.colore ?: MaterialTheme.colorScheme.surfaceContainerHigh
+    val contenuto = voce.contenuto
+    val chiudi: () -> Unit = { if (!voce.chiusura) voce.chiusura = true }
+    PannelloAncorato(
+        ancora = voce.ancora,
+        larghezzaMassima = voce.larghezzaMassima,
+        margine = voce.margine,
+        onChiudi = chiudi,
+    ) { pannelloModifier ->
+        Surface(
+            shape = forma,
+            color = colore,
+            shadowElevation = 12.dp,
+            modifier = pannelloModifier.graphicsLayer {
+                val p = voce.entrata.coerceIn(0f, 1f)
+                val r = voce.arretramento.coerceIn(0f, 1f)
+                val scala = (0.94f + 0.06f * p) * (1f - 0.06f * r)
+                alpha = p * (1f - 0.12f * r)
+                scaleX = scala
+                scaleY = scala
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            },
+        ) {
+            contenuto()
+        }
+    }
+}
+
+/**
+ * Pannello ancorato nato dal controllo che lo apre. Non usa una finestra di dialogo: vive sopra la
+ * schermata senza scurire il fondo e si chiude toccando fuori, con Indietro o con [onChiudi].
  */
 @Composable
 fun DialogoAncorato(
@@ -61,43 +179,22 @@ fun DialogoAncorato(
     colore: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contenuto: @Composable () -> Unit,
 ) {
-    val comparsa = remember { Animatable(0f) }
-    var visibile by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { comparsa.animateTo(1f, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) }
-    LaunchedEffect(visibile) {
-        if (!visibile) {
-            comparsa.animateTo(0f, tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit))
-            onChiudi()
-        }
+    val ospite = LocalOspitePannelli.current ?: return
+    val voce = remember { ospite.nuovaVoce() }
+    val chiudi by rememberUpdatedState(onChiudi)
+    val contenutoAggiornato by rememberUpdatedState(contenuto)
+    SideEffect {
+        voce.ancora = ancora
+        voce.larghezzaMassima = larghezzaMassima
+        voce.margine = margine
+        voce.forma = forma
+        voce.colore = colore
+        voce.contenuto = { contenutoAggiornato() }
+        voce.onChiudiEsterno = { chiudi() }
     }
-    val chiudi: () -> Unit = { visibile = false }
-    Dialog(
-        onDismissRequest = chiudi,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            PannelloAncorato(
-                ancora = ancora,
-                larghezzaMassima = larghezzaMassima,
-                margine = margine,
-                onChiudi = chiudi,
-            ) { pannelloModifier ->
-                Surface(
-                    shape = forma,
-                    color = colore,
-                    shadowElevation = 16.dp,
-                    modifier = pannelloModifier.graphicsLayer {
-                        val p = comparsa.value
-                        alpha = p
-                        scaleX = 0.94f + 0.06f * p
-                        scaleY = 0.94f + 0.06f * p
-                        transformOrigin = TransformOrigin(0.5f, 0f)
-                    },
-                ) {
-                    contenuto()
-                }
-            }
-        }
+    DisposableEffect(voce) {
+        ospite.aggiungi(voce)
+        onDispose { ospite.rimuovi(voce) }
     }
 }
 
@@ -122,7 +219,7 @@ fun PannelloAncorato(
 
     Layout(
         content = {
-            // Velatura trasparente dietro il pannello: un tocco fuori lo chiude.
+            // Tocco fuori dal pannello: lo chiude, senza velare lo sfondo.
             if (onChiudi != null) {
                 val interazione = remember { MutableInteractionSource() }
                 Box(

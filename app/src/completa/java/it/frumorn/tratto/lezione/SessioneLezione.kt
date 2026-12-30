@@ -147,7 +147,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
 
     private suspend fun salvaLezione(l: Lezione) {
         salvataggio.withLock {
-            withContext(Dispatchers.IO) { runCatching { archivio.salva(l) } }
+            withContext(Dispatchers.IO) { runCatching { archivio.salvaContenuto(l) } }
         }
     }
 
@@ -160,8 +160,9 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
         scope.launch {
             salvataggio.withLock {
                 withContext(Dispatchers.IO) {
-                    runCatching { archivio.salva(aggiornata) }
-                    if (nota != null) runCatching { LezioneInNota.annotaNota(stato.archivio, nota.id, aggiornata.annotazioni) }
+                    // Solo il file vettoriale dei tratti: il JSON della lezione non si riscrive.
+                    runCatching { archivio.salvaAnnotazioni(aggiornata.id, aggiornata.annotazioni) }
+                    if (nota != null) runCatching { LezioneInNota.annotaNota(stato.archivio, nota.id, aggiornata.annotazioni, aggiornata.id) }
                 }
             }
             if (nota != null) stato.segnalaAnteprimaAggiornata(nota.id)
@@ -594,7 +595,7 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
                     runCatching { Documento(stato.archivio, info).also { it.apri() }.let { Anteprima.crea(stato.archivio, it, null) } }
                     // La lezione si ricorda della nota: dall'editor «Rivedi la lezione» la riapre.
                     val aggiornata = l.copy(note = (l.note + info.id).distinct())
-                    archivio.salva(aggiornata)
+                    archivio.salvaContenuto(aggiornata)
                     info to aggiornata
                 }
             }.onSuccess { (info, aggiornata) ->
@@ -604,6 +605,35 @@ class SessioneLezione(private val contesto: Context, private val stato: StatoApp
                 stato.segnalaAnteprimaAggiornata(info.id)
             }.onFailure { e ->
                 errore = "Non sono riuscito a mettere la lezione nel notebook: ${e.message ?: e.javaClass.simpleName}"
+            }
+            inSalvataggio = false
+        }
+    }
+
+    /** Le lavagne infinite gia' create in cui si puo' aggiungere la lezione. */
+    val lavagne get() = stato.archivio.note.value.filter { it.lavagna && it.eliminata == 0L }
+
+    /** Aggiunge la lezione a una lavagna infinita gia' esistente, come testi e tratti vettoriali. */
+    fun mettiInLavagna(nota: NotaInfo) {
+        val l = lezione ?: return
+        chiediDove = false
+        inSalvataggio = true
+        errore = null
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    LezioneInNota.aggiungiALavagna(app, stato.archivio, l, nota.id)
+                    val aggiornata = l.copy(note = (l.note + nota.id).distinct())
+                    archivio.salvaContenuto(aggiornata)
+                    aggiornata to nota
+                }
+            }.onSuccess { (aggiornata, n) ->
+                if (lezione?.id == aggiornata.id) lezione = aggiornata
+                collocata = n
+                collocataIn = n.titolo
+                stato.segnalaAnteprimaAggiornata(n.id)
+            }.onFailure { e ->
+                errore = "Non sono riuscito a mettere la lezione nella lavagna: ${e.message ?: e.javaClass.simpleName}"
             }
             inSalvataggio = false
         }

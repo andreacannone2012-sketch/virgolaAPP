@@ -4,11 +4,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Un tratto di penna scritto sopra la lavagna. E' ancorato a un blocco ([blocco] = posizione nell'elenco di tutti
- * i blocchi della lezione): [punti] sono coppie x, y con x in 0..1 sulla larghezza e y in frazioni dell'altezza del
- * blocco. Cosi' il tratto resta al suo posto se cambia lo schermo e si porta uguale nella nota del notebook.
+ * Un tratto di penna scritto sopra la lavagna della lezione.
+ *
+ * Due modi, per non perdere i tratti gia' salvati:
+ *  - [blocco] >= 0: il tratto e' ancorato a un blocco, con x in 0..1 sulla larghezza e y in
+ *    frazioni dell'altezza del blocco (formato delle prime versioni);
+ *  - [blocco] = -1: il tratto e' un vettore libero sulla lavagna infinita, con x e y in dp dello
+ *    spazio della lavagna. E' il formato nuovo.
  */
 class Annotazione(val blocco: Int, val colore: Int, val evidenziatore: Boolean, val punti: FloatArray) {
+    val libera: Boolean get() = blocco < 0
+
     override fun equals(other: Any?): Boolean =
         other is Annotazione && blocco == other.blocco && colore == other.colore &&
             evidenziatore == other.evidenziatore && punti.contentEquals(other.punti)

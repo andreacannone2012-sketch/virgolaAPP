@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -54,6 +55,8 @@ import it.frumorn.tratto.ui.theme.TrattoMotion
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
+    val ospite = remember { OspitePannelli() }
+    CompositionLocalProvider(LocalOspitePannelli provides ospite) {
     Box(Modifier.fillMaxSize()) {
     SharedTransitionLayout {
         AnimatedContent(
@@ -104,6 +107,9 @@ fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
             slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it / 2 },
     ) {
         AvvisoSalvataggio(onRiprova = { stato.riprovaSalvataggio() })
+    }
+    // I pannelli ancorati stanno nella stessa finestra: nessun fondo scurito e nessuna finestra in piu'.
+    OspitePannelliUi(ospite, Modifier.fillMaxSize())
     }
     }
 }

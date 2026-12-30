@@ -127,7 +127,6 @@ fun Foglietto(
         try {
             eventi.collect { arretramento.snapTo(it.progress) }
             val chiudiPannello = pannello
-            arretramento.snapTo(0f)
             if (chiudiPannello) pannello = false else onChiudi()
         } catch (annullato: CancellationException) {
             ambitoIndietro.launch { arretramento.animateTo(0f, tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) }

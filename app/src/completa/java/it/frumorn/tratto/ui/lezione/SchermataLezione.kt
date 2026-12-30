@@ -40,6 +40,9 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalDensity
 import it.frumorn.tratto.lezione.Annotazione
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -54,6 +57,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -156,6 +161,7 @@ import it.frumorn.tratto.ui.theme.VirgolaGiallo
 import it.frumorn.tratto.ui.theme.accentoTesto
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 /** Dopo due settimane senza Lezioni, il passaggio sulla soglia torna una volta. */
 private const val ASSENZA_LUNGA_MS = 14L * 24 * 60 * 60 * 1000
@@ -382,136 +388,148 @@ private fun BarraLezione(s: SessioneLezione, onElenco: () -> Unit, onIndietro: (
 @Composable
 private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
     val c = rememberCaratteri()
-    // La posizione di lettura vive nella sessione: uscendo e rientrando la pagina resta dove era.
-    val scroll = rememberScrollState(s.posizioneLavagna)
     val lezioneId = s.lezione?.id
-    DisposableEffect(lezioneId) { onDispose { s.salvaPosizioneLavagna(lezioneId, scroll.value) } }
+    val densita = LocalDensity.current
+    var zoom by remember { mutableStateOf(1f) }
+    // Spostamento in pixel della origine della lavagna rispetto allo schermo.
+    var sposta by remember { mutableStateOf(Offset.Zero) }
+    var vista by remember { mutableStateOf(Size.Zero) }
+    var altezzaContenuto by remember { mutableStateOf(0f) } // in dp
     var segui by remember { mutableStateOf(true) }
     val punti = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
     val ultimo = s.visibili.lastOrNull()
-    // Dove sta ogni blocco (cima, altezza) nella colonna: serve a ancorare i tratti di penna e a ridisegnarli.
+    // Dove sta ogni blocco (cima, altezza) in dp dello spazio della lavagna.
     val posti = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
     var corrente by remember { mutableStateOf<List<Offset>>(emptyList()) }
-    LaunchedEffect(s.lezione?.id) { segui = true; posti.clear(); scroll.scrollTo(s.posizioneLavagna) }
-    LaunchedEffect(s.visibili.size, ultimo?.scritti, s.spunti.size) {
-        if (segui && s.inEsecuzione) scroll.scrollTo(scroll.maxValue)
+    val topPad = with(densita) { 24.dp.toPx() }
+    val bottomPad = with(densita) { 24.dp.toPx() }
+    val larghezzaLavagnaDp = 760f
+    fun aSchermo(p: Offset): Offset = Offset(
+        sposta.x + p.x * densita.density * zoom,
+        sposta.y + p.y * densita.density * zoom,
+    )
+    fun centra() {
+        val larg = larghezzaLavagnaDp * densita.density * zoom
+        val x = ((vista.width - larg) / 2f).coerceAtLeast(topPad)
+        sposta = Offset(x, topPad)
     }
+    LaunchedEffect(lezioneId) { segui = true; posti.clear(); zoom = 1f; centra() }
+    LaunchedEffect(vista) { if (vista != Size.Zero && sposta == Offset.Zero) centra() }
+    LaunchedEffect(s.visibili.size, ultimo?.scritti, altezzaContenuto) {
+        if (segui && s.inEsecuzione && vista != Size.Zero) {
+            val alto = altezzaContenuto * densita.density * zoom
+            val y = (vista.height - bottomPad - alto).coerceAtMost(topPad)
+            sposta = sposta.copy(y = y)
+        }
+    }
+    DisposableEffect(lezioneId) { onDispose { s.salvaPosizioneLavagna(lezioneId, sposta.y.roundToInt()) } }
+
+    val trasforma = rememberTransformableState { cambioZoom, spostamento, _ ->
+        segui = false
+        val nuovo = (zoom * cambioZoom).coerceIn(0.35f, 3f)
+        val k = nuovo / zoom
+        // Lo zoom resta intorno al centro di quello che si guarda.
+        val cx = vista.width / 2f
+        val cy = vista.height / 2f
+        sposta = Offset(cx + (sposta.x - cx) * k + spostamento.x, cy + (sposta.y - cy) * k + spostamento.y)
+        zoom = nuovo
+    }
+
     Box(
         modifier
-            .shadow(2.dp, MaterialTheme.shapes.extraLarge)
             .clip(MaterialTheme.shapes.extraLarge)
             .background(MaterialTheme.colorScheme.surface)
+            .onSizeChanged { vista = Size(it.width.toFloat(), it.height.toFloat()) }
             .drawWithCache {
-                val passo = 26.dp.toPx()
-                val r = 1.25.dp.toPx()
-                val trama = Path()
-                var y = passo / 2f
-                while (y < size.height) {
-                    var x = passo / 2f
-                    while (x < size.width) {
-                        trama.addOval(Rect(x - r, y - r, x + r, y + r))
-                        x += passo
+                val passoBase = 26.dp.toPx()
+                val raggioBase = 1.25.dp.toPx()
+                onDrawBehind {
+                    val passo = (passoBase * zoom).coerceAtLeast(8f)
+                    val r = (raggioBase * zoom).coerceIn(0.8f, 2.2f)
+                    val inizioX = ((sposta.x % passo) + passo) % passo
+                    val inizioY = ((sposta.y % passo) + passo) % passo
+                    val trama = Path()
+                    var y = inizioY
+                    while (y < size.height) {
+                        var x = inizioX
+                        while (x < size.width) {
+                            trama.addOval(Rect(x - r, y - r, x + r, y + r))
+                            x += passo
+                        }
+                        y += passo
                     }
-                    y += passo
+                    drawPath(trama, punti)
                 }
-                onDrawBehind { drawPath(trama, punti) }
             }
-            // Se tocchi la lavagna smette di seguire la scrittura; "Segui" la riprende.
-            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); segui = false } },
+            .then(if (s.penna) Modifier else Modifier.transformable(trasforma))
+            .pointerInput(s.penna, s.disegnaConDita) {
+                if (s.penna) {
+                    awaitEachGesture {
+                        val giu = awaitFirstDown(requireUnconsumed = false)
+                        if (!(giu.type == PointerType.Stylus || giu.type == PointerType.Mouse || s.disegnaConDita)) return@awaitEachGesture
+                        giu.consume()
+                        val z = zoom; val sp = sposta
+                        val d = densita.density
+                        fun inTavola(p: Offset) = Offset((p.x - sp.x) / (d * z), (p.y - sp.y) / (d * z))
+                        val pts = mutableListOf(inTavola(giu.position))
+                        corrente = pts.toList()
+                        while (true) {
+                            val ch = awaitPointerEvent().changes.firstOrNull { it.id == giu.id } ?: break
+                            if (!ch.pressed) break
+                            ch.consume(); pts += inTavola(ch.position); corrente = pts.toList()
+                        }
+                        corrente = emptyList()
+                        if (pts.size < 2) return@awaitEachGesture
+                        val f = FloatArray(pts.size * 2)
+                        pts.forEachIndexed { i, o -> f[2 * i] = o.x; f[2 * i + 1] = o.y }
+                        s.aggiungiAnnotazione(Annotazione(-1, if (s.evidenziatore) 0xFFFFD54F.toInt() else s.colorePenna, s.evidenziatore, f))
+                    }
+                } else {
+                    awaitEachGesture { awaitFirstDown(requireUnconsumed = false); segui = false }
+                }
+            },
     ) {
-        // Orecchia sta accanto al testo: grande mentre spiega, piccola quando aspetta. La colonna
-        // riserva sempre lo spazio della misura grande: cosi' il testo non si sposta quando Orecchia cambia.
-        val spiega = s.attesa != null || (s.inEsecuzione && !s.inPausa)
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-        val stretta = maxWidth < 600.dp
-        val grande = if (stretta) 88.dp else minOf(190.dp, maxHeight * 0.34f)
-        val lato by animateDpAsState(
-            if (spiega) grande else if (stretta) 56.dp else 100.dp,
-            spring(dampingRatio = 0.75f, stiffness = 260f), label = "orecchia",
-        )
-        val margine = ((maxWidth - 760.dp) / 2).coerceAtLeast(24.dp)
-        val riserva = (grande + 12.dp - margine).coerceAtLeast(0.dp)
-        Column(
-            Modifier.fillMaxSize().padding(start = riserva).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // Il contenuto della lezione sta su una tela senza bordi: si sposta e si ingrandisce liberamente.
+        Box(
+            Modifier
+                .width(larghezzaLavagnaDp.dp)
+                .graphicsLayer {
+                    translationX = sposta.x
+                    translationY = sposta.y
+                    scaleX = zoom
+                    scaleY = zoom
+                    transformOrigin = TransformOrigin(0f, 0f)
+                }
+                .onGloballyPositioned { altezzaContenuto = it.size.height / densita.density },
         ) {
             Column(
-                // In fondo resta posto per la pillola.
-                Modifier.padding(bottom = if (pillola) 76.dp else 0.dp).widthIn(max = 760.dp).fillMaxWidth()
-                    .drawWithContent {
-                        drawContent()
-                        val w = size.width
-                        fun colonna(a: Annotazione): Path? {
-                            val (top, h) = posti[a.blocco] ?: return null
-                            val path = Path()
-                            for (i in 0 until a.punti.size / 2) {
-                                val x = a.punti[2 * i] * w; val y = top + a.punti[2 * i + 1] * h
-                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                            }
-                            return path
-                        }
-                        for (a in s.annotazioni) {
-                            val path = colonna(a) ?: continue
-                            drawPath(
-                                path, Color(a.colore).copy(alpha = if (a.evidenziatore) 0.4f else 1f),
-                                style = Stroke(if (a.evidenziatore) 14.dp.toPx() else 2.6.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
-                            )
-                        }
-                        if (corrente.size > 1) {
-                            val path = Path().apply { moveTo(corrente[0].x, corrente[0].y); corrente.drop(1).forEach { lineTo(it.x, it.y) } }
-                            drawPath(
-                                path, Color(s.colorePenna).copy(alpha = if (s.evidenziatore) 0.4f else 1f),
-                                style = Stroke(if (s.evidenziatore) 14.dp.toPx() else 2.6.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
-                            )
-                        }
-                    }
-                    // Penna attiva: stilo (o dito, se e' acceso nelle impostazioni) disegna; il dito altrimenti scorre.
-                    .pointerInput(s.penna, s.disegnaConDita) {
-                        if (!s.penna) return@pointerInput
-                        awaitEachGesture {
-                            val giu = awaitFirstDown(requireUnconsumed = false)
-                            if (!(giu.type == PointerType.Stylus || giu.type == PointerType.Mouse || s.disegnaConDita)) return@awaitEachGesture
-                            giu.consume()
-                            val pts = mutableListOf(giu.position)
-                            corrente = pts.toList()
-                            while (true) {
-                                val ch = awaitPointerEvent().changes.firstOrNull { it.id == giu.id } ?: break
-                                if (!ch.pressed) break
-                                ch.consume(); pts += ch.position; corrente = pts.toList()
-                            }
-                            corrente = emptyList()
-                            if (pts.size < 2 || posti.isEmpty()) return@awaitEachGesture
-                            val y0 = pts[0].y
-                            val (b, v) = posti.entries.minByOrNull { (_, tv) -> if (y0 < tv.first) tv.first - y0 else if (y0 > tv.first + tv.second) y0 - tv.first - tv.second else 0f }!!
-                            val w = size.width.toFloat().coerceAtLeast(1f)
-                            val h = v.second.coerceAtLeast(1f)
-                            val f = FloatArray(pts.size * 2)
-                            pts.forEachIndexed { i, o -> f[2 * i] = (o.x / w).coerceIn(0f, 1f); f[2 * i + 1] = (o.y - v.first) / h }
-                            s.aggiungiAnnotazione(Annotazione(b, if (s.evidenziatore) 0xFFFFD54F.toInt() else s.colorePenna, s.evidenziatore, f))
-                        }
-                    },
+                Modifier.fillMaxWidth().padding(bottom = if (pillola) 76.dp else 0.dp),
             ) {
                 if (s.visibili.isEmpty() && s.attesa == null) {
                     Text(
                         "Chiedi un argomento, per esempio «i monomi», a mano o con la tastiera.",
                         style = TextStyle(fontFamily = c.etichette, fontSize = 24.sp, lineHeight = 30.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(24.dp),
                     )
                     if (!s.voceNeuraleInstallata) {
                         Spacer(Modifier.height(12.dp))
                         Text(
                             "La voce neurale non è ancora scaricata: per ora leggo con la voce di Android. Puoi scaricarla in Impostazioni › Lezioni.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 24.dp),
                         )
                     }
                 }
                 s.visibili.forEachIndexed { i, v ->
-                    Box(Modifier.fillMaxWidth().onGloballyPositioned { posti[i] = it.positionInParent().y to it.size.height.toFloat() }) {
+                    Box(Modifier.fillMaxWidth().onGloballyPositioned {
+                        posti[i] = it.positionInParent().y / densita.density to it.size.height / densita.density
+                    }) {
                         BloccoUi(v, c, attivo = s.inEsecuzione && i == s.visibili.lastIndex)
                     }
                 }
                 s.attesa?.let {
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp, start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(
@@ -523,20 +541,20 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
                     }
                 }
                 s.errore?.let {
-                    Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    Text(it, Modifier.padding(horizontal = 8.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
                 s.avvisoVoce?.let {
-                    Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    Text(it, Modifier.padding(horizontal = 8.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (!s.inEsecuzione && s.lezione != null && s.visibili.isNotEmpty()) {
                     Spacer(Modifier.height(16.dp))
                     when {
-                        s.inSalvataggio -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        s.inSalvataggio -> Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(12.dp))
-                            Text("Metto la lezione nel notebook…", style = TextStyle(fontFamily = c.etichette, fontSize = 22.sp))
+                            Text("Metto la lezione nella nota…", style = TextStyle(fontFamily = c.etichette, fontSize = 22.sp))
                         }
-                        s.collocata != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        s.collocata != null -> Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 s.collocataIn?.let { "Salvata in «$it»." } ?: "Salvata nella libreria.",
                                 style = TextStyle(fontFamily = c.etichette, fontSize = 22.sp), modifier = Modifier.weight(1f, fill = false),
@@ -545,51 +563,96 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
                         }
                         else -> OutlinedButton(
                             onClick = { s.chiediNotebook() },
-                            modifier = Modifier.onGloballyPositioned { s.ancoraChiediDove = it.boundsInRoot() },
+                            modifier = Modifier.padding(start = 8.dp).onGloballyPositioned { s.ancoraChiediDove = it.boundsInRoot() },
                         ) {
                             Icona(R.drawable.ic_folder, null, dimensione = 20.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text("Metti in un notebook")
+                            Text("Metti in una nota")
                         }
                     }
                 }
             }
         }
-        Orecchia(
-            // Sugli schermi stretti sta sopra la pillola invece che accanto.
-            Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = if (stretta && pillola) 72.dp else 8.dp).size(lato),
-            espressione = when {
-                s.errore != null -> Espressione.DISPIACIUTO
-                s.attesa != null -> Espressione.PENSA
-                s.inEsecuzione && s.inPausa -> Espressione.ASCOLTA
-                s.parlando -> Espressione.PARLA
-                !s.inEsecuzione && s.spunti.isNotEmpty() -> Espressione.FELICE
-                else -> Espressione.RIPOSO
+        // I tratti di penna sono vettori: si disegnano sopra i blocchi, seguendo zoom e spostamento.
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                val d = density
+                fun schermo(p: Offset) = Offset(sposta.x + p.x * d * zoom, sposta.y + p.y * d * zoom)
+                for (a in s.annotazioni) {
+                    val n = a.punti.size / 2
+                    if (n < 2) continue
+                    val path = Path()
+                    for (i in 0 until n) {
+                        val px = a.punti[2 * i]
+                        val py = a.punti[2 * i + 1]
+                        val tavola = if (a.libera) {
+                            Offset(px, py)
+                        } else {
+                            val (top, h) = posti[a.blocco] ?: continue
+                            Offset(px * larghezzaLavagnaDp, top + py * h)
+                        }
+                        val q = schermo(tavola)
+                        if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y)
+                    }
+                    drawPath(
+                        path, Color(a.colore).copy(alpha = if (a.evidenziatore) 0.4f else 1f),
+                        style = Stroke((if (a.evidenziatore) 14.dp.toPx() else 2.6.dp.toPx()) * zoom, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+                    )
+                }
+                if (corrente.size > 1) {
+                    val path = Path()
+                    corrente.forEachIndexed { i, o ->
+                        val q = aSchermo(o)
+                        if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y)
+                    }
+                    drawPath(
+                        path, Color(s.colorePenna).copy(alpha = if (s.evidenziatore) 0.4f else 1f),
+                        style = Stroke((if (s.evidenziatore) 14.dp.toPx() else 2.6.dp.toPx()) * zoom, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+                    )
+                }
             },
-            entrata = false,
-            vivace = s.inEsecuzione || s.attesa != null,
-            toccabile = true,
         )
-        }
-        AnimatedVisibility(
-            visible = !segui && s.inEsecuzione,
-            modifier = Modifier.align(Alignment.BottomEnd),
-            enter = fadeIn(tween(200)) + slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 },
-            exit = fadeOut(tween(TrattoMotion.EXIT_MS)) + slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it / 2 },
-        ) {
-            OutlinedButton(
-                onClick = { segui = true },
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (pillola) 76.dp else 16.dp),
-                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.background),
+        val spiega = s.attesa != null || (s.inEsecuzione && !s.inPausa)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val stretta = maxWidth < 600.dp
+            val grande = if (stretta) 88.dp else minOf(190.dp, maxHeight * 0.34f)
+            val lato by animateDpAsState(
+                if (spiega) grande else if (stretta) 56.dp else 100.dp,
+                spring(dampingRatio = 0.75f, stiffness = 260f), label = "orecchia",
+            )
+            Orecchia(
+                Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = if (stretta && pillola) 72.dp else 8.dp).size(lato),
+                espressione = when {
+                    s.errore != null -> Espressione.DISPIACIUTO
+                    s.attesa != null -> Espressione.PENSA
+                    s.inEsecuzione && s.inPausa -> Espressione.ASCOLTA
+                    s.parlando -> Espressione.PARLA
+                    !s.inEsecuzione && s.spunti.isNotEmpty() -> Espressione.FELICE
+                    else -> Espressione.RIPOSO
+                },
+                entrata = false,
+                vivace = s.inEsecuzione || s.attesa != null,
+                toccabile = true,
+            )
+            AnimatedVisibility(
+                visible = !segui && s.inEsecuzione,
+                modifier = Modifier.align(Alignment.BottomEnd),
+                enter = fadeIn(tween(200)) + slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it / 2 },
+                exit = fadeOut(tween(TrattoMotion.EXIT_MS)) + slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it / 2 },
             ) {
-                Icona(R.drawable.ic_keyboard_arrow_down, null, dimensione = 20.dp)
-                Spacer(Modifier.width(6.dp))
-                Text("Segui")
+                OutlinedButton(
+                    onClick = { segui = true; centra() },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (pillola) 76.dp else 16.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.background),
+                ) {
+                    Icona(R.drawable.ic_keyboard_arrow_down, null, dimensione = 20.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Segui")
+                }
             }
         }
     }
 }
-
 
 /** Scrive esponenti e moltiplicazioni come su un quaderno (vedi [pezziFormula]). */
 internal fun formatta(s: String): AnnotatedString = buildAnnotatedString {
@@ -886,7 +949,7 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
                                 Text(l.domanda, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                             Text(
-                                formato.format(Date(l.creata)) + if (l.note.isNotEmpty()) "  ·  nel notebook" else "",
+                                formato.format(Date(l.creata)) + if (l.note.isNotEmpty()) "  ·  in una nota" else "",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
@@ -914,16 +977,19 @@ private fun ElencoLezioni(s: SessioneLezione, incorporato: Boolean, nRipasso: In
     }
 }
 
-/** Finita la lezione chiede in quale notebook metterla (o se crearne uno nuovo). */
+/** Finita la lezione chiede in quale nota metterla: una nuova lavagna o una gia' esistente. */
 @Composable
 private fun DialogNotebook(s: SessioneLezione) {
     val cartelle by s.cartelle.collectAsState()
+    val lavagne = s.lavagne
     var nuovo by remember { mutableStateOf(false) }
     var nome by remember { mutableStateOf("") }
     val ancoraggio = if (s.ancoraChiediDove == Rect.Zero) Rect(240f, 120f, 241f, 121f) else s.ancoraChiediDove
     DialogoAncorato(ancora = ancoraggio, onChiudi = { if (nuovo) nuovo = false else s.annullaDove() }) {
         Column(Modifier.padding(20.dp)) {
-            Text("In quale notebook la metto?", style = MaterialTheme.typography.titleMedium)
+            Text("In quale nota la metto?", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text("Diventa una lavagna infinita: testi modificabili e tratti di penna vettoriali.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (nuovo) {
@@ -932,6 +998,17 @@ private fun DialogNotebook(s: SessioneLezione) {
                         label = { Text("Nome del notebook") }, singleLine = true,
                     )
                 } else {
+                    if (lavagne.isNotEmpty()) {
+                        Text("LAVAGNE INFINITE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp))
+                        lavagne.forEach { n ->
+                            TextButton(onClick = { s.mettiInLavagna(n) }, modifier = Modifier.fillMaxWidth()) {
+                                Icona(R.drawable.ic_edit, null, dimensione = 20.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text(n.titolo.ifBlank { "Senza titolo" }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Text("NOTE NEI NOTEBOOK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp))
+                    }
                     cartelle.forEach { c ->
                         TextButton(onClick = { s.mettiIn(c.id, c.nome) }, modifier = Modifier.fillMaxWidth()) {
                             Icona(R.drawable.ic_folder, null, dimensione = 20.dp)

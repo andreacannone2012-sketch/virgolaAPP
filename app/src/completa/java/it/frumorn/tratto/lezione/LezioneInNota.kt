@@ -17,16 +17,24 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.SuperscriptSpan
 import it.frumorn.tratto.data.Archivio
-import it.frumorn.tratto.data.Oggetto
 import it.frumorn.tratto.data.Cartella
 import it.frumorn.tratto.data.Foglio
+import it.frumorn.tratto.data.Frammento
 import it.frumorn.tratto.data.Immagine
 import it.frumorn.tratto.data.NotaInfo
-import it.frumorn.tratto.data.Penna
-import it.frumorn.tratto.data.Tratto
+import it.frumorn.tratto.data.Oggetto
+import it.frumorn.tratto.data.Paragrafo
 import it.frumorn.tratto.data.Pagina
+import it.frumorn.tratto.data.Penna
 import it.frumorn.tratto.data.Sfondo
+import it.frumorn.tratto.data.StileParagrafo
+import it.frumorn.tratto.data.Testo
+import it.frumorn.tratto.data.TestoRicco
+import it.frumorn.tratto.data.Tratto
+import it.frumorn.tratto.data.UNITA_PER_PUNTO
 import it.frumorn.tratto.data.scriviAtomico
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.OutputStream
 import kotlin.math.ceil
 import kotlin.math.max
@@ -70,64 +78,241 @@ object LezioneInNota {
         class Disegno(val pezzo: Pezzo) : Elem(pezzo.altezza)
     }
 
-    /** Crea la nota nel notebook [cartellaId] (null = libreria, senza notebook) e la restituisce. */
-    fun crea(contesto: Context, archivio: Archivio, l: Lezione, cartellaId: String?): NotaInfo {
+    /** Crea una lavagna infinita con la lezione (testi modificabili e tratti vettoriali) e la restituisce. */
+    fun crea(@Suppress("UNUSED_PARAMETER") contesto: Context, archivio: Archivio, l: Lezione, cartellaId: String?): NotaInfo {
         archivio.caricaIndice()
-        val mano = carattere(contesto, "Caveat.ttf", Typeface.create(Typeface.SERIF, Typeface.BOLD))
-        val etichette = carattere(contesto, "PatrickHand-Regular.ttf", Typeface.SANS_SERIF)
-        val elementi = ArrayList<Triple<Int, Int, Elem>>()
-        var nb = 0
-        for ((pi, p) in l.passi.withIndex()) for (b in p.blocchi) { elementiDi(b, mano, etichette).forEach { elementi += Triple(pi, nb, it) }; nb++ }
-
-        val pagine = ArrayList<MutableList<Posto>>()
-        var corrente = ArrayList<Posto>().also { pagine += it }
-        var y = MARGINE
-        for ((pi, bk, e) in elementi) {
-            if (y + e.altezza > Foglio.ALTEZZA - MARGINE && y > MARGINE) {
-                corrente = ArrayList<Posto>().also { pagine += it }
-                y = MARGINE
-            }
-            corrente += Posto(pi, e, y, bk)
-            y += e.altezza + SPAZIO
-        }
-
-        val info = archivio.nuovaNota(Sfondo.BIANCO, cartellaId, l.titolo)
-        val prima = archivio.pagine(info.id).first()
-        val elenco = pagine.indices.map { i -> if (i == 0) prima else Pagina(Archivio.nuovoId(), Sfondo.BIANCO) }
-        archivio.salvaPagine(info.id, elenco)
-        for ((i, contenuto) in pagine.withIndex()) {
-            val oggetti = ArrayList<Oggetto>()
-            for (po in contenuto) {
-                val e = po.e as Elem.Disegno
-                oggetti += immagineDi(archivio, info.id, e.pezzo, po.y)
-            }
-            archivio.salvaOggetti(info.id, elenco[i].id, oggetti)
-        }
-        // Dove sta ogni passo nella nota: serve a «Riascolta la lezione» per evidenziare quello che sta leggendo.
-        val layout = org.json.JSONArray()
-        for ((i, contenuto) in pagine.withIndex()) for (po in contenuto) {
-            layout.put(org.json.JSONObject().put("passo", po.passo).put("pagina", elenco[i].id).put("y", po.y.toDouble()).put("h", po.e.altezza.toDouble()).put("blocco", po.blocco))
-        }
-        runCatching {
-            scriviAtomico(java.io.File(archivio.cartellaNota(info.id), "lezione-layout.json"), layout.toString().toByteArray(Charsets.UTF_8))
-        }
-        runCatching { annotaNota(archivio, info.id, l.annotazioni) }
+        val info = archivio.nuovaNota(Sfondo.PUNTINI, cartellaId, l.titolo, lavagna = true)
+        val pagina = archivio.pagine(info.id).firstOrNull() ?: return info
+        val x = 80f; val y = 80f; val larghezza = 760f
+        val (oggetti, voci) = oggettiDellaLezione(l, x, y, larghezza, pagina.id)
+        val (tratti, ids) = trattiDaAnnotazioni(l.annotazioni, voci, 1L)
+        archivio.salvaOggetti(info.id, pagina.id, oggetti)
+        archivio.salvaTratti(info.id, pagina.id, tratti)
+        aggiungiLayout(archivio, info.id, voci)
+        val mappa = JSONObject().put(l.id, JSONArray(ids))
+        scriviMappa(archivio, info.id, mappa)
         return info
+    }
+
+    /**
+     * Aggiunge la lezione a una lavagna infinita gia' creata: testi e tratti diventano parte della
+     * sua unica tela, in basso sotto il contenuto che c'e' gia'.
+     */
+    fun aggiungiALavagna(@Suppress("UNUSED_PARAMETER") contesto: Context, archivio: Archivio, l: Lezione, notaId: String) {
+        archivio.caricaIndice()
+        val pagina = archivio.pagine(notaId).firstOrNull() ?: throw IllegalStateException("La lavagna non c'e' piu'.")
+        val oggetti = archivio.oggetti(notaId, pagina.id).toMutableList()
+        val tratti = archivio.tratti(notaId, pagina.id)
+        var basso = 0f
+        for (o in oggetti) {
+            val h = when (o) {
+                is Immagine -> o.y + o.altezza
+                is Testo -> o.y + altezzaStimata(o.contenuto, o.larghezza)
+                else -> o.y + 80f
+            }
+            if (h > basso) basso = h
+        }
+        for (t in tratti) {
+            val p = t.punti
+            for (i in 0 until t.quanti) {
+                val y = p[i * Tratto.CAMPI + 1] + t.spessore
+                if (y > basso) basso = y
+            }
+        }
+        val baseY = if (oggetti.isEmpty() && tratti.isEmpty()) 80f else basso + 140f
+        val (nuoviOggetti, voci) = oggettiDellaLezione(l, 80f, baseY, 760f, pagina.id)
+        val idsEsistenti = if (tratti.isEmpty()) 0L else tratti.maxOf { it.id }.coerceAtMost(ID_MAX_ANNOTAZIONE - 1)
+        val (nuoviTratti, ids) = trattiDaAnnotazioni(l.annotazioni, voci, idsEsistenti + 1)
+        oggetti += nuoviOggetti
+        tratti += nuoviTratti
+        archivio.salvaOggetti(notaId, pagina.id, oggetti)
+        archivio.salvaTratti(notaId, pagina.id, tratti)
+        aggiungiLayout(archivio, notaId, voci)
+        val mappa = leggiMappa(archivio, notaId)
+        val vecchi = mappa.optJSONArray(l.id)
+        val uniti = ArrayList<Long>()
+        if (vecchi != null) for (i in 0 until vecchi.length()) uniti += vecchi.optLong(i)
+        uniti += ids
+        mappa.put(l.id, JSONArray(uniti))
+        scriviMappa(archivio, notaId, mappa)
     }
 
     /** I tratti della lezione hanno id piccoli; quelli scritti nell'editor ne hanno di enormi (data * 1000). */
     private const val ID_MAX_ANNOTAZIONE = 1_000_000L
+    private const val COLONNA = 760f
+
+    private fun paragrafiDi(b: Blocco): List<Paragrafo> {
+        val out = ArrayList<Paragrafo>()
+        fun p(testo: String, stile: StileParagrafo = StileParagrafo.NORMALE) {
+            if (testo.isBlank()) return
+            out += Paragrafo(listOf(Frammento(testo)), stile)
+        }
+        when (b.tipo) {
+            "title" -> p(b.testo, StileParagrafo.TITOLO)
+            "def" -> {
+                p(b.testo, StileParagrafo.INTESTAZIONE1)
+                b.corpo?.let { p(it) }
+                b.esempio?.let { p("Esempio: $it", StileParagrafo.SOTTOTITOLO) }
+            }
+            "ex" -> p("Esempio: ${b.corpo.orEmpty()}", StileParagrafo.SOTTOTITOLO)
+            "list" -> {
+                p(b.testo, StileParagrafo.INTESTAZIONE2)
+                b.voci.forEach { p("• $it") }
+            }
+            "map" -> {
+                p(b.testo, StileParagrafo.INTESTAZIONE2)
+                fun nodo(n: NodoMappa, livello: Int) {
+                    val legame = if (n.legame.isNotBlank()) "${n.legame}: " else ""
+                    p("  ".repeat(livello) + legame + n.testo)
+                    n.figli.forEach { nodo(it, livello + 1) }
+                }
+                b.nodi.forEach { nodo(it, 0) }
+            }
+            "box", "hl" -> {
+                p(b.testo, StileParagrafo.INTESTAZIONE3)
+                b.nota?.takeIf { it.isNotBlank() }?.let { p("← $it", StileParagrafo.SOTTOTITOLO) }
+            }
+            "small" -> p(b.testo, StileParagrafo.SOTTOTITOLO)
+            else -> {
+                p(b.testo)
+                b.nota?.takeIf { it.isNotBlank() }?.let { p("← $it", StileParagrafo.SOTTOTITOLO) }
+            }
+        }
+        if (out.isEmpty()) out += Paragrafo()
+        return out
+    }
+
+    private fun altezzaStimata(t: TestoRicco, larghezza: Float): Float {
+        var h = 0f
+        for (p in t.paragrafi) {
+            val punti = p.stile.punti
+            val altRiga = punti * UNITA_PER_PUNTO * 1.32f
+            val perRiga = (larghezza / (punti * UNITA_PER_PUNTO * 0.52f)).coerceAtLeast(8f)
+            val righe = max(1, ceil(p.testo.length / perRiga).toInt()) + p.testo.count { it == '\n' }
+            h += righe * altRiga + (p.stile.prima + p.stile.dopo) * UNITA_PER_PUNTO
+        }
+        return h.coerceAtLeast(32f)
+    }
+
+    /** Un testo per blocco, piu' le voci di layout che dicono dove sta ogni blocco nella lavagna. */
+    private fun oggettiDellaLezione(l: Lezione, x: Float, yIniziale: Float, larghezza: Float, pagina: String): Pair<List<Testo>, List<JSONObject>> {
+        val oggetti = ArrayList<Testo>()
+        val voci = ArrayList<JSONObject>()
+        var y = yIniziale
+        var nb = 0
+        for (p in l.passi) for (b in p.blocchi) {
+            val contenuto = TestoRicco(paragrafiDi(b))
+            val h = altezzaStimata(contenuto, larghezza)
+            oggetti += Testo(Archivio.nuovoId(), x, y, larghezza, contenuto)
+            voci += JSONObject().put("lezione", l.id).put("pagina", pagina).put("blocco", nb)
+                .put("y", y.toDouble()).put("h", h.toDouble()).put("x", x.toDouble())
+                .put("larghezza", larghezza.toDouble()).put("assoluta", true)
+            y += h + 36f
+            nb++
+        }
+        // Segno di riferimento per i tratti liberi: l'angolo in alto a sinistra della lavagna della lezione.
+        voci += JSONObject().put("lezione", l.id).put("pagina", pagina).put("blocco", -1)
+            .put("y", yIniziale.toDouble()).put("h", 0.0).put("x", x.toDouble())
+            .put("larghezza", larghezza.toDouble()).put("assoluta", true)
+        return oggetti to voci
+    }
+
+    private fun trattiDaAnnotazioni(ann: List<Annotazione>, voci: List<JSONObject>, primoId: Long): Pair<List<Tratto>, List<Long>> {
+        val perBlocco = voci.filter { it.optInt("blocco", -1) >= 0 }.associateBy { it.optInt("blocco", -1) }
+        val riferimento = voci.firstOrNull { it.optInt("blocco", -1) < 0 }
+        val baseX = riferimento?.optDouble("x", 80.0)?.toFloat() ?: 80f
+        val baseY = riferimento?.optDouble("y", 80.0)?.toFloat() ?: 80f
+        val tratti = ArrayList<Tratto>()
+        val ids = ArrayList<Long>()
+        var id = primoId
+        for (a in ann) {
+            val n = a.punti.size / 2
+            if (n < 1) continue
+            if (!a.libera && a.blocco !in perBlocco) continue
+            val pt = FloatArray(n * Tratto.CAMPI)
+            for (i in 0 until n) {
+                val px = a.punti[2 * i]
+                val py = a.punti[2 * i + 1]
+                val k = i * Tratto.CAMPI
+                if (a.libera) {
+                    pt[k] = baseX + px
+                    pt[k + 1] = baseY + py
+                } else {
+                    val v = perBlocco[a.blocco] ?: continue
+                    val vx = v.optDouble("x", MARGINE.toDouble()).toFloat()
+                    val vy = v.optDouble("y", MARGINE.toDouble()).toFloat()
+                    val vw = v.optDouble("larghezza", COLONNA.toDouble()).toFloat().coerceAtLeast(1f)
+                    val vh = v.optDouble("h", 1.0).toFloat().coerceAtLeast(1f)
+                    pt[k] = vx + px * vw
+                    pt[k + 1] = vy + py * vh
+                }
+                pt[k + 2] = 0.5f
+                pt[k + 5] = (i * 8).toFloat()
+            }
+            tratti += Tratto(id, if (a.evidenziatore) Penna.EVIDENZIATORE else Penna.STILOGRAFICA, a.colore, if (a.evidenziatore) 26f else 3.2f, pt)
+            ids += id
+            id++
+        }
+        return tratti to ids
+    }
+
+    private fun fileLayout(archivio: Archivio, notaId: String) = java.io.File(archivio.cartellaNota(notaId), "lezione-layout.json")
+    private fun fileMappa(archivio: Archivio, notaId: String) = java.io.File(archivio.cartellaNota(notaId), "lezioni-tratti.json")
+
+    private fun leggiMappa(archivio: Archivio, notaId: String): JSONObject {
+        val f = fileMappa(archivio, notaId)
+        if (!f.isFile) return JSONObject()
+        return runCatching { JSONObject(f.readText()) }.getOrElse { JSONObject() }
+    }
+
+    private fun scriviMappa(archivio: Archivio, notaId: String, mappa: JSONObject) {
+        runCatching { scriviAtomico(fileMappa(archivio, notaId), mappa.toString().toByteArray(Charsets.UTF_8)) }
+    }
+
+    private fun aggiungiLayout(archivio: Archivio, notaId: String, voci: List<JSONObject>) {
+        val f = fileLayout(archivio, notaId)
+        val tutto = if (f.isFile) runCatching { JSONArray(f.readText()) }.getOrElse { JSONArray() } else JSONArray()
+        voci.forEach { tutto.put(it) }
+        runCatching { scriviAtomico(f, tutto.toString().toByteArray(Charsets.UTF_8)) }
+    }
 
     /**
-     * Scrive nella nota [notaId] i tratti di penna della lavagna, ognuno al posto del suo blocco (si legge dove sta
-     * ogni blocco da lezione-layout.json). Sostituisce quelli messi in precedenza e lascia intatto cio' che hai scritto tu.
+     * Scrive nella nota [notaId] i tratti di penna della lavagna. Per le lavagne nuove sostituisce solo
+     * i tratti della lezione [lezioneId] (vettori), lasciando intatto cio' che hai scritto tu. Per le
+     * note A4 delle versioni precedenti usa il vecchio formato a blocchi.
      */
-    fun annotaNota(archivio: Archivio, notaId: String, ann: List<Annotazione>) {
-        val f = java.io.File(archivio.cartellaNota(notaId), "lezione-layout.json")
+    fun annotaNota(archivio: Archivio, notaId: String, ann: List<Annotazione>, lezioneId: String? = null) {
+        val f = fileLayout(archivio, notaId)
         if (!f.exists()) return
+        val j = runCatching { JSONArray(f.readText()) }.getOrNull() ?: return
+        val tutte = (0 until j.length()).mapNotNull { j.optJSONObject(it) }.filter { it.has("blocco") }
+        val dellaLezione = if (lezioneId != null) tutte.filter { it.optString("lezione") == lezioneId } else emptyList()
+        if (lezioneId != null && dellaLezione.isNotEmpty() && dellaLezione.any { it.optBoolean("assoluta", false) || it.has("x") }) {
+            val pagine = dellaLezione.map { it.getString("pagina") }.distinct()
+            val mappa = leggiMappa(archivio, notaId)
+            val vecchiIds = HashSet<Long>()
+            mappa.optJSONArray(lezioneId)?.let { a -> for (i in 0 until a.length()) vecchiIds += a.optLong(i) }
+            var massimo = 0L
+            for (pg in pagine) for (t in runCatching { archivio.tratti(notaId, pg) }.getOrDefault(mutableListOf())) {
+                if (t.id < ID_MAX_ANNOTAZIONE && t.id > massimo) massimo = t.id
+            }
+            val (nuovi, ids) = trattiDaAnnotazioni(ann, dellaLezione, massimo + 1)
+            val tuttePagine = pagine.distinct()
+            val paginaDiDefault = pagine.first()
+            val gruppi = nuovi.groupBy { paginaDiDefault }
+            for (pg in tuttePagine) {
+                val vecchi = runCatching { archivio.tratti(notaId, pg) }.getOrDefault(mutableListOf())
+                val tenuti = vecchi.filter { it.id !in vecchiIds }
+                val aggiunti = gruppi[pg].orEmpty()
+                if (tenuti.size == vecchi.size && aggiunti.isEmpty()) continue
+                archivio.salvaTratti(notaId, pg, tenuti + aggiunti)
+            }
+            mappa.put(lezioneId, JSONArray(ids))
+            scriviMappa(archivio, notaId, mappa)
+            return
+        }
         class Voce(val pagina: String, val y: Float, val h: Float, val blocco: Int)
-        val j = org.json.JSONArray(f.readText())
-        val voci = (0 until j.length()).mapNotNull { j.optJSONObject(it) }.filter { it.has("blocco") }
+        val voci = tutte
             .map { Voce(it.getString("pagina"), it.getDouble("y").toFloat(), it.getDouble("h").toFloat(), it.getInt("blocco")) }
         if (voci.isEmpty() && ann.isEmpty()) return
         val perBlocco = voci.groupBy { it.blocco }
@@ -183,19 +368,30 @@ object LezioneInNota {
             val perBlocco = postiPdf.filter { it.pagina == paginaCorrente }.groupBy { it.blocco }
             if (perBlocco.isEmpty()) return
             for (a in l.annotazioni) {
-                val vs = perBlocco[a.blocco] ?: continue
                 val n = a.punti.size / 2
                 if (n < 2) continue
+                val path = android.graphics.Path()
+                if (a.libera) {
+                    // Tratto vettoriale libero sulla lavagna: nel PDF finisce nella prima pagina.
+                    if (paginaCorrente != 0) continue
+                    val kx = LARGHEZZA_UTILE / COLONNA
+                    for (i in 0 until n) {
+                        val x = MARGINE + a.punti[2 * i] * kx
+                        val yy = MARGINE + a.punti[2 * i + 1] * kx
+                        if (i == 0) path.moveTo(x, yy) else path.lineTo(x, yy)
+                    }
+                } else {
+                val vs = perBlocco[a.blocco] ?: continue
                 val tot = vs.sumOf { it.h.toDouble() }.toFloat().coerceAtLeast(1f)
                 val y0 = a.punti[1] * tot
                 var cum = 0f
                 var scelta = vs.last(); var prima = 0f
                 for (v in vs) { if (y0 < cum + v.h) { scelta = v; prima = cum; break }; cum += v.h }
-                val path = android.graphics.Path()
                 for (i in 0 until n) {
                     val x = MARGINE + a.punti[2 * i] * LARGHEZZA_UTILE
                     val yy = scelta.y + a.punti[2 * i + 1] * tot - prima
                     if (i == 0) path.moveTo(x, yy) else path.lineTo(x, yy)
+                }
                 }
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = a.colore

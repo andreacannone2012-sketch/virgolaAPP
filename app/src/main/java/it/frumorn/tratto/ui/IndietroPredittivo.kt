@@ -31,7 +31,6 @@ fun IndietroPredittivo(
     PredictiveBackHandler(enabled = attivo) { eventi ->
         try {
             eventi.collect { arretramento.snapTo(it.progress) }
-            arretramento.snapTo(0f)
             onIndietro()
         } catch (annullato: CancellationException) {
             scope.launch { arretramento.animateTo(0f, tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) }
