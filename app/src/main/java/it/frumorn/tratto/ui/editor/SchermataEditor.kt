@@ -411,8 +411,10 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
     }
     var menu by remember { mutableStateOf(false) }
     var pannelloPagine by remember { mutableStateOf(false) }
+    var segnalibriAperti by remember { mutableStateOf(false) }
     var sottomenu by remember { mutableIntStateOf(0) }
     if (pannelloPagine) PannelloPagine(s) { pannelloPagine = false }
+    if (segnalibriAperti) PannelloSegnalibri(s) { segnalibriAperti = false }
     var confermaEliminaPagina by remember { mutableStateOf(false) }
     if (confermaEliminaPagina) {
         AlertDialog(
@@ -614,6 +616,8 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                     DropdownMenuItem(text = { Text("Vai al libro (pag. ${s.pagina + 1})") }, leadingIcon = { Icona(R.drawable.ic_pages, null) },
                                         onClick = { menu = false; stato.libroApriPagina = s.pagina; stato.apri(l) })
                                 }
+                                if (s.lavagna) DropdownMenuItem(text = { Text("Segnalibri…") }, leadingIcon = { Icona(R.drawable.ic_bookmark, null) },
+                                    onClick = { menu = false; segnalibriAperti = true })
                                 // In modalita' libro la struttura e lo sfondo della nota nascosta non si toccano.
                                 // Nella lavagna infinita non ci sono pagine da aggiungere, togliere o cambiare.
                                 if (Lavagna.comandiPagina(s.libro, s.lavagna)) VoceSottomenu("Pagina", R.drawable.ic_description) { sottomenu = 1 }
@@ -965,6 +969,55 @@ private fun OpzioniGomma(s: SessioneEditor, st: StatoStrumenti) {
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** Segnalibri della lavagna: si aggiungono al punto che si sta guardando e si ritrovano da qui. */
+@Composable
+private fun PannelloSegnalibri(s: SessioneEditor, onChiudi: () -> Unit) {
+    var nome by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onChiudi,
+        title = { Text("Segnalibri della lavagna") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (s.segnalibriLavagna.isEmpty()) {
+                    Text("Nessun segnalibro. Scrivi un nome e tocca «Aggiungi qui»: il segnalibro ricorda il punto che stai guardando.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    s.segnalibriLavagna.forEach { b ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { s.vaiAlSegnalibro(b.id); onChiudi() }, modifier = Modifier.weight(1f)) {
+                                Icona(R.drawable.ic_bookmark_filled, null, dimensione = 18.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(b.nome, maxLines = 1)
+                            }
+                            BottoneIcona(R.drawable.ic_delete, "Elimina il segnalibro ${b.nome}") { s.eliminaSegnalibro(b.id) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (nome.isEmpty()) Text("Nome (es. Idee)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    BasicTextField(
+                        value = nome,
+                        onValueChange = { nome = it.replace("\n", "").take(80) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (nome.isNotBlank()) { s.aggiungiSegnalibro(nome); nome = "" } }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { s.aggiungiSegnalibro(nome); nome = "" }) { Text("Aggiungi qui") }
+        },
+        dismissButton = { TextButton(onClick = onChiudi) { Text("Chiudi") } },
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BarraSelezione(
@@ -975,6 +1028,8 @@ private fun BarraSelezione(
     onTrascriviAnchor: (Rect) -> Unit,
 ) {
     var ancoraColore by remember { mutableStateOf<Rect?>(null) }
+    var condividiAperto by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val azioni: @Composable () -> Unit = {
         // Nella versione libera non c'e' il riconoscimento della scrittura.
         if (Trascrittore.DISPONIBILE) {
@@ -985,6 +1040,18 @@ private fun BarraSelezione(
             ) { s.trascrivi() }
         }
         if (Lezioni.DISPONIBILE) AzioneSelezione(R.drawable.ic_auto_stories, "Spiega") { s.spiegaSelezione() }
+        // Nella lavagna si puo' condividere solo cio' che e' stato preso col lazo.
+        if (s.lavagna) {
+            Box {
+                AzioneSelezione(R.drawable.ic_ios_share, "Condividi") { condividiAperto = true }
+                DropdownMenu(condividiAperto, { condividiAperto = false }, shape = MaterialTheme.shapes.medium) {
+                    DropdownMenuItem(text = { Text("Come immagine") }, leadingIcon = { Icona(R.drawable.ic_image, null) },
+                        onClick = { condividiAperto = false; s.condividiSelezione(context, pdf = false) })
+                    DropdownMenuItem(text = { Text("Come PDF") }, leadingIcon = { Icona(R.drawable.ic_picture_as_pdf, null) },
+                        onClick = { condividiAperto = false; s.condividiSelezione(context, pdf = true) })
+                }
+            }
+        }
         AzioneSelezione(
             R.drawable.ic_palette,
             "Colore",
@@ -1119,6 +1186,7 @@ private fun MiniMappa(s: SessioneEditor, modifier: Modifier) {
     val bordo = MaterialTheme.colorScheme.outlineVariant
     val colContenuto = MaterialTheme.colorScheme.surfaceVariant
     val colVista = MaterialTheme.colorScheme.primary
+    val colSegnalibro = MaterialTheme.colorScheme.tertiary
     Row(modifier, verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier
@@ -1156,6 +1224,11 @@ private fun MiniMappa(s: SessioneEditor, modifier: Modifier) {
                 val (x0, x1) = fascia(px(quadro.vistaSinistra), px(quadro.vistaDestra), 0f, size.width)
                 val (y0, y1) = fascia(py(quadro.vistaAlto), py(quadro.vistaBasso), 0f, size.height)
                 drawRect(colVista, Offset(x0, y0), Size(x1 - x0, y1 - y0), style = Stroke(width = 1.5.dp.toPx()))
+                // I segnalibri: un pallino nel punto della tela in cui sono stati messi.
+                val r = 2.5.dp.toPx()
+                for (b in s.segnalibriLavagna) {
+                    drawCircle(colSegnalibro, r, Offset(px(b.x).coerceIn(r, size.width - r), py(b.y).coerceIn(r, size.height - r)))
+                }
             }
             Box(
                 Modifier.fillMaxSize()

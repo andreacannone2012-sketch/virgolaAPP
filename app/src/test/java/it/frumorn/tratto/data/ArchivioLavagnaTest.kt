@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -58,5 +59,28 @@ class ArchivioLavagnaTest {
         val testo = """{"versione":1,"cartelle":[],"note":[{"id":"n1","titolo":"Vecchia","creata":1,"modificata":1,"preferita":false,"pagine":1,"sfondo":"BIANCO","pdf":false}]}"""
         val (lette, _) = Archivio.leggiIndice(testo)
         assertFalse(lette.single().lavagna)
+    }
+
+    @Test
+    fun iSegnalibriSiSalvanoERileggono() {
+        val lava = archivio.nuovaNota(Sfondo.PUNTINI, null, lavagna = true)
+        val elenco = listOf(Segnalibro("s1", "Idee", 120f, -340f), Segnalibro("s2", "Progetto", 5000.5f, 2000f))
+        archivio.salvaSegnalibri(lava.id, elenco)
+
+        assertEquals(elenco, archivio.segnalibri(lava.id))
+    }
+
+    @Test
+    fun unaNotaSenzaSegnalibriNonNeHa() {
+        val nota = archivio.nuovaNota(Sfondo.RIGHE, null, "Normale")
+        assertTrue(archivio.segnalibri(nota.id).isEmpty())
+        assertTrue(archivio.segnalibri("inesistente").isEmpty())
+    }
+
+    @Test
+    fun iSegnalibriRovinatiSiScartano() {
+        val testo = """{"versione":1,"segnalibri":[{"id":"buono","nome":"Idee","x":10,"y":20},{"id":"../cattivo","nome":"No","x":1,"y":2},{"id":"vuoto","nome":"  ","x":1,"y":2},{"id":"nonum","nome":"X"}]}"""
+        val letti = Archivio.leggiSegnalibri(testo)
+        assertEquals(listOf(Segnalibro("buono", "Idee", 10f, 20f)), letti)
     }
 }

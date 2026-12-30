@@ -61,6 +61,9 @@ data class Pagina(
     val colore: Int = 0,
 )
 
+/** Un segnalibro della lavagna infinita: un nome legato a un punto della tela. */
+data class Segnalibro(val id: String, val nome: String, val x: Float, val y: Float)
+
 /**
  * Un tratto di penna. I punti sono in un unico array piatto per non creare migliaia di oggetti:
  * per ogni punto [x, y, pressione 0..1, inclinazione rad, orientamento rad, tempo ms].

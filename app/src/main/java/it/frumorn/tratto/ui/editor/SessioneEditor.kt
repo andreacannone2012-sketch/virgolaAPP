@@ -19,6 +19,7 @@ import it.frumorn.tratto.data.NotaInfo
 import it.frumorn.tratto.data.Foglio
 import it.frumorn.tratto.data.VistaLibroSalvata
 import it.frumorn.tratto.data.Sfondo
+import it.frumorn.tratto.data.Segnalibro
 import it.frumorn.tratto.editor.Anteprima
 import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.editor.EditorView
@@ -123,6 +124,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         private set
     /** Contenuto e vista della lavagna per la mini-mappa; null se la nota non e' una lavagna. */
     var quadroLavagna by mutableStateOf<QuadroLavagna?>(null)
+        private set
+    /** I segnalibri della lavagna: nomi in punti della tela, ritrovabili da un elenco. */
+    var segnalibriLavagna by mutableStateOf<List<Segnalibro>>(emptyList())
         private set
     var pagine by mutableIntStateOf(1)
         private set
@@ -952,6 +956,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             doc.alCambio = { aggiornaStato() }
             documento = doc
             aggiornaStato()
+            segnalibriLavagna = if (doc.info.lavagna) withContext(Dispatchers.IO) { stato.archivio.segnalibri(id) } else emptyList()
             vista.post { vista.preriscalda() }
             // Arrivati dagli appunti con «Vai al libro»: si apre direttamente in modalita' libro, su quella pagina.
             stato.libroApriPagina = null
@@ -1091,6 +1096,43 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** Porta al centro della vista il punto ([x], [y]) della tela della lavagna (dalla mini-mappa). */
     fun vaiAlPunto(x: Float, y: Float) {
         if (lavagna) vista.foglio.vaiAlPunto(x, y)
+    }
+
+    /** Aggiunge un segnalibro al centro di cio' che si vede nella lavagna (nome vuoto: uno di serie). */
+    fun aggiungiSegnalibro(nome: String) {
+        if (!lavagna) return
+        val pulito = nome.trim().ifBlank { "Segnalibro ${segnalibriLavagna.size + 1}" }.take(80)
+        val c = vista.foglio.centroVista()
+        segnalibriLavagna = segnalibriLavagna + Segnalibro(it.frumorn.tratto.data.Archivio.nuovoId(), pulito, c[0], c[1])
+        salvaSegnalibri()
+    }
+
+    /** Toglie il segnalibro [id]. */
+    fun eliminaSegnalibro(id: String) {
+        if (!lavagna) return
+        segnalibriLavagna = segnalibriLavagna.filterNot { it.id == id }
+        salvaSegnalibri()
+    }
+
+    /** Porta la vista sul segnalibro [id]. */
+    fun vaiAlSegnalibro(id: String) {
+        val b = segnalibriLavagna.firstOrNull { it.id == id } ?: return
+        if (lavagna) vista.foglio.vaiAlSegnalibro(b.x, b.y)
+    }
+
+    // I segnalibri cambiano di rado: si scrivono subito su disco, senza aspettare il salvataggio automatico.
+    @Volatile private var versioneSegnalibri = 0
+    private val bloccoSegnalibri = Any()
+    private fun salvaSegnalibri() {
+        val lista = segnalibriLavagna
+        val nota = id
+        val v = ++versioneSegnalibri
+        stato.scope.launch(Dispatchers.IO) {
+            synchronized(bloccoSegnalibri) {
+                // Se nel frattempo c'e' una lista piu' recente, la scrive il suo salvataggio.
+                if (v == versioneSegnalibri) runCatching { stato.archivio.salvaSegnalibri(nota, lista) }
+            }
+        }
     }
 
     fun cambiaStrumenti(nuovo: StatoStrumenti) {
@@ -1720,6 +1762,34 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun taglia() { copia(); vista.eliminaSelezione() }
+
+    /**
+     * Condivide come immagine o, se [pdf], come PDF di una pagina A4 solo il contenuto scelto col
+     * lazo: tratti e oggetti della selezione, senza il resto della lavagna.
+     */
+    fun condividiSelezione(context: Context, pdf: Boolean) {
+        if (!lavagna) return
+        val d = documento ?: return
+        val s = vista.selezione ?: return
+        val p = d.pagine.getOrNull(s.pagina) ?: return
+        d.caricaTratti(p)
+        val tratti = synchronized(p) { p.tratti.filter { it.id in s.ids } }
+        val oggetti = synchronized(p) { p.oggetti.filter { it.id in s.oggetti } }
+        if (tratti.isEmpty() && oggetti.isEmpty()) return
+        val pagina = p.pagina
+        val ctx = context.applicationContext
+        val archivio = stato.archivio
+        val esporta = it.frumorn.tratto.ui.esporta.Esporta
+        stato.scope.launch {
+            try {
+                val info = archivio.note.value.find { it.id == d.info.id } ?: d.info
+                if (pdf) esporta.condividiRitaglioPdf(ctx, archivio, info, pagina, tratti, oggetti)
+                else esporta.condividiRitaglio(ctx, archivio, info, pagina, tratti, oggetti)
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(ctx, "Condivisione non riuscita: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     /**
      * Incolla tratti e oggetti copiati con il lazo. Le immagini che vengono da un'altra nota si

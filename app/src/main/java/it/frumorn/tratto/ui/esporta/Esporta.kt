@@ -8,7 +8,9 @@ import androidx.core.content.FileProvider
 import it.frumorn.tratto.data.Archivio
 import it.frumorn.tratto.data.Cartella
 import it.frumorn.tratto.data.NotaInfo
+import it.frumorn.tratto.data.Oggetto
 import it.frumorn.tratto.data.Pagina
+import it.frumorn.tratto.data.Tratto
 import it.frumorn.tratto.pdf.EsportaPdf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -79,6 +81,22 @@ object Esporta {
             f.outputStream().use { EsportaPdf.esportaPagina(archivio, info, pagina, 1600, it) }
         }
         condividi(context, f, "image/png", EsportaPdf.titolo(info))
+    }
+
+    /** Condivide un'immagine del solo contenuto indicato (per esempio la selezione col lazo). */
+    suspend fun condividiRitaglio(context: Context, archivio: Archivio, info: NotaInfo, pagina: Pagina, tratti: List<Tratto>, oggetti: List<Oggetto>) {
+        val f = prepara(context, nomeFile(info, "png").removeSuffix(".png") + " - selezione.png") { f ->
+            f.outputStream().use { out -> EsportaPdf.esportaPagina(archivio, info, pagina, 1600, out, tratti, oggetti) }
+        }
+        condividi(context, f, "image/png", EsportaPdf.titolo(info))
+    }
+
+    /** Condivide in PDF (una pagina A4) il solo contenuto indicato (per esempio la selezione col lazo). */
+    suspend fun condividiRitaglioPdf(context: Context, archivio: Archivio, info: NotaInfo, pagina: Pagina, tratti: List<Tratto>, oggetti: List<Oggetto>) {
+        val f = prepara(context, nomeFile(info, "pdf").removeSuffix(".pdf") + " - selezione.pdf") { f ->
+            f.outputStream().use { out -> EsportaPdf.esportaRitaglio(context, archivio, info, pagina, tratti, oggetti, out) }
+        }
+        condividi(context, f, "application/pdf", EsportaPdf.titolo(info))
     }
 
     /** Il testo delle sole caselle di testo come file .txt; la scrittura a mano non è inclusa. */

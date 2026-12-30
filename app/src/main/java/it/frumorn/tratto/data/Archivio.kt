@@ -240,6 +240,22 @@ class Archivio(
         aggiorna(notaId) { it.copy(pagine = pagine.size) }
     }
 
+    /** I segnalibri della lavagna (vuoto se non ce ne sono o se il file manca). */
+    @Synchronized
+    fun segnalibri(notaId: String): List<Segnalibro> {
+        if (!idSicuro(notaId)) return emptyList()
+        val f = File(cartellaNota(notaId), SEGNALIBRI)
+        if (!f.exists() || f.length() > MAX_SEGNALIBRI_BYTE) return emptyList()
+        return runCatching { leggiSegnalibri(f.readText()) }.getOrDefault(emptyList())
+    }
+
+    /** Salva i segnalibri della lavagna: i cambi sono rari, quindi si scrive subito. */
+    @Synchronized
+    fun salvaSegnalibri(notaId: String, segnalibri: List<Segnalibro>) {
+        if (!idSicuro(notaId)) return
+        scriviAtomico(File(cartellaNota(notaId), SEGNALIBRI), scriviSegnalibri(segnalibri).toByteArray())
+    }
+
     @Synchronized
     fun tratti(notaId: String, paginaId: String): MutableList<Tratto> {
         val f = filePagina(notaId, paginaId)
@@ -569,12 +585,16 @@ class Archivio(
         /** Suffisso dei file degli oggetti, accanto al .tp della pagina. */
         const val OGGETTI = ".oggetti.json"
 
+        /** File dei segnalibri della lavagna, accanto a nota.json. */
+        const val SEGNALIBRI = "segnalibri.json"
+
         /** Id ammessi nei nomi dei file: lettere, cifre, - e _ (niente / ne' punti, quindi niente percorsi). */
         private val ID_SICURO = Regex("[A-Za-z0-9_-]{1,64}")
 
         /** Tetti di lettura per i JSON dell'archivio: un file rovinato o enorme non deve esaurire la memoria. */
         private const val MAX_INDICE_BYTE = 32L shl 20
         private const val MAX_NOTA_BYTE = 8L shl 20
+        private const val MAX_SEGNALIBRI_BYTE = 1L shl 20
 
         fun idSicuro(id: String): Boolean = ID_SICURO.matches(id)
 
@@ -657,6 +677,30 @@ class Archivio(
         /** Stringa o null: su Android optString restituisce "null" per i valori JSON null. */
         private fun testoDi(o: JSONObject, nome: String): String? =
             if (!o.has(nome) || o.isNull(nome)) null else o.optString(nome)
+
+        fun scriviSegnalibri(segnalibri: List<Segnalibro>): String {
+            val a = JSONArray()
+            for (s in segnalibri) {
+                a.put(JSONObject().put("id", s.id).put("nome", s.nome).put("x", s.x.toDouble()).put("y", s.y.toDouble()))
+            }
+            return JSONObject().put("versione", 1).put("segnalibri", a).toString()
+        }
+
+        /** Segnalibri leggibili: si scartano id non sicuri, nomi vuoti e punti non validi. */
+        fun leggiSegnalibri(testo: String): List<Segnalibro> {
+            val out = ArrayList<Segnalibro>()
+            val a = JSONObject(testo).optJSONArray("segnalibri") ?: return out
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                val nome = o.optString("nome").trim()
+                val x = o.optDouble("x", Double.NaN).toFloat()
+                val y = o.optDouble("y", Double.NaN).toFloat()
+                if (!idSicuro(id) || nome.isEmpty() || !x.isFinite() || !y.isFinite()) continue
+                out += Segnalibro(id, nome.take(80), x, y)
+            }
+            return out
+        }
 
         fun scriviPagine(pagine: List<Pagina>): String {
             val a = JSONArray()

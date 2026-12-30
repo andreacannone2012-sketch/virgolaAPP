@@ -10,6 +10,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.RenderNode
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
@@ -395,10 +396,49 @@ object EsportaPdf {
         larghezzaPx: Int,
         out: OutputStream,
         tratti: List<Tratto> = archivio.tratti(info.id, pagina.id),
+        oggetti: List<Oggetto> = archivio.oggetti(info.id, pagina.id),
     ) {
-        val bmp = immaginePagina(archivio, info, pagina, larghezzaPx, tratti)
+        val bmp = immaginePagina(archivio, info, pagina, larghezzaPx, tratti, oggetti)
         try {
             if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) throw IOException("PNG non scritto")
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    /**
+     * Il contenuto scelto col lazo (per esempio uno schema o una mappa) in un PDF di una pagina A4:
+     * l'immagine del ritaglio, centrata e ridimensionata quanto basta per entrare nella pagina.
+     */
+    fun esportaRitaglio(
+        context: Context,
+        archivio: Archivio,
+        info: NotaInfo,
+        pagina: Pagina,
+        tratti: List<Tratto>,
+        oggetti: List<Oggetto>,
+        out: OutputStream,
+    ) {
+        val bmp = immaginePagina(archivio, info, pagina, 2480, tratti, oggetti)
+        try {
+            val pdf = PdfDocument()
+            try {
+                val larghezza = 595.28f
+                val altezza = 841.89f
+                val margine = 24f
+                val foglioPdf = pdf.startPage(PdfDocument.PageInfo.Builder(larghezza.roundToInt(), altezza.roundToInt(), 1).create())
+                val c = foglioPdf.canvas
+                c.drawColor(Color.WHITE)
+                val s = minOf((larghezza - 2 * margine) / bmp.width, (altezza - 2 * margine) / bmp.height)
+                val w = bmp.width * s
+                val h = bmp.height * s
+                val dest = RectF((larghezza - w) / 2f, (altezza - h) / 2f, (larghezza + w) / 2f, (altezza + h) / 2f)
+                c.drawBitmap(bmp, null, dest, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+                pdf.finishPage(foglioPdf)
+                pdf.writeTo(out)
+            } finally {
+                pdf.close()
+            }
         } finally {
             bmp.recycle()
         }

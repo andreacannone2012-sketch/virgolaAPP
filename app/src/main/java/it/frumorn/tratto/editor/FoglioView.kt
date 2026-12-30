@@ -333,6 +333,20 @@ class FoglioView(context: Context) : View(context) {
         limita(); invalidate(); alMovimento?.invoke()
     }
 
+    /** Punto centrale della parte visibile della tela (sotto la barra in alto), in coordinate mondo. */
+    fun centroVista(): FloatArray = floatArrayOf(
+        (width / 2f - tx) / scala,
+        (spazioSopra + (height - spazioSopra - spazioSotto) / 2f - ty) / scala,
+    )
+
+    /** Porta al centro il punto ([x], [y]) della tela; se si e' molto lontani, avvicina a una scala leggibile. */
+    fun vaiAlSegnalibro(x: Float, y: Float) {
+        if (!lavagna) return
+        val minima = scalaAdatta() * 0.6f
+        if (scala < minima) scala = minima.coerceIn(scalaMin(), scalaMax())
+        vaiAlPunto(x, y)
+    }
+
     /** Contenuto e porzione visibile della lavagna, per la mini-mappa; null se la nota non e' una lavagna. */
     fun quadroLavagna(): QuadroLavagna? {
         val d = documento ?: return null
