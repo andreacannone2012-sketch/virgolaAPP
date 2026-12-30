@@ -246,6 +246,8 @@ class Documento(private val archivio: Archivio, info: NotaInfo) {
 
     fun eliminaPagina(indice: Int) {
         if (pagine.size <= 1) return
+        // Il salvataggio cancella i file delle pagine tolte: il contenuto deve restare in memoria per "annulla".
+        caricaTratti(pagine[indice])
         val m = ModificaPagine(indice, pagine[indice], aggiunta = false)
         applicaPagine(m, inverso = false)
         indietro.addLast(m)
@@ -307,7 +309,16 @@ class Documento(private val archivio: Archivio, info: NotaInfo) {
 
     private fun applicaPagine(m: ModificaPagine, inverso: Boolean) {
         val aggiungi = m.aggiunta != inverso
-        if (aggiungi) pagine.add(m.indice.coerceIn(0, pagine.size), m.pagina) else pagine.remove(m.pagina)
+        if (aggiungi) {
+            // La pagina puo' tornare dopo che i suoi file sono stati cancellati: vanno riscritti.
+            synchronized(m.pagina) {
+                m.pagina.sporca = true
+                m.pagina.oggettiSporchi = true
+            }
+            pagine.add(m.indice.coerceIn(0, pagine.size), m.pagina)
+        } else {
+            pagine.remove(m.pagina)
+        }
         pagineSporche = true
     }
 
