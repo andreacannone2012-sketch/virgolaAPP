@@ -27,6 +27,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -86,12 +88,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -330,6 +335,16 @@ fun SharedTransitionScope.SchermataEditor(
 
         IndicatorePagina(sessione, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBars).padding(20.dp))
 
+        // Mini-mappa e «Vedi tutto»: solo sulla lavagna, quando non ci sono barre in basso che si sovrappongono.
+        if (sessione.lavagna && !sessione.selezione && sessione.oggetto == null && sessione.campoTesto == null) {
+            DisposableEffect(Unit) { onDispose { maschere.remove("minimappa") } }
+            MiniMappa(
+                sessione,
+                Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(start = 16.dp, bottom = 20.dp).maschera("minimappa"),
+            )
+        }
+
         // Barra di formato della casella di testo, sopra la tastiera.
         if (sessione.campoTesto != null) {
             DisposableEffect(Unit) { onDispose { maschere.remove("testo"); sessione.vista.spazioSotto = 0f } }
@@ -511,8 +526,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                             1 -> {
                                 VoceIndietro { sottomenu = 0 }
                                 DropdownMenuItem(text = { Text("Pagine…") }, leadingIcon = { Icona(R.drawable.ic_pages, null) }, onClick = { menu = false; pannelloPagine = true })
-                                // Nella lavagna lo sfondo e' sempre la tela a puntini: la voce non comparirebbe.
-                                if (!s.lavagna) VoceSottomenu("Sfondo", R.drawable.ic_grid_view) { sottomenu = 3 }
+                                VoceSottomenu("Sfondo", R.drawable.ic_grid_view) { sottomenu = 3 }
                                 VoceSottomenu("Colore", R.drawable.ic_palette) { sottomenu = 4 }
                             }
                             2 -> {
@@ -541,11 +555,16 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                             3 -> {
                                 VoceIndietro { sottomenu = 1 }
                                 // Un solo tocco cambia lo stile di tutto il documento; per una pagina sola c'e' la voce in fondo.
-                                listOf(Sfondo.BIANCO to "Bianca", Sfondo.RIGHE to "A righe", Sfondo.QUADRETTI to "A quadretti", Sfondo.PUNTINI to "A puntini", Sfondo.CORNELL to "Cornell", Sfondo.AGENDA to "Agenda", Sfondo.PLANNER to "Planner").forEach { (sf, nome) ->
-                                    DropdownMenuItem(text = { Text(nome) }, onClick = { s.cambiaSfondoTutte(sf); menu = false })
+                                // Nella lavagna valgono solo gli sfondi semplici: niente modelli di pagina.
+                                listOf(Sfondo.BIANCO to "Bianca", Sfondo.RIGHE to "A righe", Sfondo.QUADRETTI to "A quadretti", Sfondo.PUNTINI to "A puntini", Sfondo.CORNELL to "Cornell", Sfondo.AGENDA to "Agenda", Sfondo.PLANNER to "Planner")
+                                    .filter { !s.lavagna || it.first in Lavagna.SFONDI }
+                                    .forEach { (sf, nome) ->
+                                        DropdownMenuItem(text = { Text(nome) }, onClick = { s.cambiaSfondoTutte(sf); menu = false })
+                                    }
+                                if (!s.lavagna) {
+                                    HorizontalDivider()
+                                    VoceSottomenu("Solo questa pagina", R.drawable.ic_grid_view) { sottomenu = 5 }
                                 }
-                                HorizontalDivider()
-                                VoceSottomenu("Solo questa pagina", R.drawable.ic_grid_view) { sottomenu = 5 }
                             }
                             5 -> {
                                 VoceIndietro { sottomenu = 3 }
@@ -1089,6 +1108,100 @@ internal fun AzioneSelezione(icona: Int, nome: String, attivo: Boolean = true, m
 }
 
 /** "3 / 7" in basso a destra: compare mentre si scorre e poi sparisce. */
+/**
+ * Mini-mappa della lavagna infinita: mostra il contenuto e il riquadro di cio' che si vede.
+ * Un tocco o un trascinamento portano la vista in quel punto della tela; «Vedi tutto» inquadra tutto.
+ */
+@Composable
+private fun MiniMappa(s: SessioneEditor, modifier: Modifier) {
+    val quadro = s.quadroLavagna ?: return
+    val superficie = MaterialTheme.colorScheme.surface
+    val bordo = MaterialTheme.colorScheme.outlineVariant
+    val colContenuto = MaterialTheme.colorScheme.surfaceVariant
+    val colVista = MaterialTheme.colorScheme.primary
+    Row(modifier, verticalAlignment = Alignment.Bottom) {
+        Box(
+            Modifier
+                .size(96.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(superficie.copy(alpha = 0.94f))
+                .border(1.dp, bordo, MaterialTheme.shapes.medium)
+                .semantics { contentDescription = "Mini-mappa della lavagna: tocca o trascina per spostarti" },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val margine = 6.dp.toPx()
+                val m = Lavagna.miniMappa(
+                    quadro.contenutoSinistra, quadro.contenutoAlto, quadro.contenutoDestra, quadro.contenutoBasso,
+                    size.width, size.height, margine,
+                )
+                val scala = m[0]; val offX = m[1]; val offY = m[2]
+                fun px(x: Float) = offX + (x - quadro.contenutoSinistra) * scala
+                fun py(y: Float) = offY + (y - quadro.contenutoAlto) * scala
+                drawRect(
+                    colContenuto,
+                    Offset(px(quadro.contenutoSinistra), py(quadro.contenutoAlto)),
+                    Size((quadro.contenutoDestra - quadro.contenutoSinistra) * scala, (quadro.contenutoBasso - quadro.contenutoAlto) * scala),
+                )
+                // Riquadro della vista; se e' fuori dal contenuto resta un segno sul bordo della mini-mappa.
+                val minima = 6.dp.toPx()
+                fun fascia(da: Float, a: Float, inizio: Float, fine: Float): Pair<Float, Float> {
+                    var x0 = da.coerceIn(inizio, fine); var x1 = a.coerceIn(inizio, fine)
+                    if (x1 - x0 < minima) {
+                        val centro = ((da + a) / 2f).coerceIn(inizio, fine)
+                        x0 = (centro - minima / 2f).coerceIn(inizio, (fine - minima).coerceAtLeast(inizio))
+                        x1 = x0 + minima
+                    }
+                    return x0 to x1
+                }
+                val (x0, x1) = fascia(px(quadro.vistaSinistra), px(quadro.vistaDestra), 0f, size.width)
+                val (y0, y1) = fascia(py(quadro.vistaAlto), py(quadro.vistaBasso), 0f, size.height)
+                drawRect(colVista, Offset(x0, y0), Size(x1 - x0, y1 - y0), style = Stroke(width = 1.5.dp.toPx()))
+            }
+            Box(
+                Modifier.fillMaxSize()
+                    .pointerInput(s) {
+                        val margine = 6.dp.toPx()
+                        detectTapGestures { pos ->
+                            val q = s.quadroLavagna ?: return@detectTapGestures
+                            val p = Lavagna.puntoMiniMappa(
+                                pos.x, pos.y, q.contenutoSinistra, q.contenutoAlto, q.contenutoDestra, q.contenutoBasso,
+                                size.width.toFloat(), size.height.toFloat(), margine,
+                            )
+                            s.vaiAlPunto(p[0], p[1])
+                        }
+                    }
+                    .pointerInput(s) {
+                        val margine = 6.dp.toPx()
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            val q = s.quadroLavagna ?: return@detectDragGestures
+                            val p = Lavagna.puntoMiniMappa(
+                                change.position.x, change.position.y, q.contenutoSinistra, q.contenutoAlto, q.contenutoDestra, q.contenutoBasso,
+                                size.width.toFloat(), size.height.toFloat(), margine,
+                            )
+                            s.vaiAlPunto(p[0], p[1])
+                        }
+                    },
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            onClick = { s.vediTutto() },
+            shape = CircleShape,
+            color = superficie.copy(alpha = 0.94f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, bordo),
+            shadowElevation = 2.dp,
+        ) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icona(R.drawable.ic_fullscreen, null, dimensione = 18.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("Vedi tutto", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
 @Composable
 private fun IndicatorePagina(s: SessioneEditor, modifier: Modifier) {
     var visibile by remember { mutableStateOf(false) }

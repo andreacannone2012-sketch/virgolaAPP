@@ -149,17 +149,7 @@ object Anteprima {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(if (p.pagina.colore != 0) p.pagina.colore else Color.WHITE)
-        val punti = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE0DDD2.toInt() }
-        val passo = Lavagna.PASSO
-        var y = kotlin.math.floor(area[1] / passo) * passo
-        while (y <= area[3]) {
-            var x = kotlin.math.floor(area[0] / passo) * passo
-            while (x <= area[2]) {
-                c.drawCircle((x - area[0]) * s, (y - area[1]) * s, 1f, punti)
-                x += passo
-            }
-            y += passo
-        }
+        disegnaSfondoLavagna(c, p.pagina.sfondo, area, s)
         val m = Matrix().apply { setScale(s, s); postTranslate(-area[0] * s, -area[1] * s) }
         val renderer = CanvasStrokeRenderer.create()
         c.save()
@@ -173,6 +163,38 @@ object Anteprima {
         }
         c.restore()
         return bmp
+    }
+
+    /** Sfondo della lavagna nell'anteprima: [area] e' il riquadro di tela mostrato e [s] i pixel per unita'. */
+    private fun disegnaSfondoLavagna(c: Canvas, sfondo: Sfondo, area: FloatArray, s: Float) {
+        val tinta = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE0DDD2.toInt() }
+        val righe = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE0DDD2.toInt(); strokeWidth = 1f }
+        val w = c.width.toFloat(); val h = c.height.toFloat()
+        when (Lavagna.sfondoValido(sfondo)) {
+            Sfondo.PUNTINI -> {
+                val passo = Lavagna.PASSO
+                var y = kotlin.math.floor(area[1] / passo) * passo
+                while (y <= area[3]) {
+                    var x = kotlin.math.floor(area[0] / passo) * passo
+                    while (x <= area[2]) {
+                        c.drawCircle((x - area[0]) * s, (y - area[1]) * s, 1f, tinta)
+                        x += passo
+                    }
+                    y += passo
+                }
+            }
+            Sfondo.RIGHE -> if (Lavagna.PASSO_RIGHE * s >= 2f) {
+                var y = kotlin.math.floor(area[1] / Lavagna.PASSO_RIGHE) * Lavagna.PASSO_RIGHE
+                while (y <= area[3]) { val py = (y - area[1]) * s; c.drawLine(0f, py, w, py, righe); y += Lavagna.PASSO_RIGHE }
+            }
+            Sfondo.QUADRETTI -> if (Lavagna.PASSO_QUADRETTI * s >= 2f) {
+                var x = kotlin.math.floor(area[0] / Lavagna.PASSO_QUADRETTI) * Lavagna.PASSO_QUADRETTI
+                while (x <= area[2]) { val px = (x - area[0]) * s; c.drawLine(px, 0f, px, h, righe); x += Lavagna.PASSO_QUADRETTI }
+                var y = kotlin.math.floor(area[1] / Lavagna.PASSO_QUADRETTI) * Lavagna.PASSO_QUADRETTI
+                while (y <= area[3]) { val py = (y - area[1]) * s; c.drawLine(0f, py, w, py, righe); y += Lavagna.PASSO_QUADRETTI }
+            }
+            else -> Unit
+        }
     }
 
     /**

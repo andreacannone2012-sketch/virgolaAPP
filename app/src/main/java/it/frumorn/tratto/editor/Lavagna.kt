@@ -1,7 +1,10 @@
 package it.frumorn.tratto.editor
 
+import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.data.Tratto
+import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Regole della lavagna infinita: una sola tela senza bordi, dove tratti, immagini e caselle di
@@ -13,7 +16,11 @@ object Lavagna {
     /** Passo della griglia di puntini, in unita' di tela. */
     const val PASSO = 48f
 
-    /** Margine attorno al contenuto quando si calcola l'area da mostrare (anteprima, PDF, immagine). */
+    /** Passi delle righe e dei quadretti dello sfondo, in unita' di tela. */
+    const val PASSO_RIGHE = 38f
+    const val PASSO_QUADRETTI = 24f
+
+    /** Margine attorno al contenuto quando si calcola l'area da mostrare (anteprima, immagine). */
     const val MARGINE = 80f
 
     /** Area di una tela vuota: una pagina A4. */
@@ -22,6 +29,26 @@ object Lavagna {
 
     /** Proporzioni della pagina A4, le stesse dell'anteprima nella libreria. */
     const val RAPPORTO = LARGHEZZA_MINIMA / ALTEZZA_MINIMA
+
+    /** Gli sfondi semplici, gli unici che si possono scegliere sulla lavagna infinita. */
+    val SFONDI: List<Sfondo> = listOf(Sfondo.BIANCO, Sfondo.RIGHE, Sfondo.QUADRETTI, Sfondo.PUNTINI)
+
+    /** Lo sfondo da disegnare sulla lavagna: se non e' tra [SFONDI] (es. Cornell), si usano i puntini. */
+    fun sfondoValido(sfondo: Sfondo): Sfondo = if (sfondo in SFONDI) sfondo else Sfondo.PUNTINI
+
+    /** Unione dei riquadri [scatole] e [riquadri], ognuno [minX, minY, maxX, maxY]; null se non ce n'e' nessuno. */
+    private fun unione(scatole: List<FloatArray>, riquadri: List<FloatArray>): FloatArray? {
+        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+        fun includi(r: FloatArray) {
+            if (r.size < 4) return
+            if (r[0] < minX) minX = r[0]; if (r[1] < minY) minY = r[1]
+            if (r[2] > maxX) maxX = r[2]; if (r[3] > maxY) maxY = r[3]
+        }
+        scatole.forEach(::includi)
+        riquadri.forEach(::includi)
+        return if (minX > maxX || minY > maxY) null else floatArrayOf(minX, minY, maxX, maxY)
+    }
 
     /**
      * L'area [sinistra, alto, destra, basso] che contiene tutto il contenuto, con un margine attorno.
@@ -34,20 +61,9 @@ object Lavagna {
         riquadri: List<FloatArray>,
         proporzioni: Boolean = false,
     ): FloatArray {
-        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
-        var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
-        fun includi(r: FloatArray) {
-            if (r.size < 4) return
-            if (r[0] < minX) minX = r[0]; if (r[1] < minY) minY = r[1]
-            if (r[2] > maxX) maxX = r[2]; if (r[3] > maxY) maxY = r[3]
-        }
-        scatole.forEach(::includi)
-        riquadri.forEach(::includi)
-        if (minX > maxX || minY > maxY) {
-            return floatArrayOf(0f, 0f, LARGHEZZA_MINIMA, ALTEZZA_MINIMA)
-        }
-        var sinistra = minX - MARGINE; var alto = minY - MARGINE
-        var destra = maxX + MARGINE; var basso = maxY + MARGINE
+        val u = unione(scatole, riquadri) ?: return floatArrayOf(0f, 0f, LARGHEZZA_MINIMA, ALTEZZA_MINIMA)
+        var sinistra = u[0] - MARGINE; var alto = u[1] - MARGINE
+        var destra = u[2] + MARGINE; var basso = u[3] + MARGINE
         if (proporzioni) {
             val cx = (sinistra + destra) / 2f; val cy = (alto + basso) / 2f
             var w = max(destra - sinistra, LARGHEZZA_MINIMA)
@@ -57,6 +73,55 @@ object Lavagna {
             alto = cy - h / 2f; basso = cy + h / 2f
         }
         return floatArrayOf(sinistra, alto, destra, basso)
+    }
+
+    /**
+     * Le pagine A4 che contengono il contenuto della lavagna, ognuna [sinistra, alto, destra, basso]
+     * in unita' di tela e in ordine di lettura (dall'alto in basso, da sinistra a destra).
+     *
+     * Il contenuto non si rimpicciolisce: se sta in una pagina, su quell'asse viene centrato;
+     * altrimenti le pagine si affiancano e il taglio cade ai loro bordi. Senza contenuto: una pagina A4.
+     */
+    fun pagineA4(scatole: List<FloatArray>, riquadri: List<FloatArray>): List<FloatArray> {
+        val u = unione(scatole, riquadri) ?: return listOf(floatArrayOf(0f, 0f, LARGHEZZA_MINIMA, ALTEZZA_MINIMA))
+        val larghezza = (u[2] - u[0]).coerceAtLeast(0f)
+        val altezza = (u[3] - u[1]).coerceAtLeast(0f)
+        val colonne = max(1, ceil(larghezza / LARGHEZZA_MINIMA).toInt())
+        val righe = max(1, ceil(altezza / ALTEZZA_MINIMA).toInt())
+        val x0 = u[0] - if (colonne == 1) (LARGHEZZA_MINIMA - larghezza) / 2f else 0f
+        val y0 = u[1] - if (righe == 1) (ALTEZZA_MINIMA - altezza) / 2f else 0f
+        val pagine = ArrayList<FloatArray>(colonne * righe)
+        for (r in 0 until righe) for (c in 0 until colonne) {
+            val sx = x0 + c * LARGHEZZA_MINIMA
+            val sy = y0 + r * ALTEZZA_MINIMA
+            pagine += floatArrayOf(sx, sy, sx + LARGHEZZA_MINIMA, sy + ALTEZZA_MINIMA)
+        }
+        return pagine
+    }
+
+    /** Vero se i riquadri [a] e [b] (ognuno [minX, minY, maxX, maxY]) si toccano o si sovrappongono. */
+    fun interseca(a: FloatArray, b: FloatArray): Boolean =
+        a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1]
+
+    /**
+     * Come rimpicciolire l'area [sinistra, alto, destra, basso] dentro un riquadro di [larghezza] x
+     * [altezza] pixel, con un [margine] interno e le proporzioni della tela. Restituisce [scala, offsetX, offsetY].
+     */
+    fun miniMappa(sinistra: Float, alto: Float, destra: Float, basso: Float, larghezza: Float, altezza: Float, margine: Float): FloatArray {
+        val w = (destra - sinistra).coerceAtLeast(1f)
+        val h = (basso - alto).coerceAtLeast(1f)
+        val scala = min((larghezza - 2 * margine) / w, (altezza - 2 * margine) / h).coerceAtLeast(0.00001f)
+        return floatArrayOf(scala, (larghezza - w * scala) / 2f, (altezza - h * scala) / 2f)
+    }
+
+    /** Coordinate della tela del punto ([px], [py]) della mini-mappa (stesso riquadro e margine di [miniMappa]). */
+    fun puntoMiniMappa(
+        px: Float, py: Float,
+        sinistra: Float, alto: Float, destra: Float, basso: Float,
+        larghezza: Float, altezza: Float, margine: Float,
+    ): FloatArray {
+        val m = miniMappa(sinistra, alto, destra, basso, larghezza, altezza, margine)
+        return floatArrayOf(sinistra + (px - m[1]) / m[0], alto + (py - m[2]) / m[0])
     }
 
     /**

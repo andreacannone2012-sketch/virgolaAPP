@@ -121,32 +121,47 @@ object EsportaPdf {
     private fun oggettiPdf(archivio: Archivio, info: NotaInfo, p: Pagina, aperti: MutableList<PDDocument>): List<OggettoPdf> =
         oggettiPdf(archivio, info, archivio.oggetti(info.id, p.id), p.altezza, aperti)
 
-    /** L'area [sinistra, alto, destra, basso] che contiene tutto il contenuto della lavagna. */
+    /** L'area [sinistra, alto, destra, basso] che contiene tutto il contenuto della lavagna, con un margine. */
     private fun areaLavagna(tratti: List<Tratto>, oggetti: List<Oggetto>): FloatArray = Lavagna.areaContenuto(
         tratti.map(Lavagna::scatola),
-        oggetti.map { o -> DisegnoOggetti.riquadro(o).let { floatArrayOf(it.left, it.top, it.right, it.bottom) } },
+        oggetti.map(::scatolaOggetto),
     )
 
+    /** Riquadro [minX, minY, maxX, maxY] di un oggetto (per un testo serve l'impaginazione). */
+    private fun scatolaOggetto(o: Oggetto): FloatArray =
+        DisegnoOggetti.riquadro(o).let { floatArrayOf(it.left, it.top, it.right, it.bottom) }
+
     /**
-     * La lavagna infinita in PDF: una sola pagina che inquadra tutto il contenuto, spostato perche'
-     * cominci dall'angolo in alto a sinistra. La larghezza resta quella A4 dell'esportazione.
+     * La lavagna infinita in PDF: tante pagine A4 quante servono a contenere tutto il contenuto,
+     * senza rimpicciolirlo. In ogni pagina entrano solo i tratti e gli oggetti che la toccano,
+     * spostati perche' la pagina cominci dall'angolo in alto a sinistra. Una lavagna vuota resta
+     * una pagina sola, con lo sfondo scelto.
      */
     private fun esportaLavagna(archivio: Archivio, info: NotaInfo, pagine: List<Pagina>, doc: PDDocument, livelli: MutableList<PDDocument>) {
         val p = pagine.firstOrNull() ?: return
         val tratti = archivio.tratti(info.id, p.id)
         val oggetti = archivio.oggetti(info.id, p.id)
-        // Anche una lavagna vuota resta un PDF valido: una pagina A4 bianca.
-        val area = areaLavagna(tratti, oggetti)
-        val dx = -area[0]; val dy = -area[1]
-        val w = (area[2] - area[0]).coerceAtLeast(1f)
-        val h = (area[3] - area[1]).coerceAtLeast(1f)
-        val finta = Pagina(p.id, Sfondo.BIANCO, -1, Foglio.LARGHEZZA, h / w * Foglio.LARGHEZZA)
-        val spostati = oggetti.map { it.spostato(dx, dy) }
-        val trattiSpostati = tratti.map { Lavagna.trattoSpostato(it, dx, dy) }
+        val scatole = tratti.map(Lavagna::scatola)
+        val riquadri = oggetti.map(::scatolaOggetto)
+        val fogli = Lavagna.pagineA4(scatole, riquadri)
+        val sfondo = Lavagna.sfondoValido(p.sfondo)
+        val finte = ArrayList<Pagina>(fogli.size)
+        val contenuti = HashMap<String, Pair<List<Oggetto>, List<Tratto>>>()
+        for ((k, foglio) in fogli.withIndex()) {
+            val finta = Pagina("${p.id}-a4-$k", sfondo, -1, Foglio.LARGHEZZA, Foglio.ALTEZZA)
+            finte += finta
+            val dx = -foglio[0]; val dy = -foglio[1]
+            val dentroOggetti = oggetti.filterIndexed { i, _ -> Lavagna.interseca(riquadri[i], foglio) }.map { it.spostato(dx, dy) }
+            val dentroTratti = tratti.filterIndexed { i, _ -> Lavagna.interseca(scatole[i], foglio) }.map { Lavagna.trattoSpostato(it, dx, dy) }
+            contenuti[finta.id] = dentroOggetti to dentroTratti
+        }
         ScrittorePdf.componi(
-            doc, false, listOf(finta), titolo(info),
-            oggetti = { oggettiPdf(archivio, info, spostati, finta.altezza, livelli) },
-            tratti = { trattiPdf(trattiSpostati) },
+            doc, false, finte, titolo(info),
+            oggetti = { finta ->
+                val (dentro, _) = contenuti.getValue(finta.id)
+                oggettiPdf(archivio, info, dentro, finta.altezza, livelli)
+            },
+            tratti = { finta -> trattiPdf(contenuti.getValue(finta.id).second) },
         )
     }
 
@@ -321,19 +336,36 @@ object EsportaPdf {
             val renderer = CanvasStrokeRenderer.create()
             val v = MutableVec()
             val pMatita = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-            val punti = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLORE_SFONDO }
+            val sfondo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLORE_SFONDO; style = Paint.Style.STROKE; strokeWidth = 1f / scala }
+            val punti = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = COLORE_SFONDO }
             c.save()
             c.concat(m)
-            // I puntini della tela, come nell'editor: piu' radi se l'area e' molto grande.
-            val passo = if (wUnita > 4000f) Lavagna.PASSO * 2f else Lavagna.PASSO
-            var y = kotlin.math.ceil(area[1] / passo) * passo
-            while (y <= area[3]) {
-                var x = kotlin.math.ceil(area[0] / passo) * passo
-                while (x <= area[2]) {
-                    c.drawCircle(x, y, 1.4f, punti)
-                    x += passo
+            // Sfondo della tela, come nell'editor: a scala molto piccola si lascia fuori.
+            when (Lavagna.sfondoValido(pagina.sfondo)) {
+                Sfondo.PUNTINI -> {
+                    // I puntini sono piu' radi se l'area e' molto grande.
+                    val passo = if (wUnita > 4000f) Lavagna.PASSO * 2f else Lavagna.PASSO
+                    if (passo * scala >= 2f) {
+                        val raggio = 1.4f / scala
+                        var y = kotlin.math.ceil(area[1] / passo) * passo
+                        while (y <= area[3]) {
+                            var x = kotlin.math.ceil(area[0] / passo) * passo
+                            while (x <= area[2]) { c.drawCircle(x, y, raggio, punti); x += passo }
+                            y += passo
+                        }
+                    }
                 }
-                y += passo
+                Sfondo.RIGHE -> if (Lavagna.PASSO_RIGHE * scala >= 2f) {
+                    var y = kotlin.math.ceil(area[1] / Lavagna.PASSO_RIGHE) * Lavagna.PASSO_RIGHE
+                    while (y <= area[3]) { c.drawLine(area[0], y, area[2], y, sfondo); y += Lavagna.PASSO_RIGHE }
+                }
+                Sfondo.QUADRETTI -> if (Lavagna.PASSO_QUADRETTI * scala >= 2f) {
+                    var x = kotlin.math.ceil(area[0] / Lavagna.PASSO_QUADRETTI) * Lavagna.PASSO_QUADRETTI
+                    while (x <= area[2]) { c.drawLine(x, area[1], x, area[3], sfondo); x += Lavagna.PASSO_QUADRETTI }
+                    var y = kotlin.math.ceil(area[1] / Lavagna.PASSO_QUADRETTI) * Lavagna.PASSO_QUADRETTI
+                    while (y <= area[3]) { c.drawLine(area[0], y, area[2], y, sfondo); y += Lavagna.PASSO_QUADRETTI }
+                }
+                else -> Unit
             }
             Anteprima.disegnaOggetti(c, oggetti, w.toFloat()) { archivio.fileImmagine(info.id, it) }
             for ((t, s) in strokes) {

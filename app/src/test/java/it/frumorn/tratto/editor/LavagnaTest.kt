@@ -1,7 +1,9 @@
 package it.frumorn.tratto.editor
 
 import it.frumorn.tratto.data.Penna
+import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.data.Tratto
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -109,6 +111,97 @@ class LavagnaTest {
         assertFalse(Lavagna.comandiPagina(libro = true, lavagna = false))
         assertFalse(Lavagna.comandiPagina(libro = false, lavagna = true))
         assertFalse(Lavagna.comandiPagina(libro = true, lavagna = true))
+    }
+
+    @Test
+    fun lePagineA4SenzaContenutoSonoUnaSola() {
+        val pagine = Lavagna.pagineA4(emptyList(), emptyList())
+        assertEquals(1, pagine.size)
+        assertArrayEquals(floatArrayOf(0f, 0f, Lavagna.LARGHEZZA_MINIMA, Lavagna.ALTEZZA_MINIMA), pagine[0], 0.01f)
+    }
+
+    @Test
+    fun ilContenutoPiccoloStaInUnaPaginaCentrato() {
+        val riquadro = floatArrayOf(5000f, 6000f, 5100f, 6100f)
+        val pagine = Lavagna.pagineA4(emptyList(), listOf(riquadro))
+        assertEquals(1, pagine.size)
+        val p = pagine[0]
+        assertEquals(Lavagna.LARGHEZZA_MINIMA, p[2] - p[0], 0.01f)
+        assertEquals(Lavagna.ALTEZZA_MINIMA, p[3] - p[1], 0.01f)
+        // Il contenuto e' al centro della pagina.
+        assertEquals(5000f - (Lavagna.LARGHEZZA_MINIMA - 100f) / 2f, p[0], 0.01f)
+        assertEquals(6000f - (Lavagna.ALTEZZA_MINIMA - 100f) / 2f, p[1], 0.01f)
+        assertTrue(p[0] <= 5000f && p[2] >= 5100f && p[1] <= 6000f && p[3] >= 6100f)
+    }
+
+    @Test
+    fun unContenutoLargoSiDivideInPiuPagineSenzaPerderne() {
+        val riquadro = floatArrayOf(0f, 0f, 2500f, 100f)
+        val pagine = Lavagna.pagineA4(emptyList(), listOf(riquadro))
+        assertEquals(3, pagine.size) // tre colonne, una riga
+        for (p in pagine) {
+            assertEquals(Lavagna.LARGHEZZA_MINIMA, p[2] - p[0], 0.01f)
+            assertEquals(Lavagna.ALTEZZA_MINIMA, p[3] - p[1], 0.01f)
+        }
+        // Le pagine si affiancano da sinistra a destra e il contenuto e' dentro la loro unione.
+        assertEquals(0f, pagine[0][0], 0.01f)
+        assertEquals(1000f, pagine[1][0], 0.01f)
+        assertEquals(2000f, pagine[2][0], 0.01f)
+        assertEquals(3000f, pagine[2][2], 0.01f)
+        assertTrue(pagine[0][1] <= 0f && pagine[0][3] >= 100f)
+    }
+
+    @Test
+    fun unContenutoGrandeSiDivideInGriglia() {
+        val riquadro = floatArrayOf(-100f, -100f, 2900f, 2900f)
+        val pagine = Lavagna.pagineA4(emptyList(), listOf(riquadro))
+        assertEquals(9, pagine.size) // 3 colonne x 3 righe
+        assertEquals(-100f, pagine.first()[0], 0.01f)
+        assertEquals(-100f, pagine.first()[1], 0.01f)
+        assertEquals(2900f, pagine.last()[2], 0.01f)
+        assertTrue(pagine.last()[3] >= 2900f)
+    }
+
+    @Test
+    fun dueRiquadriSiIntersecanoSoloSeSiToccano() {
+        val a = floatArrayOf(0f, 0f, 100f, 100f)
+        assertTrue(Lavagna.interseca(a, floatArrayOf(50f, 50f, 150f, 150f)))
+        assertTrue(Lavagna.interseca(a, floatArrayOf(100f, 0f, 200f, 100f)))
+        assertFalse(Lavagna.interseca(a, floatArrayOf(101f, 0f, 200f, 100f)))
+        assertFalse(Lavagna.interseca(a, floatArrayOf(0f, 101f, 100f, 200f)))
+    }
+
+    @Test
+    fun laLavagnaAccettaSoloGliSfondiSemplici() {
+        assertEquals(4, Lavagna.SFONDI.size)
+        assertEquals(Sfondo.PUNTINI, Lavagna.sfondoValido(Sfondo.PUNTINI))
+        assertEquals(Sfondo.RIGHE, Lavagna.sfondoValido(Sfondo.RIGHE))
+        assertEquals(Sfondo.QUADRETTI, Lavagna.sfondoValido(Sfondo.QUADRETTI))
+        assertEquals(Sfondo.BIANCO, Lavagna.sfondoValido(Sfondo.BIANCO))
+        // I modelli di pagina non valgono sulla lavagna: si torna ai puntini.
+        assertEquals(Sfondo.PUNTINI, Lavagna.sfondoValido(Sfondo.CORNELL))
+        assertEquals(Sfondo.PUNTINI, Lavagna.sfondoValido(Sfondo.AGENDA))
+        assertEquals(Sfondo.PUNTINI, Lavagna.sfondoValido(Sfondo.PLANNER))
+    }
+
+    @Test
+    fun laMiniMappaTieneLeProporzioniECentraNelRiquadro() {
+        val m = Lavagna.miniMappa(0f, 0f, 1000f, 1414f, 100f, 100f, 5f)
+        val scala = m[0]; val offX = m[1]; val offY = m[2]
+        assertEquals(90f / 1414f, scala, 0.0001f)
+        assertEquals((100f - 1000f * scala) / 2f, offX, 0.001f)
+        assertEquals(5f, offY, 0.001f)
+        // Gli angoli del contenuto finiscono dentro il riquadro.
+        assertTrue(offX >= 5f - 0.001f && offY >= 5f - 0.001f)
+        assertTrue(offX + 1000f * scala <= 95f + 0.001f && offY + 1414f * scala <= 95f + 0.001f)
+        // Il centro del riquadro e' il centro del contenuto.
+        val centro = Lavagna.puntoMiniMappa(50f, 50f, 0f, 0f, 1000f, 1414f, 100f, 100f, 5f)
+        assertEquals(500f, centro[0], 0.5f)
+        assertEquals(707f, centro[1], 0.5f)
+        // L'angolo in alto a sinistra del disegno e' l'angolo in alto a sinistra del contenuto.
+        val angolo = Lavagna.puntoMiniMappa(offX, offY, 0f, 0f, 1000f, 1414f, 100f, 100f, 5f)
+        assertEquals(0f, angolo[0], 0.01f)
+        assertEquals(0f, angolo[1], 0.01f)
     }
 
     @Test

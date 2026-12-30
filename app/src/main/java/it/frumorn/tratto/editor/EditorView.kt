@@ -1903,6 +1903,8 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         val wx = (cx - foglio.tx) / da
         val wy = (cy - foglio.ty) / da
         val lavagna = inLavagna
+        // Come per il pizzico: durante l'animazione la cache grafica non si rifa' a ogni fotogramma.
+        foglio.pizzicando = true
         android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 260
             interpolator = android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
@@ -1913,6 +1915,9 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                 val x = if (lavagna) cx - wx * s else (width - FoglioView.LARGHEZZA * s) / 2f
                 foglio.impostaVista(s, x, cy - wy * s)
             }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) { foglio.pizzicando = false }
+            })
             start()
         }
     }

@@ -25,6 +25,7 @@ import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.editor.StatoStrumenti
 import it.frumorn.tratto.editor.FoglioView
 import it.frumorn.tratto.editor.Lavagna
+import it.frumorn.tratto.editor.QuadroLavagna
 import it.frumorn.tratto.editor.VistaPaginaSalvata
 import it.frumorn.tratto.data.Penna
 import it.frumorn.tratto.scrittura.BellaScrittura
@@ -120,6 +121,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     val bersaglioCronologia: String? get() = etichettaCronologia(libro, infoAppunti != null, ultimoSuAppunti)
     var pagina by mutableIntStateOf(0)
         private set
+    /** Contenuto e vista della lavagna per la mini-mappa; null se la nota non e' una lavagna. */
+    var quadroLavagna by mutableStateOf<QuadroLavagna?>(null)
+        private set
     var pagine by mutableIntStateOf(1)
         private set
     var selezione by mutableStateOf(false)
@@ -188,6 +192,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         vista.alMovimento = {
             if (suggerimento.proposta != null) suggerimento.nascondi()
             programmaSalvataggioVistaLibro()
+            aggiornaQuadroLavagna()
         }
         vista.alCambioOggetto = { oggetto = it; versioneOggetto++ }
         vista.alCampoTesto = { c ->
@@ -1070,6 +1075,22 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         puoRipetere = d.puoRipetere
         pagine = d.pagine.size
         pagina = vista.foglio.paginaCorrente()
+        aggiornaQuadroLavagna()
+    }
+
+    /** Aggiorna i dati della mini-mappa (solo per la lavagna). */
+    private fun aggiornaQuadroLavagna() {
+        quadroLavagna = if (lavagna) vista.foglio.quadroLavagna() else null
+    }
+
+    /** Inquadra tutto il contenuto della lavagna infinita. */
+    fun vediTutto() {
+        if (lavagna) vista.foglio.vediTutto()
+    }
+
+    /** Porta al centro della vista il punto ([x], [y]) della tela della lavagna (dalla mini-mappa). */
+    fun vaiAlPunto(x: Float, y: Float) {
+        if (lavagna) vista.foglio.vaiAlPunto(x, y)
     }
 
     fun cambiaStrumenti(nuovo: StatoStrumenti) {
@@ -1148,7 +1169,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     }
 
     fun cambiaSfondoTutte(s: Sfondo) {
-        if (!Lavagna.comandiPagina(libro, lavagna)) return
+        // Nella lavagna si puo' cambiare lo sfondo: vale per tutta la tela.
+        if (libro) return
         val d = documento ?: return
         d.cambiaSfondoTutte(s)
         vista.ridisegna()
