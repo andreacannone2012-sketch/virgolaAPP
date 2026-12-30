@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import it.frumorn.tratto.ui.theme.TrattoMotion
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
@@ -103,24 +103,29 @@ private fun osservaSpazioClic() {}
 
 @Composable
 private fun PannelloOspite(ospite: OspitePannelli, voce: VocePannello, inCima: Boolean) {
-    val comparsa = remember { Animatable(0f) }
+    // Un solo Animatable per l'apertura e la chiusura: la chiusura parte dal punto in cui si trova.
+    val apertura = remember { Animatable(0f) }
     val arretramento = remember { Animatable(0f) }
-    val uscita = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
+    var ritorno by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(Unit) {
-        comparsa.animateTo(1f, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) {
+        if (voce.chiusura) return@LaunchedEffect
+        voce.entrata = 0f
+        apertura.animateTo(1f, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) {
             voce.entrata = value
         }
     }
     LaunchedEffect(voce.chiusura) {
         if (!voce.chiusura) return@LaunchedEffect
-        uscita.animateTo(0f, tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) {
+        apertura.animateTo(0f, tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) {
             voce.entrata = value
         }
         ospite.rimuovi(voce)
         voce.onChiudiEsterno()
     }
     PredictiveBackHandler(enabled = inCima && !voce.chiusura) { eventi ->
+        ritorno?.cancel()
+        ritorno = null
         try {
             eventi.collect { e ->
                 arretramento.snapTo(e.progress)
@@ -128,7 +133,7 @@ private fun PannelloOspite(ospite: OspitePannelli, voce: VocePannello, inCima: B
             }
             voce.chiusura = true
         } catch (annullato: CancellationException) {
-            scope.launch {
+            ritorno = scope.launch {
                 arretramento.animateTo(0f, tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) {
                     voce.arretramento = value
                 }
@@ -145,19 +150,19 @@ private fun PannelloOspite(ospite: OspitePannelli, voce: VocePannello, inCima: B
         larghezzaMassima = voce.larghezzaMassima,
         margine = voce.margine,
         onChiudi = chiudi,
+        // Il pannello si espande dal controllo e, chiudendo, ritorna verso di lui.
+        espansione = { voce.entrata },
     ) { pannelloModifier ->
         Surface(
             shape = forma,
             color = colore,
             shadowElevation = 12.dp,
             modifier = pannelloModifier.graphicsLayer {
-                val p = voce.entrata.coerceIn(0f, 1f)
                 val r = voce.arretramento.coerceIn(0f, 1f)
-                val scala = (0.94f + 0.06f * p) * (1f - 0.06f * r)
-                alpha = p * (1f - 0.12f * r)
+                val scala = 1f - 0.06f * r
+                alpha = 1f - 0.12f * r
                 scaleX = scala
                 scaleY = scala
-                transformOrigin = TransformOrigin(0.5f, 0f)
             },
         ) {
             contenuto()
@@ -194,7 +199,10 @@ fun DialogoAncorato(
     }
     DisposableEffect(voce) {
         ospite.aggiungi(voce)
-        onDispose { ospite.rimuovi(voce) }
+        onDispose {
+            // Chiusura da un comando del pannello: lascia finire l'animazione verso il controllo.
+            if (voce.chiusura) ospite.rimuovi(voce) else voce.chiusura = true
+        }
     }
 }
 
@@ -210,6 +218,7 @@ fun PannelloAncorato(
     margine: Dp = 12.dp,
     distanza: Dp = 8.dp,
     onChiudi: (() -> Unit)? = null,
+    espansione: () -> Float = { 1f },
     contenuto: @Composable (Modifier) -> Unit,
 ) {
     val densita = LocalDensity.current
@@ -266,14 +275,84 @@ fun PannelloAncorato(
             val sfondo = misurabili[0].measure(Constraints.fixed(larghezzaFinestra, altezzaFinestra))
             layout(larghezzaFinestra, altezzaFinestra) {
                 sfondo.place(0, 0)
-                pannello.place(x = posizione.x, y = posizione.y)
+                val e = espansione().coerceIn(0f, 1f)
+                if (e >= 0.999f) {
+                    pannello.place(x = posizione.x, y = posizione.y)
+                } else {
+                    val t = trasformazioneEspansione(ancora, posizione, IntSize(pannello.width, pannello.height), e)
+                    pannello.placeWithLayer(x = posizione.x, y = posizione.y) {
+                        translationX = t.translationX
+                        translationY = t.translationY
+                        scaleX = t.scalaX
+                        scaleY = t.scalaY
+                        alpha = t.alpha
+                    }
+                }
             }
         } else {
             layout(larghezzaFinestra, altezzaFinestra) {
-                pannello.place(x = posizione.x, y = posizione.y)
+                val e = espansione().coerceIn(0f, 1f)
+                if (e >= 0.999f) {
+                    pannello.place(x = posizione.x, y = posizione.y)
+                } else {
+                    val t = trasformazioneEspansione(ancora, posizione, IntSize(pannello.width, pannello.height), e)
+                    pannello.placeWithLayer(x = posizione.x, y = posizione.y) {
+                        translationX = t.translationX
+                        translationY = t.translationY
+                        scaleX = t.scalaX
+                        scaleY = t.scalaY
+                        alpha = t.alpha
+                    }
+                }
             }
         }
     }
+}
+
+internal data class TrasformazionePannello(
+    val translationX: Float,
+    val translationY: Float,
+    val scalaX: Float,
+    val scalaY: Float,
+    val alpha: Float,
+)
+
+/**
+ * Trasforma il pannello, gia' misurato nella sua posizione finale, in modo che a progresso 0
+ * coincida con il controllo [ancora] e a progresso 1 resti esattamente dove e' stato disposto.
+ * Il bordo del rettangolo interpolato resta tra l'ancora e la posizione finale, quindi dentro
+ * lo schermo anche se il controllo e' vicino a un bordo.
+ */
+internal fun trasformazioneEspansione(
+    ancora: Rect,
+    posizione: IntOffset,
+    dimensioni: IntSize,
+    progresso: Float,
+): TrasformazionePannello {
+    val e = progresso.coerceIn(0f, 1f)
+    val w = dimensioni.width.toFloat()
+    val h = dimensioni.height.toFloat()
+    if (e >= 0.999f || w <= 0f || h <= 0f) {
+        return TrasformazionePannello(0f, 0f, 1f, 1f, 1f)
+    }
+    val cx = posizione.x + w / 2f
+    val cy = posizione.y + h / 2f
+    val haAncora = ancora.width > 0f && ancora.height > 0f
+    val bx = if (haAncora) ancora.center.x else cx
+    val by = if (haAncora) ancora.center.y else cy
+    val s0x = if (haAncora) (ancora.width / w).coerceIn(0.08f, 1f) else 0.35f
+    val s0y = if (haAncora) (ancora.height / h).coerceIn(0.08f, 1f) else 0.35f
+    val scalaX = s0x + (1f - s0x) * e
+    val scalaY = s0y + (1f - s0y) * e
+    val mx = bx + (cx - bx) * e
+    val my = by + (cy - by) * e
+    return TrasformazionePannello(
+        translationX = mx - cx,
+        translationY = my - cy,
+        scalaX = scalaX,
+        scalaY = scalaY,
+        alpha = 0.2f + 0.8f * e,
+    )
 }
 
 /** Posizione deterministica: sotto l'ancora se c'e' spazio, altrimenti sopra, sempre dentro la finestra. */

@@ -126,6 +126,8 @@ fun Foglietto(
     PredictiveBackHandler(enabled = !inUscita) { eventi ->
         try {
             eventi.collect { arretramento.snapTo(it.progress) }
+            // Gesto confermato: azzera la trasformazione prima di chiudere pannello o nota.
+            arretramento.snapTo(0f)
             val chiudiPannello = pannello
             if (chiudiPannello) pannello = false else onChiudi()
         } catch (annullato: CancellationException) {

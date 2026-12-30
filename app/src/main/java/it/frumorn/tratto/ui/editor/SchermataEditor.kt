@@ -167,6 +167,8 @@ fun SharedTransitionScope.SchermataEditor(
     PredictiveBackHandler { eventi ->
         try {
             eventi.collect { indietro.snapTo(it.progress) }
+            // Gesto confermato: azzera la trasformazione prima di cambiare schermata.
+            indietro.snapTo(0f)
             stato.indietroEditor()
         } catch (e: CancellationException) {
             scope.launch { indietro.animateTo(0f, tween(TrattoMotion.EXIT_MS)) }
