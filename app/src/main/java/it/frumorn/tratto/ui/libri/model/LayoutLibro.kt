@@ -126,4 +126,23 @@ object LayoutLibro {
         }
         return precedente.coerceIn(0, numeroPagine - 1)
     }
+
+    /**
+     * Pagina toccata nel lettore: in pagina singola e' quella corrente; in doppia pagina dipende
+     * dal pannello (sinistro o destro dello spread). La copertina sta da sola. Null se il tocco
+     * cade su un pannello vuoto o fuori dal documento.
+     */
+    fun paginaDalTocco(
+        doppia: Boolean,
+        sinistra: Int,
+        pannelloDestro: Boolean,
+        paginaCorrente: Int,
+        numeroPagine: Int,
+    ): Int? {
+        if (numeroPagine <= 0) return null
+        if (!doppia) return paginaCorrente.coerceIn(0, numeroPagine - 1)
+        if (sinistra < 0) return if (pannelloDestro) null else 0
+        val pagina = if (pannelloDestro) sinistra + 1 else sinistra
+        return pagina.takeIf { it in 0 until numeroPagine }
+    }
 }

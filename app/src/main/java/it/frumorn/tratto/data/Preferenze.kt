@@ -139,6 +139,37 @@ class Preferenze(context: Context) {
         etichette.forEach { (indice, etichetta) -> json.put(indice.toString(), etichetta) }
         sp.edit { putString("libro_segnalibri_etichette_$id", json.toString()) }
     }
+
+    /** Destinazione effettiva nel PDF per i segnalibri creati con lo strumento (pagina nota -> pagina PDF). */
+    fun destinazioniSegnalibri(id: String): Map<Int, Int> = runCatching {
+        val json = JSONObject(sp.getString("libro_segnalibri_pdf_$id", "{}") ?: "{}")
+        buildMap {
+            val chiavi = json.keys()
+            while (chiavi.hasNext()) {
+                val chiave = chiavi.next()
+                val pagina = chiave.toIntOrNull() ?: continue
+                val pdf = json.optInt(chiave, -1)
+                if (pdf >= 0) put(pagina, pdf)
+            }
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun salvaDestinazioniSegnalibri(id: String, mappa: Map<Int, Int>) {
+        val json = JSONObject()
+        mappa.forEach { (indice, pdf) -> json.put(indice.toString(), pdf) }
+        sp.edit { putString("libro_segnalibri_pdf_$id", json.toString()) }
+    }
+
+    fun salvaDestinazioneSegnalibro(id: String, pagina: Int, pdfPagina: Int) {
+        val mappa = destinazioniSegnalibri(id).toMutableMap()
+        if (pdfPagina >= 0) mappa[pagina] = pdfPagina else mappa.remove(pagina)
+        salvaDestinazioniSegnalibri(id, mappa)
+    }
+
+    fun rimuoviDestinazioneSegnalibro(id: String, pagina: Int) {
+        val mappa = destinazioniSegnalibri(id).toMutableMap()
+        if (mappa.remove(pagina) != null) salvaDestinazioniSegnalibri(id, mappa)
+    }
     fun scartoLibro(id: String): Int = sp.getInt("libro_scarto_$id", 0)
     fun salvaScartoLibro(id: String, v: Int) { sp.edit { putInt("libro_scarto_$id", v) } }
     /** Toglie le impostazioni legate a una nota cancellata per sempre (pagina letta, segnalibri, scarto, modo di apertura). */
@@ -146,7 +177,7 @@ class Preferenze(context: Context) {
         pdfNormali.remove(id)
         sp.edit {
             putStringSet("pdf_normali", pdfNormali.toSet())
-            remove("libro_pagina_$id"); remove("libro_letto_$id"); remove("libro_segnalibri_$id"); remove("libro_scarto_$id"); remove("libro_doppia_$id"); remove("libro_segnalibri_etichette_$id")
+            remove("libro_pagina_$id"); remove("libro_letto_$id"); remove("libro_segnalibri_$id"); remove("libro_scarto_$id"); remove("libro_doppia_$id"); remove("libro_segnalibri_etichette_$id"); remove("libro_segnalibri_pdf_$id")
             remove("libro_appunti_aperto_$id"); remove("libro_appunti_larghezza_$id"); remove("libro_zoom_$id")
             sp.all.keys.filter { it.startsWith("libro_vista_${id}_") }.forEach { chiave -> remove(chiave) }
         }

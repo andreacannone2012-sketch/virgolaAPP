@@ -73,13 +73,20 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import it.frumorn.tratto.ui.theme.TrattoMotion
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -203,6 +210,24 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
 
         val avanti by rememberUpdatedState({ s.vaiALibro(if (doppia) sinistra + 2 else p + 1) })
         val indietro by rememberUpdatedState({ s.vaiALibro(if (doppia) sinistra - 2 else p - 1) })
+        // In schermo intero le pagine prendono tutto lo spazio e l'interfaccia fissa sparisce.
+        val immersivo = libro && s.schermoInteroLibro
+
+        // Spazio riservato alla barra in basso: va a zero in schermo intero con una transizione
+        // fluida, cosi' la pagina si allarga progressivamente e non salta.
+        var altezzaBarra by remember { mutableFloatStateOf(0f) }
+        var primaMisuraBarra by remember { mutableStateOf(true) }
+        val spazioBasso = remember { Animatable(0f) }
+        LaunchedEffect(immersivo, altezzaBarra) {
+            if (altezzaBarra <= 0f) return@LaunchedEffect
+            val target = if (immersivo) 0f else altezzaBarra
+            if (primaMisuraBarra) {
+                spazioBasso.snapTo(target)
+                primaMisuraBarra = false
+            } else {
+                spazioBasso.animateTo(target, tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter))
+            }
+        }
 
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -324,11 +349,88 @@ fun LibroUi(s: SessioneEditor, modifier: Modifier = Modifier) {
             }
 
             if (libro) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    BarraTornaDaSalto(s)
-                    BarraLibro(s, doppia, sinistra, n, Modifier) {
+                // Riserva in basso: durante la transizione cresce o cala senza cambiare pagina.
+                Spacer(
+                    Modifier.fillMaxWidth().layout { measurable, constraints ->
+                        val h = spazioBasso.value.toInt().coerceIn(0, constraints.maxHeight)
+                        val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, h))
+                        layout(constraints.maxWidth, h) { placeable.place(0, 0) }
+                    },
+                )
+            }
+        }
+
+        if (libro) {
+            // La barra del libro e' sovrapposta: mostrarla o nasconderla non cambia il layout delle pagine.
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter).onGloballyPositioned { coordinate ->
+                    if (!immersivo) {
+                        val h = coordinate.size.height.toFloat()
+                        if (h > 0f) altezzaBarra = h
+                    }
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BarraTornaDaSalto(s)
+                AnimatedVisibility(
+                    visible = !immersivo || s.controlliLibroVisibili,
+                    enter = fadeIn(tween(TrattoMotion.ENTER_MS)) +
+                        slideInVertically(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter)) { it },
+                    exit = fadeOut(tween(TrattoMotion.EXIT_MS)) +
+                        slideOutVertically(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit)) { it },
+                ) {
+                    BarraLibro(
+                        s, doppia, sinistra, n,
+                        if (immersivo) Modifier.padding(bottom = 48.dp) else Modifier,
+                    ) {
                         s.impostaPreferenzaDoppiaPagina(it)
                     }
+                }
+            }
+        }
+
+        // Pulsanti flottanti dello schermo intero: compaiono e spariscono con una dissolvenza breve.
+        AnimatedVisibility(
+            visible = immersivo,
+            modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 12.dp, bottom = 12.dp),
+            enter = fadeIn(tween(TrattoMotion.ENTER_MS)) + scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.9f),
+            exit = fadeOut(tween(TrattoMotion.EXIT_MS)) + scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.9f),
+        ) {
+            // Piccolo pulsante di uscita, sempre visibile nell'angolo in basso a sinistra.
+            Surface(
+                onClick = { s.impostaSchermoInteroLibro(false) },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 2.dp,
+            ) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Icona(R.drawable.ic_fullscreen_exit, "Esci dallo schermo intero", dimensione = 20.dp)
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = immersivo,
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 12.dp, bottom = 12.dp),
+            enter = fadeIn(tween(TrattoMotion.ENTER_MS)) + scaleIn(tween(TrattoMotion.ENTER_MS, easing = TrattoMotion.Enter), initialScale = 0.9f),
+            exit = fadeOut(tween(TrattoMotion.EXIT_MS)) + scaleOut(tween(TrattoMotion.EXIT_MS, easing = TrattoMotion.Exit), targetScale = 0.9f),
+        ) {
+            // I comandi non stanno fissi: questo pulsante apre e chiude barre e tavolozza.
+            Surface(
+                onClick = { s.impostaControlliLibroVisibili(!s.controlliLibroVisibili) },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 2.dp,
+            ) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Icona(
+                        if (s.controlliLibroVisibili) R.drawable.ic_expand_more else R.drawable.ic_more_vert,
+                        if (s.controlliLibroVisibili) "Nascondi i comandi di lettura" else "Mostra i comandi di lettura",
+                        dimensione = 20.dp,
+                    )
                 }
             }
         }
@@ -693,6 +795,11 @@ private fun BarraLibro(
             s.vaiALibro(if (doppia) sinistra + passo else s.paginaLibro + 1)
         }
     }
+    val schermoInteroBtn: @Composable () -> Unit = {
+        BottoneIcona(IconaAzioneLibro.SCHERMO_INTERO.risorsa, "Schermo intero") {
+            s.impostaSchermoInteroLibro(true)
+        }
+    }
     val sliderPagina: @Composable (Modifier) -> Unit = { m ->
         if (n > 1) {
             Slider(
@@ -724,6 +831,7 @@ private fun BarraLibro(
                 Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         indiceBtn(); cercaBtn(); segnalibroBtn(); appuntiBtn(); layoutBtn()
+                        if (!s.schermoInteroLibro) schermoInteroBtn()
                     }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         precedenteBtn()
@@ -734,7 +842,9 @@ private fun BarraLibro(
                 }
             } else {
                 Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    indiceBtn(); cercaBtn(); segnalibroBtn(); appuntiBtn(); layoutBtn(); precedenteBtn()
+                    indiceBtn(); cercaBtn(); segnalibroBtn(); appuntiBtn(); layoutBtn()
+                    if (!s.schermoInteroLibro) schermoInteroBtn()
+                    precedenteBtn()
                     sliderPagina(Modifier.weight(1f).padding(horizontal = 8.dp))
                     etichettaPagina(Modifier)
                     successivaBtn()

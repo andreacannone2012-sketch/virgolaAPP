@@ -50,6 +50,12 @@ object Trascrittore {
         throw IllegalStateException(NON_DISPONIBILE)
     }
 
+    /** Come nella versione completa senza modello: testo vuoto o IllegalStateException. */
+    suspend fun trascriviRiga(context: Context, tratti: List<Tratto>): String {
+        if (tratti.none { it.penna != Penna.EVIDENZIATORE && it.quanti > 0 }) return ""
+        throw IllegalStateException(NON_DISPONIBILE)
+    }
+
     /** Come nella versione completa senza modello: nessun candidato, o IllegalStateException. */
     suspend fun trascriviCandidati(context: Context, tratti: List<Tratto>): List<List<String>> {
         if (tratti.none { it.penna != Penna.EVIDENZIATORE && it.quanti > 0 }) return emptyList()

@@ -184,6 +184,39 @@ object Trascrittore {
         }
     }
 
+    /**
+     * Riconosce una riga (una parola o una frase intera) scelta con il doppio tocco. I tratti
+     * arrivano nell'ordine di scrittura e formano una sola area di scrittura: le parole restano
+     * unite in un testo continuo, senza righe aggiunte dal raggruppamento. Il risultato viene
+     * normalizzato con [Raggruppamento.normalizzaRiga].
+     * Il percorso del lazo continua a usare [trascrivi]/[trascriviCandidati].
+     */
+    suspend fun trascriviRiga(context: Context, tratti: List<Tratto>): String {
+        val scritti = tratti.filter { it.penna != Penna.EVIDENZIATORE && it.quanti > 0 }
+        if (scritti.isEmpty()) return ""
+        inizializza(context)
+        return mutex.withLock {
+            if (!modelloPronto(context)) throw IllegalStateException("Il modello per la scrittura in italiano non e' ancora scaricato")
+            val scatole = scritti.mapNotNull { Righe.scatola(it) }
+            if (scatole.isEmpty()) return@withLock ""
+            val sinistra = scatole.minOf { it.sinistra }
+            val alto = scatole.minOf { it.alto }
+            val larghezza = scatole.maxOf { it.destra } - sinistra
+            val altezzaTratti = scatole.maxOf { it.basso } - alto
+            val interlinea = 3f * BellaScrittura.altezzaXStimata(scritti)
+            val altezza = max(altezzaTratti, interlinea)
+            val contesto = RecognitionContext.builder()
+                .setPreContext("")
+                .setWritingArea(WritingArea(larghezza.coerceAtLeast(1f), altezza.coerceAtLeast(1f)))
+                .build()
+            val risultato = client().recognize(
+                inchiostro(scritti, sinistra, alto - (altezza - altezzaTratti) / 2f),
+                contesto,
+            ).attendi()
+            Raggruppamento.normalizzaRiga(risultato.candidates.map { it.text }.firstOrNull { it.isNotBlank() }.orEmpty())
+        }
+    }
+
     /** Quante letture alternative si mostrano per ogni riga. */
     private const val MAX_CANDIDATI = 5
 

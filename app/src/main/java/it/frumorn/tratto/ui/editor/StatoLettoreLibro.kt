@@ -5,16 +5,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import it.frumorn.tratto.data.Preferenze
+import it.frumorn.tratto.ui.libri.model.DepositoSegnalibriPdf
+import it.frumorn.tratto.ui.libri.model.StatoSegnalibriPdf
 
 /**
  * Stato persistente e navigazione del lettore PDF.
  *
  * Non contiene View o renderer: gestisce soltanto pagina, preferenza di layout, segnalibri,
  * salti e numerazione stampata. LettoreLibro coordina questo stato con le superfici grafiche.
+ * I segnalibri PDF vivono in [StatoSegnalibriPdf]: sono pagine di uno specifico documento.
  */
 internal class StatoLettoreLibro(
     private val idLibro: String,
     private val preferenze: Preferenze,
+    depositoSegnalibri: DepositoSegnalibriPdf,
 ) {
     var pagina by mutableIntStateOf(preferenze.paginaLibro(idLibro).coerceAtLeast(0))
         private set
@@ -23,18 +27,39 @@ internal class StatoLettoreLibro(
     var doppiaPagina by mutableStateOf(preferenze.doppiaPaginaLibro(idLibro))
         private set
 
-    var segnalibri by mutableStateOf(preferenze.segnalibri(idLibro))
+    private val segnalibriPdf = StatoSegnalibriPdf(idLibro, depositoSegnalibri)
+
+    var segnalibri by mutableStateOf(segnalibriPdf.pagine)
         private set
 
-    var etichetteSegnalibri by mutableStateOf(preferenze.etichetteSegnalibri(idLibro))
+    var etichetteSegnalibri by mutableStateOf(segnalibriPdf.etichette)
         private set
 
-    fun etichettaSegnalibro(pagina: Int): String? = etichetteSegnalibri[pagina]
+    private fun aggiornaSegnalibri() {
+        segnalibri = segnalibriPdf.pagine
+        etichetteSegnalibri = segnalibriPdf.etichette
+    }
+
+    fun etichettaSegnalibro(pagina: Int): String? = segnalibriPdf.etichetta(pagina)
+
+    /** Destinazione effettiva nel PDF per il segnalibro della pagina [pagina], se registrata. */
+    fun destinazioneSegnalibro(pagina: Int): Int? = segnalibriPdf.destinazione(pagina)
 
     fun impostaEtichettaSegnalibro(pagina: Int, valore: String) {
-        if (pagina !in segnalibri) return
-        preferenze.salvaEtichettaSegnalibro(idLibro, pagina, valore)
-        etichetteSegnalibri = preferenze.etichetteSegnalibri(idLibro)
+        if (segnalibriPdf.impostaEtichetta(pagina, valore)) aggiornaSegnalibri()
+    }
+
+    /** Crea il segnalibro dalla pagina [pagina] con la destinazione PDF [pdfPagina] e il nome dato. */
+    fun aggiungiSegnalibro(pagina: Int, pdfPagina: Int, nome: String, numeroPagine: Int): Boolean {
+        val esito = segnalibriPdf.crea(pagina, pdfPagina, nome, numeroPagine)
+        if (esito) aggiornaSegnalibri()
+        return esito
+    }
+
+    fun rinominaSegnalibro(pagina: Int, nome: String): Boolean {
+        val esito = segnalibriPdf.rinomina(pagina, nome)
+        if (esito) aggiornaSegnalibri()
+        return esito
     }
 
     var scartoNumeri by mutableIntStateOf(preferenze.scartoLibro(idLibro))
@@ -90,23 +115,13 @@ internal class StatoLettoreLibro(
         vai(n - 1 + scartoNumeri, numeroPagine, daSalto)
     }
 
-    fun alternaSegnalibro(pagine: List<Int>, numeroPagine: Int) {
-        val valide = pagine.filter { it in 0 until numeroPagine }
-        if (valide.isEmpty()) return
-        if (valide.any { it in segnalibri }) {
-            segnalibri = segnalibri - valide.toSet()
-            etichetteSegnalibri = etichetteSegnalibri - valide.toSet()
-            valide.forEach { preferenze.salvaEtichettaSegnalibro(idLibro, it, "") }
-        } else {
-            segnalibri = segnalibri + valide.first()
-        }
-        preferenze.salvaSegnalibri(idLibro, segnalibri)
+    fun alternaSegnalibro(pagine: List<Int>, numeroPagine: Int, pdfPagina: Int = -1) {
+        segnalibriPdf.alterna(pagine, numeroPagine, pdfPagina)
+        aggiornaSegnalibri()
     }
 
     fun togliSegnalibro(p: Int) {
-        segnalibri = segnalibri - p
-        etichetteSegnalibri = etichetteSegnalibri - p
-        preferenze.salvaEtichettaSegnalibro(idLibro, p, "")
-        preferenze.salvaSegnalibri(idLibro, segnalibri)
+        segnalibriPdf.elimina(p)
+        aggiornaSegnalibri()
     }
 }

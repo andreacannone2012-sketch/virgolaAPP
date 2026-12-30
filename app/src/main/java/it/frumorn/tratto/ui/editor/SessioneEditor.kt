@@ -36,6 +36,7 @@ import it.frumorn.tratto.pdf.PdfSfondo
 import it.frumorn.tratto.pdf.CopertinaPdf
 import it.frumorn.tratto.pdf.RilevatoreCollegamentiPdf
 import it.frumorn.tratto.pdf.RicercaTestoPdf
+import it.frumorn.tratto.ui.libri.model.LayoutLibro
 import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 import it.frumorn.tratto.ui.Schermata
 import it.frumorn.tratto.ui.RichiestaLezione
@@ -128,8 +129,19 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     /** I segnalibri della lavagna: nomi in punti della tela, ritrovabili da un elenco. */
     var segnalibriLavagna by mutableStateOf<List<Segnalibro>>(emptyList())
 
-    /** Segnalibro posizionato con lo strumento, in attesa del nome: punto nella tela e punto toccato sullo schermo. */
-    data class BozzaSegnalibro(val x: Float, val y: Float, val schermoX: Float, val schermoY: Float)
+    /**
+     * Segnalibro posizionato con lo strumento, in attesa del nome. Per la Lavagna conserva il punto
+     * della tela; per il libro conserva la pagina del documento e la destinazione effettiva nel PDF.
+     */
+    data class BozzaSegnalibro(
+        val x: Float,
+        val y: Float,
+        val schermoX: Float,
+        val schermoY: Float,
+        val libro: Boolean = false,
+        val pagina: Int = -1,
+        val pdfPagina: Int = -1,
+    )
     var bozzaSegnalibro by mutableStateOf<BozzaSegnalibro?>(null)
         private set
 
@@ -221,12 +233,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         }
         vista.alPressioneLunga = { x, y -> menuContestuale = androidx.compose.ui.geometry.Offset(x, y) }
         vista.alToccaLink = { paginaPdf, x, y, schermoX, schermoY -> toccaCollegamentoPdf(paginaPdf, x, y, schermoX, schermoY) }
-        vista.alToccaSegnalibro = { x, y ->
-            if (lavagna) {
-                val p = vista.foglio.puntoSchermoInTela(x, y)
-                bozzaSegnalibro = BozzaSegnalibro(p[0], p[1], x, y)
-            }
-        }
+        vista.alToccaSegnalibro = { x, y -> segnalibroDaTocco(vista, x, y) }
         vista.foglio.mostraRiquadroA4 = riquadroA4
         applicaColori()
     }
@@ -247,6 +254,23 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     // Ogni superficie mostra una sola pagina PDF; in doppia pagina le due viste restano sincronizzate.
     /** Vero se la nota e' un PDF: solo allora si puo' leggere come libro. */
     val haPdf: Boolean get() = conPdf
+
+    /** Vero quando il lettore e' in modalita' schermo intero immersiva (senza interfaccia fissa). */
+    var schermoInteroLibro by mutableStateOf(false)
+        private set
+    /** Vero quando in schermo intero sono richiamati i comandi (barre e tavolozza a comparsa). */
+    var controlliLibroVisibili by mutableStateOf(false)
+        private set
+
+    fun impostaSchermoInteroLibro(attivo: Boolean) {
+        if (!libro) return
+        schermoInteroLibro = attivo
+        controlliLibroVisibili = false
+    }
+
+    fun impostaControlliLibroVisibili(visibili: Boolean) {
+        if (libro && schermoInteroLibro) controlliLibroVisibili = visibili
+    }
 
     /** Vero se la nota e' una lavagna infinita: una sola tela senza pagine. */
     val lavagna: Boolean get() = documento?.info?.lavagna == true
@@ -494,10 +518,27 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     fun nomePagina(p: Int): String = lettoreLibro.nomePagina(p)
     fun impostaScarto(v: Int) = lettoreLibro.impostaScarto(v)
     fun vaiAStampata(n: Int, daSalto: Boolean = false) = lettoreLibro.vaiAStampata(n, numeroPagine, daSalto)
-    fun alternaSegnalibro(pagine: List<Int>) = lettoreLibro.alternaSegnalibro(pagine, numeroPagine)
+    fun alternaSegnalibro(pagine: List<Int>) {
+        val prima = pagine.firstOrNull() ?: return
+        val pdfPagina = documento?.pagine?.getOrNull(prima)?.pagina?.pdfPagina ?: -1
+        lettoreLibro.alternaSegnalibro(pagine, numeroPagine, pdfPagina)
+    }
+    fun aggiungiSegnalibroLibro(pagina: Int, pdfPagina: Int, nome: String): Boolean =
+        lettoreLibro.aggiungiSegnalibro(pagina, pdfPagina, nome, numeroPagine)
+    fun rinominaSegnalibroLibro(pagina: Int, nome: String): Boolean =
+        lettoreLibro.rinominaSegnalibro(pagina, nome)
     fun togliSegnalibro(p: Int) = lettoreLibro.togliSegnalibro(p)
     fun etichettaSegnalibro(p: Int): String? = lettoreLibro.etichettaSegnalibro(p)
     fun impostaEtichettaSegnalibro(p: Int, valore: String) = lettoreLibro.impostaEtichettaSegnalibro(p, valore)
+
+    /** Porta il lettore alla pagina del segnalibro, seguendo la sua destinazione effettiva nel PDF. */
+    fun vaiAlSegnalibroLibro(pagina: Int) {
+        val pdf = lettoreLibro.destinazioneSegnalibro(pagina)
+        val destinazione = if (pdf != null && pdf >= 0) {
+            documento?.pagine?.indexOfFirst { it.pagina.pdfPagina == pdf }?.takeIf { it >= 0 } ?: pagina
+        } else pagina
+        if (destinazione in 0 until numeroPagine) vaiALibro(destinazione)
+    }
 
     // ---- Indice del PDF e pagine con segni
     class Capitolo(val titolo: String, val pagina: Int, val livello: Int)
@@ -556,6 +597,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         v.alTratto = if (perAppunti) ({ alCambioAppunti() }) else ({ aggiornaStato(); programmaSalvataggio() })
         if (Trascrittore.DISPONIBILE) v.alDoppioTocco = { p, tratti, ids, box -> convertiInTesto(v, p, tratti, ids, box) }
         if (!perAppunti) v.alToccaLink = { paginaPdf, x, y, schermoX, schermoY -> toccaCollegamentoPdf(paginaPdf, x, y, schermoX, schermoY) }
+        if (!perAppunti) v.alToccaSegnalibro = { x, y -> segnalibroDaTocco(v, x, y) }
         v.alTrattiFiniti = { p, nuovi -> if (strumenti.autoTesto) autoTratti(v, p, nuovi) else calcola(v, p, nuovi) }
         v.alPennaGiu = { suggerimento.nascondi(); autoLavoro?.cancel() }
         if (!perAppunti) v.alMovimento = { programmaSalvataggioVistaLibro() }
@@ -611,6 +653,9 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
     private fun esciDaLibro() {
         // Si salva subito la pagina letta: il salvataggio ritardato di LibroUi puo' non arrivare fare in tempo.
         ricordaPaginaOra()
+        schermoInteroLibro = false
+        controlliLibroVisibili = false
+        if (bozzaSegnalibro?.libro == true) bozzaSegnalibro = null
         libro = false
         appuntiSx = false
         appuntiDx = false
@@ -1128,15 +1173,54 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         if (lavagna) vista.foglio.vaiAlPunto(x, y)
     }
 
-    /** Conferma il segnalibro appena posizionato sulla lavagna (nome vuoto: uno di serie). */
+    /**
+     * Il tocco con lo strumento Segnalibro: sulla Lavagna salva il punto della tela, nel lettore
+     * PDF salva la pagina toccata (sinistra o destra in doppia pagina) e la sua destinazione PDF.
+     */
+    private fun segnalibroDaTocco(v: EditorView, x: Float, y: Float) {
+        val posizione = IntArray(2)
+        v.getLocationInWindow(posizione)
+        val schermoX = posizione[0] + x
+        val schermoY = posizione[1] + y
+        when {
+            lavagna -> {
+                val p = v.foglio.puntoSchermoInTela(x, y)
+                bozzaSegnalibro = BozzaSegnalibro(p[0], p[1], schermoX, schermoY)
+            }
+            libro && conPdf -> {
+                val doppia = layoutDoppioAttivo && vistaLibro != null
+                val pagina = v.foglio.soloPagina.takeIf { it >= 0 }
+                    ?: LayoutLibro.paginaDalTocco(
+                        doppia = doppia,
+                        sinistra = sinistraDi(paginaLibro, doppia),
+                        pannelloDestro = v === vistaLibro,
+                        paginaCorrente = paginaLibro,
+                        numeroPagine = numeroPagine,
+                    ) ?: return
+                val pdfPagina = documento?.pagine?.getOrNull(pagina)?.pagina?.pdfPagina ?: -1
+                bozzaSegnalibro = BozzaSegnalibro(0f, 0f, schermoX, schermoY, libro = true, pagina = pagina, pdfPagina = pdfPagina)
+            }
+        }
+    }
+
+    /** Conferma il segnalibro appena posizionato (nome vuoto: uno di serie). */
     fun confermaBozzaSegnalibro(nome: String) {
         val b = bozzaSegnalibro ?: return
-        if (!lavagna) { bozzaSegnalibro = null; return }
-        val pulito = nome.trim().ifBlank { "Segnalibro ${segnalibriLavagna.size + 1}" }.take(80)
-        segnalibriLavagna = segnalibriLavagna + Segnalibro(it.frumorn.tratto.data.Archivio.nuovoId(), pulito, b.x, b.y)
-        bozzaSegnalibro = null
-        aggiornaSegnalibriLavagna()
-        salvaSegnalibri()
+        when {
+            b.libro -> {
+                if (!libro) { bozzaSegnalibro = null; return }
+                aggiungiSegnalibroLibro(b.pagina, b.pdfPagina, nome)
+                bozzaSegnalibro = null
+            }
+            lavagna -> {
+                val pulito = nome.trim().ifBlank { "Segnalibro ${segnalibriLavagna.size + 1}" }.take(80)
+                segnalibriLavagna = segnalibriLavagna + Segnalibro(it.frumorn.tratto.data.Archivio.nuovoId(), pulito, b.x, b.y)
+                bozzaSegnalibro = null
+                aggiornaSegnalibriLavagna()
+                salvaSegnalibri()
+            }
+            else -> bozzaSegnalibro = null
+        }
     }
 
     /** Chiude il segnalibro in attesa senza crearlo. */
@@ -1608,7 +1692,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         stato.scope.launch {
             try {
                 if (!Trascrittore.modelloPronto(contesto)) { trascrizione = Trascrizione.ServeModello; return@launch }
-                val testo = Trascrittore.trascrivi(contesto, tratti).trim()
+                val testo = Trascrittore.trascriviRiga(contesto, tratti).trim()
                 val casella = creaCasella(testo, tratti, box.left, box.top, box.width(), box.height()) ?: return@launch
                 v.sostituisciTrattiConTesto(p, ids, casella)
             } catch (e: Exception) {

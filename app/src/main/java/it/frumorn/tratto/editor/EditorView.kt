@@ -40,6 +40,7 @@ import it.frumorn.tratto.data.Testo
 import it.frumorn.tratto.data.TestoRicco
 import it.frumorn.tratto.data.Tratto
 import it.frumorn.tratto.ink.Pennelli
+import it.frumorn.tratto.scrittura.Raggruppamento
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -125,6 +126,10 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
     private var trattoInCorso: InProgressStrokeId? = null
     private var pennaInHoverFino = 0L
     private var pennaGiu = false
+    /** Tratto in corso che potrebbe essere il primo tocco di un doppio tocco (puntino da togliere). */
+    private var trattoDaTocco: InProgressStrokeId? = null
+    /** Id del puntino lasciato dal primo tocco, da togliere e non leggere nel doppio tocco. */
+    private var ultimoIdTrattoTocco: Long = -1L
 
     init {
         addView(foglio, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -346,6 +351,8 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                 val eraTocco = gesto == Gesto.INCHIOSTRO && hypot(e.x - xGiu, e.y - yGiu) <= 12f * resources.displayMetrics.density
                 tUp = if (eraTocco) e.eventTime else 0L
                 xUp = e.x; yUp = e.y
+                // Ricorda il tratto in corso se e' un tocco: il suo puntino va tolto in un doppio tocco.
+                trattoDaTocco = if (eraTocco) trattoInCorso else null
                 when (gesto) {
                     Gesto.INCHIOSTRO -> if (trattoLento != null) fineTrattoLento(e) else trattoInCorso?.let { inchiostro.finishStroke(e, e.getPointerId(0), it); fineSpecchio(e) }
                     Gesto.GOMMA -> fineGomma()
@@ -514,7 +521,12 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         for ((id, stroke) in strokes) {
             val (i, penna) = paginaDelTratto.remove(id) ?: continue
             val imp = colore.remove(id) ?: continue
-            val (p, t) = aggiungiTratto(d, i, penna, imp, stroke) ?: continue
+            val aggiunto = aggiungiTratto(d, i, penna, imp, stroke) ?: continue
+            val (p, t) = aggiunto
+            if (id == trattoDaTocco) {
+                trattoDaTocco = null
+                ultimoIdTrattoTocco = t.id
+            }
             nuovi.getOrPut(p) { ArrayList() } += t
         }
         foglio.invalidate()
@@ -861,55 +873,39 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         val px = (x - foglio.tx) / foglio.scala
         val py = (y - foglio.ty) / foglio.scala - foglio.cimaPagina(i)
         val box = RectF()
-        var riga: it.frumorn.tratto.scrittura.Righe.Riga? = null
         var ids: Set<Long> = emptySet()
         var scelti: List<Tratto> = emptyList()
         synchronized(p) {
-            val vive = p.tratti.filter { it.penna != Penna.EVIDENZIATORE }
-            // I puntini dei due tocchi stessi: si tolgono insieme alla riga ma non si leggono.
-            val (puntini, testo) = vive.partition { t ->
-                val s = p.scatola(t)
-                s[2] - s[0] <= 16f && s[3] - s[1] <= 16f && hypot((s[0] + s[2]) / 2f - px, (s[1] + s[3]) / 2f - py) <= 25f
-            }
-            val margine = 25f
-            riga = it.frumorn.tratto.scrittura.Righe.dividi(testo)
-                .filter { px in (it.sinistra - margine)..(it.destra + margine) && py in (it.alto - margine)..(it.basso + margine) }
-                .minByOrNull {
-                    hypot(maxOf(it.sinistra - px, px - it.destra, 0f), maxOf(it.alto - py, py - it.basso, 0f))
+            val vive = p.tratti.filter { it.penna != Penna.EVIDENZIATORE && it.quanti > 0 }
+            // Il puntino del primo tocco (se gia' aggiunto alla pagina) si toglie, ma non si legge.
+            val daTogliere = LinkedHashSet<Long>()
+            if (ultimoIdTrattoTocco >= 0L) {
+                val t = vive.firstOrNull { it.id == ultimoIdTrattoTocco }
+                if (t != null) {
+                    val s = p.scatola(t)
+                    if (s[2] - s[0] <= 24f && s[3] - s[1] <= 24f &&
+                        hypot((s[0] + s[2]) / 2f - px, (s[1] + s[3]) / 2f - py) <= 30f
+                    ) daTogliere += t.id
                 }
-            riga?.let { r ->
-                scelti = gruppoVicino(p, r.tratti, px, r.basso - r.alto)
-                ids = scelti.mapTo(HashSet<Long>()) { it.id } + puntini.map { it.id }
+                ultimoIdTrattoTocco = -1L
+            }
+            val testo = vive.filter { it.id !in daTogliere }
+            val selezione = Raggruppamento.seleziona(testo, px, py)
+            if (selezione != null) {
+                scelti = selezione.tratti
+                ids = scelti.mapTo(HashSet<Long>()) { it.id } + daTogliere
                 for (t in scelti) {
                     val s = p.scatola(t)
                     if (box.isEmpty) box.set(s[0], s[1], s[2], s[3]) else box.union(s[0], s[1], s[2], s[3])
                 }
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.d("DoppioTocco", "pagina=${d.pagine.indexOf(p)} tratti=${scelti.size} tolti=${daTogliere.size} parole=${selezione.riga.parole.size} box=$box")
+                }
             }
         }
-        val r = riga ?: return false
+        if (scelti.isEmpty()) return false
         alDoppioTocco?.invoke(p, scelti, ids, box)
         return true
-    }
-
-    /**
-     * Dei tratti di una riga, solo il gruppo attorno a [px]: un vuoto piu' largo di una lettera alta separa
-     * i gruppi, cosi' una freccia staccata a sinistra del testo resta fuori, ma le parole di una frase no.
-     */
-    private fun gruppoVicino(p: PaginaViva, tratti: List<Tratto>, px: Float, altezzaRiga: Float): List<Tratto> {
-        val soglia = maxOf(60f, 1.3f * altezzaRiga)
-        val ordinati = tratti.map { it to p.scatola(it) }.sortedBy { it.second[0] }
-        val gruppi = ArrayList<MutableList<Pair<Tratto, FloatArray>>>()
-        var destra = 0f
-        for (e in ordinati) {
-            if (gruppi.isEmpty() || e.second[0] - destra > soglia) { gruppi.add(ArrayList()); destra = e.second[2] }
-            else destra = maxOf(destra, e.second[2])
-            gruppi.last() += e
-        }
-        val scelto = gruppi.minByOrNull { g ->
-            val sx = g.minOf { it.second[0] }; val dx = g.maxOf { it.second[2] }
-            maxOf(sx - px, px - dx, 0f)
-        } ?: return tratti
-        return scelto.map { it.first }
     }
 
     private fun lazoFermo(): Boolean {

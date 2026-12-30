@@ -8,6 +8,7 @@ import it.frumorn.tratto.editor.Documento
 import it.frumorn.tratto.editor.EditorView
 import it.frumorn.tratto.editor.StatoStrumenti
 import it.frumorn.tratto.pdf.PdfSfondo
+import it.frumorn.tratto.ui.libri.model.DepositoSegnalibriPdf
 import it.frumorn.tratto.ui.libri.reader.MotorePdfLibro
 
 /**
@@ -27,7 +28,16 @@ internal class LettoreLibro(
     paginaPdfPronta: () -> Unit,
     preparaRipiego: (alPronto: (PdfSfondo?) -> Unit) -> Unit,
 ) {
-    private val stato = StatoLettoreLibro(idLibro, preferenze)
+    private val depositoSegnalibri = object : DepositoSegnalibriPdf {
+        override fun pagineSegnate(documento: String) = preferenze.segnalibri(documento)
+        override fun salvaPagineSegnate(documento: String, pagine: Set<Int>) = preferenze.salvaSegnalibri(documento, pagine)
+        override fun etichette(documento: String) = preferenze.etichetteSegnalibri(documento)
+        override fun salvaEtichetta(documento: String, indice: Int, nome: String) = preferenze.salvaEtichettaSegnalibro(documento, indice, nome)
+        override fun destinazioni(documento: String) = preferenze.destinazioniSegnalibri(documento)
+        override fun salvaDestinazione(documento: String, indice: Int, pdfPagina: Int) = preferenze.salvaDestinazioneSegnalibro(documento, indice, pdfPagina)
+        override fun rimuoviDestinazione(documento: String, indice: Int) = preferenze.rimuoviDestinazioneSegnalibro(documento, indice)
+    }
+    private val stato = StatoLettoreLibro(idLibro, preferenze, depositoSegnalibri)
     private val superfici = SuperficiLibro(
         context = context,
         idLibro = idLibro,
@@ -107,8 +117,13 @@ internal class LettoreLibro(
     fun impostaScarto(v: Int) = stato.impostaScarto(v)
     fun vaiAStampata(n: Int, numeroPagine: Int, daSalto: Boolean = false) =
         stato.vaiAStampata(n, numeroPagine, daSalto)
-    fun alternaSegnalibro(pagine: List<Int>, numeroPagine: Int) =
-        stato.alternaSegnalibro(pagine, numeroPagine)
+    fun alternaSegnalibro(pagine: List<Int>, numeroPagine: Int, pdfPagina: Int = -1) =
+        stato.alternaSegnalibro(pagine, numeroPagine, pdfPagina)
+    fun aggiungiSegnalibro(pagina: Int, pdfPagina: Int, nome: String, numeroPagine: Int): Boolean =
+        stato.aggiungiSegnalibro(pagina, pdfPagina, nome, numeroPagine)
+    fun rinominaSegnalibro(pagina: Int, nome: String): Boolean =
+        stato.rinominaSegnalibro(pagina, nome)
+    fun destinazioneSegnalibro(pagina: Int): Int? = stato.destinazioneSegnalibro(pagina)
     fun togliSegnalibro(p: Int) = stato.togliSegnalibro(p)
     fun etichettaSegnalibro(p: Int): String? = stato.etichettaSegnalibro(p)
     fun impostaEtichettaSegnalibro(p: Int, valore: String) = stato.impostaEtichettaSegnalibro(p, valore)
