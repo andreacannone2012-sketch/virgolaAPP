@@ -1,16 +1,23 @@
 package it.frumorn.tratto.ui.theme
 
+import android.content.Context
+import android.graphics.Typeface as AndroidTypeface
+import android.graphics.fonts.Font as PlatformFont
+import android.graphics.fonts.FontFamily as PlatformFontFamily
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.AndroidFont
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontLoadingStrategy
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import it.frumorn.tratto.R
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Allo è il carattere dell'interfaccia. Il file è un font variabile con tre assi:
@@ -27,18 +34,52 @@ import it.frumorn.tratto.R
  *   100 tondo sui titoli principali (gli stessi assi del glifo del logo).
  * Ogni stile usa pesi reali del file, senza grassetti sintetici.
  */
+/**
+ * Una faccia di Allo. Il Typeface viene costruito con gli assi già incorporati
+ * (Font.Builder + setFontVariationSettings): non dipende da Paint.getTypeface(),
+ * che su Android 16 restituisce il Typeface di base senza le variazioni.
+ */
+@OptIn(ExperimentalTextApi::class)
+private class AlloFace(
+    val opticalSize: Float,
+    val roundness: Float,
+    override val weight: FontWeight,
+) : AndroidFont(FontLoadingStrategy.Blocking, AlloLoader, FontVariation.Settings()) {
+    override val style: FontStyle get() = FontStyle.Normal
+}
+
+@OptIn(ExperimentalTextApi::class)
+private object AlloLoader : AndroidFont.TypefaceLoader {
+    private val cache = ConcurrentHashMap<String, AndroidTypeface>()
+
+    override fun loadBlocking(context: Context, font: AndroidFont): AndroidTypeface {
+        val f = font as AlloFace
+        val adjustment = context.resources.configuration.fontWeightAdjustment
+            .let { if (it == Int.MAX_VALUE) 0 else it }
+        val wght = (f.weight.weight + adjustment).coerceIn(1, 1000)
+        val key = "$wght|${f.roundness}|${f.opticalSize}"
+        return cache[key] ?: run {
+            val platform = PlatformFont.Builder(context.resources, R.font.allo_variable)
+                .setWeight(wght)
+                .setFontVariationSettings(
+                    "'wght' $wght,'ital' 0,'ROND' ${f.roundness},'opsz' ${f.opticalSize}",
+                )
+                .build()
+            val family = PlatformFontFamily.Builder(platform).build()
+            AndroidTypeface.CustomFallbackBuilder(family)
+                .setSystemFallback("sans-serif")
+                .build()
+                .also { cache[key] = it }
+        }
+    }
+
+    override suspend fun awaitLoad(context: Context, font: AndroidFont): AndroidTypeface = loadBlocking(context, font)
+}
+
 @OptIn(ExperimentalTextApi::class)
 private fun allo(opticalSize: Float, roundness: Float): FontFamily {
-    fun face(weight: FontWeight) = Font(
-        resId = R.font.allo_variable,
-        weight = weight,
-        variationSettings = FontVariation.Settings(
-            weight,
-            FontStyle.Normal,
-            FontVariation.Setting("ROND", roundness),
-            FontVariation.Setting("opsz", opticalSize.coerceIn(9f, 32f)),
-        ),
-    )
+    val opsz = opticalSize.coerceIn(9f, 32f)
+    fun face(weight: FontWeight) = AlloFace(opticalSize = opsz, roundness = roundness, weight = weight)
 
     // Dichiarare tutti i pesi consente a Compose di selezionare davvero il glifo
     // corretto per ogni TextStyle e per gli SpanStyle in grassetto.
