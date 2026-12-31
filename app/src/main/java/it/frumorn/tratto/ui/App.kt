@@ -61,7 +61,14 @@ fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
     SharedTransitionLayout {
         AnimatedContent(
             targetState = stato.schermata,
-            contentKey = { if (it is Schermata.Editor) "editor-${it.id}" else "libreria" },
+            contentKey = {
+                when (it) {
+                    is Schermata.Editor -> "editor-${it.id}"
+                    is Schermata.VerificaDettaglio -> "verifica-${it.id}"
+                    is Schermata.VerificaModifica -> "verifica-mod-${it.id}"
+                    else -> "libreria"
+                }
+            },
             transitionSpec = {
                 val verso = targetState
                 val da = initialState
@@ -78,8 +85,14 @@ fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
         ) { s ->
             when (s) {
                 // Libreria, Lezioni e Impostazioni sono sezioni della stessa schermata: cambiano sotto l'intestazione.
-                Schermata.Libreria, Schermata.Impostazioni, Schermata.Lezione -> {
+                Schermata.Libreria, Schermata.Impostazioni, Schermata.Lezione, Schermata.Verifiche -> {
                     if (stato.indiceCaricato) Libreria(stato, this) else CaricamentoLibreria()
+                }
+                is Schermata.VerificaDettaglio -> {
+                    it.frumorn.tratto.ui.verifiche.SchermataVerificaDettaglio(stato, s.id)
+                }
+                is Schermata.VerificaModifica -> {
+                    it.frumorn.tratto.ui.verifiche.SchermataVerificaModifica(stato, s.id)
                 }
                 is Schermata.Editor -> {
                     val context = LocalContext.current

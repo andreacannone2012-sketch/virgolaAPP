@@ -128,6 +128,7 @@ fun SezioneBackup(stato: StatoApp) {
                         (if (r.saltate > 0) ", ${r.saltate} non leggibili" else ""),
                 )
                 stato.invalidaAnteprime()
+                withContext(Dispatchers.IO) { stato.verifiche.ricarica() }
             }.onFailure { avviso(it.message ?: "Ripristino non riuscito") }
             lavoro = null
         }

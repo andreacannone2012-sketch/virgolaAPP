@@ -68,6 +68,7 @@ internal fun SezioneCloud(stato: StatoApp, lavoro: String?, impostaLavoro: (Stri
                             (if (r.saltate > 0) ", ${r.saltate} non leggibili" else ""),
                     )
                     stato.invalidaAnteprime()
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { stato.verifiche.ricarica() }
                 }
                 .onFailure { avviso(it.message ?: "Ripristino non riuscito") }
             impostaLavoro(null)

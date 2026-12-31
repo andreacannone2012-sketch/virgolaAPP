@@ -280,6 +280,32 @@ class DriveBackup(context: Context) {
                     salva(stato)
                 }
             }
+            // Verifiche: un solo file con indice e allegati, caricato solo se cambia.
+            val dirVerifiche = File(radice, "verifiche")
+            val indiceVerifiche = File(dirVerifiche, "verifiche.json")
+            if (indiceVerifiche.isFile) {
+                val zip = File(temp, NOME_VERIFICHE)
+                withContext(Dispatchers.IO) {
+                    try {
+                        FileOutputStream(zip).use { BackupVerifiche.scriviZip(radice, it) }
+                    } catch (e: IOException) {
+                        zip.delete()
+                        throw e
+                    }
+                }
+                val impronta = withContext(Dispatchers.IO) { sha256(zip.readBytes()) }
+                val remoto = stato.verificheId?.let { perId[it] } ?: remoti.firstOrNull { it.proprieta["tratto"] == "verifiche" }
+                if (remoto == null || remoto.id != stato.verificheId || impronta != stato.verificheImpronta) {
+                    val meta = JSONObject()
+                        .put("name", NOME_VERIFICHE)
+                        .put("mimeType", MIME_NOTA)
+                        .put("appProperties", JSONObject().put("tratto", "verifiche"))
+                    stato.verificheId = rest.carica(remoto?.id, cartella, meta, zip, MIME_NOTA)
+                    stato.verificheImpronta = impronta
+                    salva(stato)
+                }
+                zip.delete()
+            }
             salva(stato)
         } finally {
             withContext(Dispatchers.IO) { temp.deleteRecursively() }
@@ -360,6 +386,30 @@ class DriveBackup(context: Context) {
                 // L'indice su Drive ha titolo, cartella e preferita aggiornati se la nota non e' cambiata dopo.
                 note += vociIndice[n.id]?.takeIf { it.modificata == n.modificata }?.let { copiaJson(it) } ?: n
                 origine[n.id] = f
+            }
+
+            // Verifiche e allegati: un file a parte, se c'e'. Si estrae e si lascia a applica() il compito di unirlo.
+            val remotoVerifiche = remoti.firstOrNull { it.proprieta["tratto"] == "verifiche" }
+            if (remotoVerifiche != null) {
+                val zip = File(lavoro, NOME_VERIFICHE)
+                rest.scarica(remotoVerifiche.id, zip)
+                val estratto = File(lavoro, "verifiche-estratto")
+                try {
+                    FileInputStream(zip).use { BackupLocale.estrai(it, estratto) }
+                    val dir = File(estratto, "tratto/verifiche")
+                    if (dir.isDirectory) {
+                        val dest = File(unito, "verifiche")
+                        dest.deleteRecursively()
+                        withContext(Dispatchers.IO) {
+                            if (!dir.renameTo(dest)) dir.copyRecursively(dest, overwrite = true)
+                        }
+                    }
+                } catch (_: BackupNonValido) {
+                    // Un file delle verifiche illeggibile non blocca il ripristino delle note.
+                } finally {
+                    zip.delete()
+                    estratto.deleteRecursively()
+                }
             }
 
             val riepilogo = withContext(Dispatchers.IO) {
@@ -466,6 +516,7 @@ class DriveBackup(context: Context) {
         private const val TIPO_ACCOUNT = "com.google"
         private const val NOME_CARTELLA = "Virgola"
         private const val NOME_INDICE = "indice.tratto-indice"
+        private const val NOME_VERIFICHE = "verifiche.tratto"
         private const val MAX_INDICE_BYTE = 16L shl 20
         private const val MIME_NOTA = "application/zip"
         private const val MIME_INDICE = "application/json"
@@ -481,6 +532,8 @@ private class StatoDrive(
     var cartella: String? = null,
     var indiceId: String? = null,
     var indiceImpronta: String? = null,
+    var verificheId: String? = null,
+    var verificheImpronta: String? = null,
     val note: MutableMap<String, Voce> = LinkedHashMap(),
 ) {
     data class Voce(val fileId: String, val modificata: Long, val nome: String)
@@ -489,6 +542,8 @@ private class StatoDrive(
         cartella = null
         indiceId = null
         indiceImpronta = null
+        verificheId = null
+        verificheImpronta = null
         note.clear()
     }
 
@@ -501,6 +556,8 @@ private class StatoDrive(
             .put("cartella", cartella)
             .put("indice", indiceId)
             .put("indiceImpronta", indiceImpronta)
+            .put("verifiche", verificheId)
+            .put("verificheImpronta", verificheImpronta)
             .put("note", n)
         scriviAtomico(f, j.toString().toByteArray())
     }
@@ -515,7 +572,10 @@ private class StatoDrive(
                 j.testo("cartella")?.takeIf(::idValido),
                 j.testo("indice")?.takeIf(::idValido),
                 j.testo("indiceImpronta"),
-            )
+            ).also {
+                it.verificheId = j.testo("verifiche")?.takeIf(::idValido)
+                it.verificheImpronta = j.testo("verificheImpronta")
+            }
             val n = j.optJSONObject("note") ?: return s
             n.keys().forEach { id ->
                 if (!ID_VALIDO.matches(id)) return@forEach

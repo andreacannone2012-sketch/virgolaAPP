@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="condivisi" path="condivisi/" />
+    <!-- Allegati delle verifiche: in sola lettura, concessi uno alla volta con ACTION_VIEW. -->
+    <files-path name="verifiche" path="tratto/verifiche/allegati/" />
 </paths>

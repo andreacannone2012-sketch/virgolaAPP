@@ -42,6 +42,12 @@ sealed interface Schermata {
     data object Impostazioni : Schermata
     /** Le lezioni con l'AI: solo nella versione completa (nella libera la schermata e' vuota). */
     data object Lezione : Schermata
+    /** L'archivio delle verifiche: sezione della libreria come Lezioni e Impostazioni. */
+    data object Verifiche : Schermata
+    /** Dettaglio di una verifica. */
+    data class VerificaDettaglio(val id: String) : Schermata
+    /** Creazione ([id] null) o modifica di una verifica. */
+    data class VerificaModifica(val id: String?) : Schermata
 }
 
 sealed interface Filtro {
@@ -184,6 +190,11 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
      */
     var appuntiOggetti: List<Pair<it.frumorn.tratto.data.Oggetto, File?>> = emptyList()
 
+    /** Archivio delle verifiche, nella stessa cartella delle note (e quindi nello stesso backup). */
+    val verifiche = it.frumorn.tratto.verifiche.ArchivioVerifiche(
+        it.frumorn.tratto.verifiche.ArchivioVerifiche.cartella(archivio.radice),
+    )
+
     init {
         Pennelli.sensibilita = preferenze.sensibilita
     }
@@ -194,7 +205,11 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     fun caricaIndice() {
         if (caricamentoIndice?.isActive == true) return
         caricamentoIndice = scope.launch {
-            withContext(Dispatchers.IO) { archivio.caricaIndice(); archivio.svuotaScaduti() }
+            withContext(Dispatchers.IO) {
+                archivio.caricaIndice()
+                archivio.svuotaScaduti()
+                verifiche.carica()
+            }
             indiceCaricato = true
             rigeneraAnteprimeMancanti()
         }

@@ -437,6 +437,8 @@ object BackupLocale {
 
     private fun preparaSostituzione(sorgente: Sorgente, dest: File): RiepilogoRipristino {
         val ids = sorgente.note.mapTo(HashSet()) { it.id }
+        // Verifiche: si scartano indice illeggibile e allegati mancanti, prima dello scambio.
+        BackupVerifiche.preparaSostituzione(File(sorgente.cartella, BackupVerifiche.CARTELLA))
         // Cartelle di note che l'indice non cita: avanzi, non si ripristinano.
         File(sorgente.cartella, "note").listFiles()?.forEach { if (it.name !in ids) it.deleteRecursively() }
         val idCartelle = sorgente.cartelle.mapTo(HashSet()) { it.id }
@@ -482,6 +484,11 @@ object BackupLocale {
             val a = File(dest, "lezioni/${f.name}")
             if (f.isFile && !f.name.endsWith(".tmp") && !a.exists()) collega.file(f, a)
         }
+        // Verifiche e allegati: unione senza perdere niente (vedi BackupVerifiche).
+        BackupVerifiche.unisci(
+            File(dest, BackupVerifiche.CARTELLA),
+            File(sorgente.cartella, BackupVerifiche.CARTELLA),
+        ) { da, a -> collega.file(da, a) }
         scriviAtomico(File(dest, "indice.json"), piano.indice.toString().toByteArray())
         return piano.riepilogo
     }

@@ -218,8 +218,8 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
 
     LaunchedEffect(note.map { it.id to it.modificata }) { stato.indicizza() }
 
-    // 0 = note (con Preferite e Cestino), 1 = Lezioni, 2 = Impostazioni: stesse linguette, stessa intestazione.
-    val sezione = when (stato.schermata) { Schermata.Lezione -> 1; Schermata.Impostazioni -> 2; else -> 0 }
+    // 0 = note (con Preferite e Cestino), 1 = Lezioni, 2 = Impostazioni, 3 = Verifiche: stesse linguette, stessa intestazione.
+    val sezione = when (stato.schermata) { Schermata.Lezione -> 1; Schermata.Impostazioni -> 2; Schermata.Verifiche -> 3; else -> 0 }
     // "Nuova nota" ha senso solo dove si crea una nota: nelle note sciolte e dentro un notebook.
     val puoCreare = sezione == 0 && (stato.filtro is Filtro.Tutte || stato.filtro is Filtro.InCartella)
     // Indietro predittivo: prima la selezione, poi la sezione, poi il filtro.
@@ -328,6 +328,7 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
         when (chiave / 10) {
         1 -> SchermataLezione(stato, incorporata = true)
         2 -> Impostazioni(stato, incorporata = true)
+        3 -> it.frumorn.tratto.ui.verifiche.SchermataVerifiche(stato)
         else -> LazyVerticalGrid(
             state = statoGriglia,
             columns = GridCells.Adaptive(172.dp),
@@ -471,7 +472,7 @@ private fun Intestazione(
     var confermaElimina by remember { mutableStateOf(false) }
     val su by animateDpAsState(if (compatta) 6.dp else 28.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "su")
     val scalaTitolo by animateFloatAsState(if (compatta) 0.7f else 1f, spring(dampingRatio = 0.5f, stiffness = 360f), label = "scalaTitolo")
-    val titolo = if (sezione == 1) "Lezioni" else if (sezione == 2) "Impostazioni" else when (val f = stato.filtro) {
+    val titolo = if (sezione == 1) "Lezioni" else if (sezione == 2) "Impostazioni" else if (sezione == 3) "Verifiche" else when (val f = stato.filtro) {
         Filtro.Tutte -> "Virgola"
         Filtro.Preferite -> "Preferite"
         Filtro.Libri -> "Libri"
@@ -584,6 +585,7 @@ private fun FilaLinguette(stato: StatoApp, sezione: Int, nPreferite: Int, nCesti
             Linguetta("Preferite", R.drawable.ic_star, sezione == 0 && stato.filtro == Filtro.Preferite, nPreferite) { stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Preferite }
             Linguetta("Libri", R.drawable.ic_menu_book, sezione == 0 && stato.filtro == Filtro.Libri) { stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Libri }
             Linguetta("Cestino", R.drawable.ic_delete, sezione == 0 && stato.filtro == Filtro.Cestino, nCestino) { stato.schermata = Schermata.Libreria; stato.filtro = Filtro.Cestino }
+            Linguetta("Verifiche", R.drawable.ic_check, sezione == 3) { stato.schermata = Schermata.Verifiche }
             if (Lezioni.DISPONIBILE) Linguetta("Lezioni", R.drawable.ic_auto_stories, sezione == 1) { stato.schermata = Schermata.Lezione }
             Linguetta("Impostazioni", R.drawable.ic_settings, sezione == 2) { stato.schermata = Schermata.Impostazioni }
         }

@@ -58,6 +58,15 @@ class MainActivity : ComponentActivity() {
             Schermata.Libreria -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_LIBRERIA)
             Schermata.Impostazioni -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_IMPOSTAZIONI)
             Schermata.Lezione -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_LEZIONE)
+            Schermata.Verifiche -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_VERIFICHE)
+            is Schermata.VerificaDettaglio -> {
+                outState.putString(CHIAVE_SCHERMATA, SCHERMATA_VERIFICA)
+                outState.putString(CHIAVE_NOTA, s.id)
+            }
+            is Schermata.VerificaModifica -> {
+                outState.putString(CHIAVE_SCHERMATA, SCHERMATA_VERIFICA_MODIFICA)
+                s.id?.let { outState.putString(CHIAVE_NOTA, it) }
+            }
             is Schermata.Editor -> {
                 outState.putString(CHIAVE_SCHERMATA, SCHERMATA_EDITOR)
                 outState.putString(CHIAVE_NOTA, s.id)
@@ -78,6 +87,9 @@ class MainActivity : ComponentActivity() {
         stato.schermata = when (b.getString(CHIAVE_SCHERMATA)) {
             SCHERMATA_IMPOSTAZIONI -> Schermata.Impostazioni
             SCHERMATA_LEZIONE -> Schermata.Lezione
+            SCHERMATA_VERIFICHE -> Schermata.Verifiche
+            SCHERMATA_VERIFICA -> b.getString(CHIAVE_NOTA)?.let { Schermata.VerificaDettaglio(it) } ?: Schermata.Verifiche
+            SCHERMATA_VERIFICA_MODIFICA -> Schermata.VerificaModifica(b.getString(CHIAVE_NOTA))
             SCHERMATA_EDITOR -> b.getString(CHIAVE_NOTA)?.let { Schermata.Editor(it, b.getString(CHIAVE_ORIGINE) ?: "nota-$it") } ?: Schermata.Libreria
             else -> Schermata.Libreria
         }
@@ -155,6 +167,9 @@ class MainActivity : ComponentActivity() {
         private const val SCHERMATA_LIBRERIA = "libreria"
         private const val SCHERMATA_IMPOSTAZIONI = "impostazioni"
         private const val SCHERMATA_LEZIONE = "lezione"
+        private const val SCHERMATA_VERIFICHE = "verifiche"
+        private const val SCHERMATA_VERIFICA = "verifica"
+        private const val SCHERMATA_VERIFICA_MODIFICA = "verificaModifica"
         private const val SCHERMATA_EDITOR = "editor"
     }
 }
