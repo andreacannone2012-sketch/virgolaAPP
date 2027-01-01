@@ -27,6 +27,26 @@ data class Immagine(
     override fun spostato(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
 }
 
+/**
+ * Riquadro della pagina: una scheda, un riquadro tratteggiato, una sottolineatura o un punto colorato.
+ * Le misure sono in unita' di pagina; [riempimento] e [bordo] sono ARGB (0 = nessuno).
+ * E' un oggetto come gli altri: si sposta, si ridimensiona, si duplica e si annulla.
+ */
+data class Riquadro(
+    override val id: String,
+    override val x: Float,
+    override val y: Float,
+    val larghezza: Float,
+    val altezza: Float,
+    val riempimento: Int = 0,
+    val bordo: Int = 0,
+    val spessore: Float = 3f,
+    val raggio: Float = 16f,
+    val tratteggiato: Boolean = false,
+) : Oggetto() {
+    override fun spostato(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
+}
+
 /** Casella di testo larga [larghezza]: l'altezza e' quella del testo impaginato. */
 data class Testo(
     override val id: String,
@@ -90,6 +110,9 @@ class Carattere(val chiave: String, private val nomeFisso: String? = null) {
         val MANROPE = Carattere("manrope", "Manrope")
         val SERIF = Carattere("serif", "Serif")
         val MONO = Carattere("mono", "Monospace")
+        /** I caratteri a mano delle lezioni: servono ai testi trasferiti sulla lavagna. */
+        val CAVEAT = Carattere("caveat", "Caveat")
+        val PATRICK_HAND = Carattere("patrick", "Patrick Hand")
         val PREDEFINITI = listOf(MANROPE, SERIF, MONO)
 
         /** Nome di un font importato; lo imposta [it.frumorn.tratto.editor.Caratteri]. */
@@ -101,6 +124,7 @@ class Carattere(val chiave: String, private val nomeFisso: String? = null) {
             k.equals("personale", ignoreCase = true) -> Carattere(PREFISSO + "personale")
             k.startsWith(PREFISSO) -> Carattere(k)
             else -> PREDEFINITI.find { it.chiave.equals(k, ignoreCase = true) }
+                ?: listOf(CAVEAT, PATRICK_HAND).find { it.chiave.equals(k, ignoreCase = true) }
         }
     }
 }

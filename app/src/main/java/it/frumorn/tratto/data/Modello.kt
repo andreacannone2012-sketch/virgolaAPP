@@ -48,6 +48,10 @@ data class NotaInfo(
      * scrive anche fuori dalla pagina. I tratti e gli oggetti stanno tutti nella prima pagina.
      */
     val lavagna: Boolean = false,
+    /** Per la Nota di un tentativo di verifica: la verifica a cui appartiene. Tiene la nota fuori dalla libreria. */
+    val verificaId: String? = null,
+    /** Per la Nota di un tentativo di verifica: il tentativo a cui appartiene. */
+    val tentativoId: String? = null,
 )
 
 data class Pagina(

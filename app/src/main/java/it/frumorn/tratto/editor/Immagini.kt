@@ -9,8 +9,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.util.LruCache
+import android.graphics.DashPathEffect
 import it.frumorn.tratto.data.Immagine
 import it.frumorn.tratto.data.Oggetto
+import it.frumorn.tratto.data.Riquadro
 import it.frumorn.tratto.data.Testo
 import java.io.File
 import java.util.concurrent.Executors
@@ -98,6 +100,9 @@ object DisegnoOggetti {
     private val pImmagine = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val pSegnaposto = Paint().apply { color = 0x14000000 }
     private val pBordo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x22000000; strokeWidth = 1.5f }
+    private val pRiquadroPieno = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val pRiquadroBordo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val tratteggio = DashPathEffect(floatArrayOf(16f, 10f), 0f)
 
     fun disegna(
         c: Canvas,
@@ -127,6 +132,19 @@ object DisegnoOggetti {
                     impaginato(o).disegna(c)
                     c.restoreToCount(s)
                 }
+                is Riquadro -> {
+                    r.set(o.x, o.y, o.x + o.larghezza, o.y + o.altezza)
+                    if (o.riempimento ushr 24 != 0) {
+                        pRiquadroPieno.color = o.riempimento
+                        c.drawRoundRect(r, o.raggio, o.raggio, pRiquadroPieno)
+                    }
+                    if (o.bordo ushr 24 != 0 && o.spessore > 0f) {
+                        pRiquadroBordo.color = o.bordo
+                        pRiquadroBordo.strokeWidth = o.spessore
+                        pRiquadroBordo.pathEffect = if (o.tratteggiato) tratteggio else null
+                        c.drawRoundRect(r, o.raggio, o.raggio, pRiquadroBordo)
+                    }
+                }
             }
         }
     }
@@ -135,12 +153,14 @@ object DisegnoOggetti {
     fun altezza(o: Oggetto): Float = when (o) {
         is Immagine -> o.altezza
         is Testo -> Impaginazione.impaginato(o).altezza
+        is Riquadro -> o.altezza
     }
 
     /** Riquadro di un oggetto in unita' di pagina. Da usare sul thread principale (impagina il testo). */
     fun riquadro(o: Oggetto, out: RectF = RectF()): RectF = when (o) {
         is Immagine -> out.apply { set(o.x, o.y, o.x + o.larghezza, o.y + o.altezza) }
         is Testo -> out.apply { set(o.x, o.y, o.x + o.larghezza, o.y + altezza(o)) }
+        is Riquadro -> out.apply { set(o.x, o.y, o.x + o.larghezza, o.y + o.altezza) }
     }
 
     /** Larghezza in pixel con cui un'immagine larga [larghezza] unita' finisce su una pagina larga [pxPagina]. */

@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -13,6 +14,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.RenderNode
+import android.graphics.Shader
 import android.view.View
 import android.view.animation.PathInterpolator
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
@@ -22,11 +24,13 @@ import it.frumorn.tratto.data.Oggetto
 import it.frumorn.tratto.data.Penna
 import it.frumorn.tratto.data.Segnalibro
 import it.frumorn.tratto.data.Sfondo
+import it.frumorn.tratto.data.Tratto
 import it.frumorn.tratto.pdf.PdfSfondo
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Disegna le pagine della nota una sotto l'altra, con scorrimento e zoom.
@@ -105,8 +109,20 @@ class FoglioView(context: Context) : View(context) {
         set(v) { field = v; if (!v) invalidate() }
 
     var colorePagina = Color.WHITE
+        set(v) {
+            if (field == v) return
+            field = v
+            cacheLavagna?.valida = false
+            invalidate()
+        }
     var coloreScrivania = Color.rgb(217, 216, 206)
     var coloreRighe = Color.rgb(224, 221, 210)
+        set(v) {
+            if (field == v) return
+            field = v
+            cacheLavagna?.valida = false
+            invalidate()
+        }
     var coloreAccento = Color.rgb(255, 202, 38)
 
     /** Gli Appunti nel pannello laterale usano carta piatta, senza ombra esterna. */
@@ -114,7 +130,7 @@ class FoglioView(context: Context) : View(context) {
 
     /** Vero se sulla lavagna si disegna il riquadro tratteggiato dell'area A4 di riferimento. */
     var mostraRiquadroA4 = true
-        set(v) { field = v; invalidate() }
+        set(v) { field = v; cacheLavagna?.valida = false; invalidate() }
 
     /** Segnalibri della lavagna: entrano nell'area del contenuto, nella mini-mappa e si disegnano sulla tela. */
     var segnalibri: List<Segnalibro> = emptyList()
@@ -161,9 +177,12 @@ class FoglioView(context: Context) : View(context) {
         pdf = null
         cache.values.forEach { it.nodo.discardDisplayList(); it.recente.discardDisplayList() }
         cache.clear()
-        cacheLavagna?.nodo?.discardDisplayList()
+        cacheLavagna?.let { it.nodo.discardDisplayList(); it.recente.discardDisplayList() }
         cacheLavagna = null
         areaLavagnaCache = null
+        tasselloBitmap?.recycle()
+        tasselloBitmap = null; tasselloShader = null; tasselloSfondo = null
+        pTassello.shader = null
         immagini.svuota()
         documento = null
         evidenziato = null
@@ -218,6 +237,8 @@ class FoglioView(context: Context) : View(context) {
         typeface = runCatching { alloUiTypeface }.getOrNull()
     }
     private val rett = RectF()
+    private val rettEvidenzia = RectF()
+    private val rettPdf = RectF()
     private val m = Matrix()
     private val pFantasma = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 1.6f * densita
@@ -259,11 +280,16 @@ class FoglioView(context: Context) : View(context) {
      * (la parte visibile piu' un margine), riusato finche' si scorre dentro la finestra. Si rifa'
      * quando cambia il contenuto, la scala o qualcosa fuori dalla pagina (selezione, immagini caricate).
      */
-    private class CacheLavagna(val nodo: RenderNode) {
+    private class CacheLavagna(val nodo: RenderNode, val recente: RenderNode) {
         var valida = false
         var versione = -1
+        var struttura = -1
+        var inBase = 0
+        var haRecente = false
         var scala = 0f
         var sinistra = 0f; var alto = 0f; var destra = 0f; var basso = 0f
+        var sfondo: Sfondo? = null
+        var carta = 0
     }
     private var cacheLavagna: CacheLavagna? = null
 
@@ -274,9 +300,9 @@ class FoglioView(context: Context) : View(context) {
     private fun areaContenutoLavagna(p: PaginaViva): FloatArray {
         val salvata = areaLavagnaCache
         if (salvata != null && areaLavagnaVersione == p.versione) return salvata
-        val tratti = synchronized(p) { ArrayList(p.tratti) }
+        val limiti = p.limitiTratti()
+        val scatole = if (limiti == null) emptyList() else listOf(limiti)
         val oggetti = synchronized(p) { ArrayList(p.oggetti) }
-        val scatole = tratti.map(Lavagna::scatola)
         val riquadri = oggetti.map { o -> DisegnoOggetti.riquadro(o).let { r -> floatArrayOf(r.left, r.top, r.right, r.bottom) } } +
             segnalibri.map { b -> floatArrayOf(b.x - 1f, b.y - 1f, b.x + 1f, b.y + 1f) }
         val nuova = Lavagna.areaContenuto(scatole, riquadri)
@@ -855,41 +881,111 @@ class FoglioView(context: Context) : View(context) {
         val p = d.pagine.getOrNull(0)
         val carta = if (p != null && p.pagina.colore != 0) p.pagina.colore else colorePagina
         canvas.drawColor(carta)
-        disegnaSfondoLavagna(canvas, Lavagna.sfondoValido(p?.pagina?.sfondo ?: Sfondo.PUNTINI))
-        if (mostraRiquadroA4) disegnaRiquadroA4(canvas, carta)
-        if (p == null || !p.caricata) { disegnaSegnalibri(canvas); return }
+        val sfondo = Lavagna.sfondoValido(p?.pagina?.sfondo ?: Sfondo.PUNTINI)
+        if (p == null || !p.caricata) {
+            disegnaSfondoLavagna(canvas, sfondo)
+            if (mostraRiquadroA4) disegnaRiquadroA4(canvas, carta)
+            disegnaSegnalibri(canvas)
+            return
+        }
         val finestra = floatArrayOf(-tx / scala, -ty / scala, (width - tx) / scala, (height - ty) / scala)
         // Durante il pizzico la scala cambia a ogni fotogramma: si disegna direttamente e la cache
-        // si rifa' una volta sola quando le dita si fermano.
-        if (pizzicando || !canvas.isHardwareAccelerated) {
+        // si rifa' una volta sola quando le dita si fermano. Sfondo e riquadro A4 fanno parte del
+        // nodo grafico del contenuto (vedi sotto), quindi qui si disegnano solo senza cache.
+        if (!canvas.isHardwareAccelerated) {
+            disegnaSfondoLavagna(canvas, sfondo)
+            if (mostraRiquadroA4) disegnaRiquadroA4(canvas, carta)
             disegnaContenutoDiretto(canvas, p, finestra)
             disegnaSegnalibri(canvas)
             return
         }
-        val c = cacheLavagna ?: CacheLavagna(RenderNode("lavagna")).also { cacheLavagna = it }
-        val dentro = c.valida && c.versione == p.versione && abs(c.scala - scala) <= 0.0005f &&
-            finestra[0] >= c.sinistra && finestra[1] >= c.alto && finestra[2] <= c.destra && finestra[3] <= c.basso &&
-            c.nodo.hasDisplayList()
-        if (!dentro) {
-            // Finestra di registrazione: la parte visibile piu' un quarto per lato, cosi' scorrendo
-            // un poco la cache resta valida.
-            val margineX = (finestra[2] - finestra[0]) * 0.25f
-            val margineY = (finestra[3] - finestra[1]) * 0.25f
-            val sx = finestra[0] - margineX; val sy = finestra[1] - margineY
-            val dx = finestra[2] + margineX; val dy = finestra[3] + margineY
-            val w = ((dx - sx) * scala).toInt().coerceAtLeast(1)
-            val h = ((dy - sy) * scala).toInt().coerceAtLeast(1)
-            c.nodo.setPosition(0, 0, w, h)
-            val rc = c.nodo.beginRecording(w, h)
-            m.setScale(scala, scala)
-            m.postTranslate(-sx * scala, -sy * scala)
-            val finestraCache = floatArrayOf(sx, sy, dx, dy)
-            disegnaOggetti(rc, oggettiVisibili(p, finestraCache), m, oggettiNascosti)
-            disegnaTrattiSu(rc, p, m, finestraCache)
-            c.nodo.endRecording()
-            c.valida = true; c.versione = p.versione; c.scala = scala
-            c.sinistra = sx; c.alto = sy; c.destra = dx; c.basso = dy
+        val c = cacheLavagna ?: CacheLavagna(RenderNode("lavagna"), RenderNode("lavagna-recenti")).also { cacheLavagna = it }
+        val tratti = synchronized(p) { p.tratti.size }
+        val stessaScala = abs(c.scala - scala) <= 0.0005f
+        val nellaFinestra = finestra[0] >= c.sinistra && finestra[1] >= c.alto &&
+            finestra[2] <= c.destra && finestra[3] <= c.basso
+        val baseValida = c.valida && c.struttura == p.struttura && c.sfondo == sfondo && c.carta == carta &&
+            nellaFinestra && c.nodo.hasDisplayList()
+
+        // Durante il pizzico, se la porzione visibile e' gia' dentro la cache, si riusa il RenderNode
+        // scalato dalla GPU invece di ridisegnare tutti i tratti a ogni fotogramma. Alla fine del
+        // pizzico (pizzicando = false) la cache si rifa' una volta sola alla scala definitiva.
+        if (baseValida && !stessaScala && pizzicando && tratti == c.inBase && c.versione == p.versione) {
+            val salvato = canvas.save()
+            canvas.translate(tx + c.sinistra * scala, ty + c.alto * scala)
+            canvas.scale(scala / c.scala, scala / c.scala)
+            canvas.drawRenderNode(c.nodo)
+            if (c.haRecente) canvas.drawRenderNode(c.recente)
+            canvas.restoreToCount(salvato)
+            disegnaSegnalibri(canvas)
+            return
         }
+
+        if (baseValida && stessaScala) {
+            val soloNuovi = c.versione != p.versione && c.struttura == p.struttura && tratti >= c.inBase
+            if (soloNuovi && tratti - c.inBase > MAX_TRATTI_RECENTI) {
+                // Troppi tratti nuovi: si fondono nella cache principale.
+                c.valida = false
+            } else if (soloNuovi) {
+                // Solo tratti aggiunti in coda: si registrano nel nodo "recenti", il resto resta com'e'.
+                val w = ((c.destra - c.sinistra) * c.scala).toInt().coerceAtLeast(1)
+                val h = ((c.basso - c.alto) * c.scala).toInt().coerceAtLeast(1)
+                c.recente.setPosition(0, 0, w, h)
+                val rc = c.recente.beginRecording(w, h)
+                m.setScale(c.scala, c.scala)
+                m.postTranslate(-c.sinistra * c.scala, -c.alto * c.scala)
+                disegnaTrattiDa(rc, p, m, c.inBase, floatArrayOf(c.sinistra, c.alto, c.destra, c.basso))
+                c.recente.endRecording()
+                c.haRecente = true
+                c.versione = p.versione
+            }
+            if (c.valida) {
+                val salvato = canvas.save()
+                canvas.translate(tx + c.sinistra * scala, ty + c.alto * scala)
+                canvas.drawRenderNode(c.nodo)
+                if (c.haRecente) canvas.drawRenderNode(c.recente)
+                canvas.restoreToCount(salvato)
+                disegnaSegnalibri(canvas)
+                return
+            }
+        }
+
+        // Durante il pizzico, se la cache non si puo' riusare, si disegna direttamente senza ricostruirla.
+        if (pizzicando) {
+            disegnaSfondoLavagna(canvas, sfondo)
+            if (mostraRiquadroA4) disegnaRiquadroA4(canvas, carta)
+            disegnaContenutoDiretto(canvas, p, finestra)
+            disegnaSegnalibri(canvas)
+            return
+        }
+
+        // Cache non valida o fuori finestra/scala: si registra tutto il contenuto visibile.
+        // Il margine attorno alla parte visibile e' ampio, cosi' scorrendo la cache si riusa a lungo.
+        val margineX = (finestra[2] - finestra[0]) * 0.6f
+        val margineY = (finestra[3] - finestra[1]) * 0.6f
+        val sx = finestra[0] - margineX; val sy = finestra[1] - margineY
+        val dx = finestra[2] + margineX; val dy = finestra[3] + margineY
+        val w = ((dx - sx) * scala).toInt().coerceAtLeast(1)
+        val h = ((dy - sy) * scala).toInt().coerceAtLeast(1)
+        c.nodo.setPosition(0, 0, w, h)
+        val rc = c.nodo.beginRecording(w, h)
+        // Sfondo e riquadro A4 in coordinate locali del nodo (origine = angolo in alto a sinistra
+        // della finestra in pixel schermo): a ogni fotogramma si disegna un solo nodo.
+        disegnaSfondoLavagna(rc, sfondo, -sx * scala, -sy * scala, w.toFloat(), h.toFloat())
+        if (mostraRiquadroA4) disegnaRiquadroA4(rc, carta, tx + sx * scala, ty + sy * scala)
+        m.setScale(scala, scala)
+        m.postTranslate(-sx * scala, -sy * scala)
+        val finestraCache = floatArrayOf(sx, sy, dx, dy)
+        disegnaOggetti(rc, oggettiVisibili(p, finestraCache), m, oggettiNascosti)
+        synchronized(p) {
+            c.inBase = p.tratti.size
+            disegnaTrattiSu(rc, p, m, finestraCache)
+        }
+        c.nodo.endRecording()
+        if (c.haRecente) { c.recente.discardDisplayList(); c.haRecente = false }
+        c.valida = true; c.versione = p.versione; c.struttura = p.struttura; c.scala = scala
+        c.sinistra = sx; c.alto = sy; c.destra = dx; c.basso = dy
+        c.sfondo = sfondo; c.carta = carta
         val salvato = canvas.save()
         canvas.translate(tx + c.sinistra * c.scala, ty + c.alto * c.scala)
         canvas.drawRenderNode(c.nodo)
@@ -921,59 +1017,146 @@ class FoglioView(context: Context) : View(context) {
         }
     }
 
-    /** Sfondo della lavagna, allineato alla tela: puntini, righe, quadretti o niente. */
-    private fun disegnaSfondoLavagna(canvas: Canvas, sfondo: Sfondo) {
-        pRighe.color = coloreRighe
-        pPunti.color = coloreRighe
-        val sinistra = -tx / scala
-        val alto = -ty / scala
-        val destra = (width - tx) / scala
-        val basso = (height - ty) / scala
+    /** Tassello ripetuto dello sfondo della lavagna: una sola drawRect invece di centinaia di disegni. */
+    private var tasselloBitmap: Bitmap? = null
+    private var tasselloShader: BitmapShader? = null
+    private var tasselloSfondo: Sfondo? = null
+    private var tasselloColore = 0
+    private var tasselloPeriodo = 0f
+    private val pTassello = Paint()
+    private val mTassello = Matrix()
+
+    /** Periodo in pixel di un elemento dello sfondo al tassello corrente, o 0 se non c'e' tassello. */
+    private fun periodoElemento(sfondo: Sfondo): Float = when (sfondo) {
+        Sfondo.PUNTINI -> Lavagna.PASSO
+        Sfondo.RIGHE -> Lavagna.PASSO_RIGHE
+        Sfondo.QUADRETTI -> Lavagna.PASSO_QUADRETTI
+        else -> 0f
+    }
+
+    /**
+     * Prepara il tassello dello sfondo alla scala corrente. Si rifa' solo se cambia lo sfondo, il colore
+     * o la scala di molto: durante il pizzico il tassello si scala dalla GPU, senza nuove bitmap.
+     * Restituisce false se lo sfondo va disegnato direttamente (pochi elementi o tassello non usabile).
+     */
+    private fun preparaTassello(sfondo: Sfondo, lato: Float): Boolean {
+        val b = tasselloBitmap
+        val stessaSerie = b != null && tasselloSfondo == sfondo && tasselloColore == coloreRighe
+        if (stessaSerie && (pizzicando || (lato <= tasselloPeriodo * 1.25f && lato >= tasselloPeriodo * 0.8f))) return true
+        // La vecchia bitmap non si ricicla subito: puo' essere ancora usata dal nodo grafico
+        // registrato in precedenza. La libera il garbage collector quando non serve piu'.
+        pTassello.shader = null
+        tasselloBitmap = null; tasselloShader = null; tasselloSfondo = null
+        val px = lato.roundToInt().coerceIn(2, 256)
+        val bmp = try {
+            Bitmap.createBitmap(if (sfondo == Sfondo.RIGHE) 1 else px, px, Bitmap.Config.ARGB_8888)
+        } catch (e: OutOfMemoryError) { return false }
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = coloreRighe }
+        val k = px / lato
         when (sfondo) {
             Sfondo.PUNTINI -> {
-                // A zoom molto basso i puntini sarebbero una macchia unita: si lasciano fuori.
-                if (Lavagna.PASSO * scala < 10f) return
+                p.style = Paint.Style.FILL
+                val r = max(1.2f * densita, 1f * scala) * k
+                c.drawCircle(px / 2f, px / 2f, r, p)
+            }
+            Sfondo.RIGHE -> {
+                p.strokeWidth = 1f
+                c.drawLine(0f, px / 2f, 1f, px / 2f, p)
+            }
+            Sfondo.QUADRETTI -> {
+                p.strokeWidth = 1f
+                c.drawLine(px / 2f, 0f, px / 2f, px.toFloat(), p)
+                c.drawLine(0f, px / 2f, px.toFloat(), px / 2f, p)
+            }
+            else -> { bmp.recycle(); return false }
+        }
+        val shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        tasselloBitmap = bmp; tasselloShader = shader; tasselloSfondo = sfondo
+        tasselloColore = coloreRighe; tasselloPeriodo = px.toFloat()
+        pTassello.shader = shader
+        return true
+    }
+
+    private fun positiva(v: Float, m: Float): Float = ((v % m) + m) % m
+
+    /**
+     * Sfondo della lavagna, allineato alla tela: puntini, righe, quadretti o niente.
+     * [origX], [origY] sono le coordinate schermo dell'angolo in alto a sinistra dell'area da
+     * riempire, larga [larghezza] e alta [altezza] pixel: servono a registrare lo sfondo in
+     * coordinate locali dentro il nodo grafico del contenuto.
+     */
+    private fun disegnaSfondoLavagna(
+        canvas: Canvas, sfondo: Sfondo,
+        origX: Float = tx, origY: Float = ty,
+        larghezza: Float = width.toFloat(), altezza: Float = height.toFloat(),
+    ) {
+        pRighe.color = coloreRighe
+        pPunti.color = coloreRighe
+        val periodo = periodoElemento(sfondo)
+        if (periodo <= 0f) return
+        val lato = periodo * scala
+        // A zoom molto basso puntini e righe sarebbero una macchia unita: si lasciano fuori.
+        if (lato < if (sfondo == Sfondo.PUNTINI) 10f else 6f) return
+        // Con elementi radi conviene disegnarli direttamente; altrimenti si usa il tassello ripetuto.
+        if (lato <= 256f && preparaTassello(sfondo, lato)) {
+            val k = lato / tasselloPeriodo
+            val base = lato / 2f
+            mTassello.setScale(k, k)
+            mTassello.postTranslate(positiva(origX - base, lato), positiva(origY - base, lato))
+            tasselloShader?.setLocalMatrix(mTassello)
+            canvas.drawRect(0f, 0f, larghezza, altezza, pTassello)
+            return
+        }
+        val sinistra = -origX / scala
+        val alto = -origY / scala
+        val destra = (larghezza - origX) / scala
+        val basso = (altezza - origY) / scala
+        when (sfondo) {
+            Sfondo.PUNTINI -> {
                 val r = max(1.2f * densita, 1f * scala)
-                var wy = floor(alto / Lavagna.PASSO) * Lavagna.PASSO
+                var wy = floor(alto / periodo) * periodo
                 while (wy <= basso) {
-                    var wx = floor(sinistra / Lavagna.PASSO) * Lavagna.PASSO
+                    var wx = floor(sinistra / periodo) * periodo
                     while (wx <= destra) {
-                        canvas.drawCircle(tx + wx * scala, ty + wy * scala, r, pPunti)
-                        wx += Lavagna.PASSO
+                        canvas.drawCircle(origX + wx * scala, origY + wy * scala, r, pPunti)
+                        wx += periodo
                     }
-                    wy += Lavagna.PASSO
+                    wy += periodo
                 }
             }
             Sfondo.RIGHE -> {
-                if (Lavagna.PASSO_RIGHE * scala < 6f) return
-                var wy = floor(alto / Lavagna.PASSO_RIGHE) * Lavagna.PASSO_RIGHE
+                var wy = floor(alto / periodo) * periodo
                 while (wy <= basso) {
-                    val sy = ty + wy * scala
-                    canvas.drawLine(0f, sy, width.toFloat(), sy, pRighe)
-                    wy += Lavagna.PASSO_RIGHE
+                    val sy = origY + wy * scala
+                    canvas.drawLine(0f, sy, larghezza, sy, pRighe)
+                    wy += periodo
                 }
             }
             Sfondo.QUADRETTI -> {
-                if (Lavagna.PASSO_QUADRETTI * scala < 6f) return
-                var wx = floor(sinistra / Lavagna.PASSO_QUADRETTI) * Lavagna.PASSO_QUADRETTI
+                var wx = floor(sinistra / periodo) * periodo
                 while (wx <= destra) {
-                    val sx = tx + wx * scala
-                    canvas.drawLine(sx, 0f, sx, height.toFloat(), pRighe)
-                    wx += Lavagna.PASSO_QUADRETTI
+                    val sx = origX + wx * scala
+                    canvas.drawLine(sx, 0f, sx, altezza, pRighe)
+                    wx += periodo
                 }
-                var wy = floor(alto / Lavagna.PASSO_QUADRETTI) * Lavagna.PASSO_QUADRETTI
+                var wy = floor(alto / periodo) * periodo
                 while (wy <= basso) {
-                    val sy = ty + wy * scala
-                    canvas.drawLine(0f, sy, width.toFloat(), sy, pRighe)
-                    wy += Lavagna.PASSO_QUADRETTI
+                    val sy = origY + wy * scala
+                    canvas.drawLine(0f, sy, larghezza, sy, pRighe)
+                    wy += periodo
                 }
             }
             else -> return
         }
     }
 
-    /** Riquadro A4 di riferimento: la zona della tela che sta in una pagina stampata. */
-    private fun disegnaRiquadroA4(canvas: Canvas, carta: Int) {
+    /**
+     * Riquadro A4 di riferimento: la zona della tela che sta in una pagina stampata.
+     * [offsetX], [offsetY] sono le coordinate schermo dell'origine del canvas: servono a
+     * registrare il riquadro in coordinate locali dentro il nodo grafico del contenuto.
+     */
+    private fun disegnaRiquadroA4(canvas: Canvas, carta: Int, offsetX: Float = 0f, offsetY: Float = 0f) {
         val w = LARGHEZZA * scala
         if (w < 90f) return
         val h = Lavagna.ALTEZZA_MINIMA * scala
@@ -982,6 +1165,8 @@ class FoglioView(context: Context) : View(context) {
         val scuro = Color.red(carta) * 0.299f + Color.green(carta) * 0.587f + Color.blue(carta) * 0.114f < 128f
         pA4.color = if (scuro) Color.argb(150, 220, 216, 200) else Color.rgb(150, 146, 130)
         pTestoA4.color = if (scuro) Color.argb(200, 230, 226, 210) else Color.rgb(120, 116, 100)
+        val salvato = if (offsetX != 0f || offsetY != 0f) canvas.save() else -1
+        if (salvato >= 0) canvas.translate(-offsetX, -offsetY)
         canvas.drawRect(rett, pA4)
         if (w >= 180f) {
             val x = max(rett.left, 0f) + 8f * densita
@@ -989,6 +1174,7 @@ class FoglioView(context: Context) : View(context) {
             // La scritta si disegna solo se cade dentro lo schermo.
             if (rett.right > 0f && rett.bottom > 0f && x < rett.right && y < rett.bottom) canvas.drawText("A4", x, y, pTestoA4)
         }
+        if (salvato >= 0) canvas.restoreToCount(salvato)
     }
 
     /** Oggetti della lavagna che toccano la [finestra] (riquadro in coordinate della tela). */
@@ -1047,7 +1233,8 @@ class FoglioView(context: Context) : View(context) {
             if (p.caricata) disegnaTratti(canvas, p, sx, sy, sfondoNellaCache)
             evidenziato?.let { (pi, r) ->
                 if (pi == i) {
-                    val q = RectF(sx + r.left * scala, sy + r.top * scala, sx + r.right * scala, sy + r.bottom * scala)
+                    val q = rettEvidenzia
+                    q.set(sx + r.left * scala, sy + r.top * scala, sx + r.right * scala, sy + r.bottom * scala)
                     val raggio = 10f * densita
                     pEvidenzia.style = Paint.Style.FILL; pEvidenzia.color = coloreAccento; pEvidenzia.alpha = 48
                     canvas.drawRoundRect(q, raggio, raggio, pEvidenzia)
@@ -1061,7 +1248,8 @@ class FoglioView(context: Context) : View(context) {
 
     /** Indicatore temporaneo sul PDF finche' PdfRenderer non consegna la prima bitmap. */
     private fun disegnaCaricamentoPdf(canvas: Canvas, pagina: RectF) {
-        val area = RectF(
+        val area = rettPdf
+        area.set(
             max(pagina.left, 0f),
             max(pagina.top, spazioSopra),
             min(pagina.right, width.toFloat()),
@@ -1073,7 +1261,8 @@ class FoglioView(context: Context) : View(context) {
         val r = 14f * densita
         pCaricamentoPdf.color = coloreAccento
         pTestoCaricamentoPdf.color = Color.DKGRAY
-        canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -90f, 275f, false, pCaricamentoPdf)
+        rettPdf.set(cx - r, cy - r, cx + r, cy + r)
+        canvas.drawArc(rettPdf, -90f, 275f, false, pCaricamentoPdf)
         canvas.drawText("Caricamento PDF…", cx, cy + r + 26f * densita, pTestoCaricamentoPdf)
     }
 
@@ -1218,7 +1407,7 @@ class FoglioView(context: Context) : View(context) {
     }
 
     /** Disegna solo i tratti dall'indice [da] in poi (quelli aggiunti dopo l'ultima registrazione completa della pagina). */
-    private fun disegnaTrattiDa(canvas: Canvas, p: PaginaViva, t: Matrix, da: Int) {
+    private fun disegnaTrattiDa(canvas: Canvas, p: PaginaViva, t: Matrix, da: Int, finestra: FloatArray? = null) {
         val nascosti = nascosti
         val s = canvas.save()
         canvas.concat(t)
@@ -1226,6 +1415,10 @@ class FoglioView(context: Context) : View(context) {
             for (i in da until p.tratti.size) {
                 val tr = p.tratti[i]
                 if (tr.id in nascosti) continue
+                if (finestra != null) {
+                    val b = p.scatola(tr)
+                    if (b[0] > finestra[2] || b[2] < finestra[0] || b[1] > finestra[3] || b[3] < finestra[1]) continue
+                }
                 val st = p.stroke(tr) ?: continue
                 renderer.draw(canvas, st, t)
             }
@@ -1242,15 +1435,31 @@ class FoglioView(context: Context) : View(context) {
         val s = canvas.save()
         canvas.concat(t)
         synchronized(p) {
-            // Prima gli evidenziatori, poi il resto: l'evidenziatore resta sotto l'inchiostro.
-            for (passata in 0..1) {
-                for (tr in p.tratti) {
-                    if ((tr.penna == Penna.EVIDENZIATORE) != (passata == 0)) continue
-                    if (tr.id in nascosti) continue
-                    if (finestra != null) {
-                        val b = p.scatola(tr)
-                        if (b[0] > finestra[2] || b[2] < finestra[0] || b[1] > finestra[3] || b[3] < finestra[1]) continue
+            if (finestra == null) {
+                // Prima gli evidenziatori, poi il resto: l'evidenziatore resta sotto l'inchiostro.
+                for (passata in 0..1) {
+                    for (tr in p.tratti) {
+                        if ((tr.penna == Penna.EVIDENZIATORE) != (passata == 0)) continue
+                        if (tr.id in nascosti) continue
+                        val st = p.stroke(tr) ?: continue
+                        renderer.draw(canvas, st, t)
                     }
+                }
+            } else {
+                // Lavagna: si controlla una volta sola quali tratti cadono nella finestra, poi si disegna.
+                val evidenziatori = ArrayList<Tratto>()
+                val altri = ArrayList<Tratto>()
+                for (tr in p.tratti) {
+                    if (tr.id in nascosti) continue
+                    val b = p.scatola(tr)
+                    if (b[0] > finestra[2] || b[2] < finestra[0] || b[1] > finestra[3] || b[3] < finestra[1]) continue
+                    if (tr.penna == Penna.EVIDENZIATORE) evidenziatori += tr else altri += tr
+                }
+                for (tr in evidenziatori) {
+                    val st = p.stroke(tr) ?: continue
+                    renderer.draw(canvas, st, t)
+                }
+                for (tr in altri) {
                     val st = p.stroke(tr) ?: continue
                     renderer.draw(canvas, st, t)
                 }
@@ -1289,7 +1498,7 @@ class FoglioView(context: Context) : View(context) {
     fun dimenticaCache() {
         cache.values.forEach { it.nodo.discardDisplayList(); it.recente.discardDisplayList() }
         cache.clear()
-        cacheLavagna?.let { it.nodo.discardDisplayList(); it.valida = false }
+        cacheLavagna?.let { it.nodo.discardDisplayList(); it.recente.discardDisplayList(); it.valida = false; it.haRecente = false }
         areaLavagnaCache = null
     }
 

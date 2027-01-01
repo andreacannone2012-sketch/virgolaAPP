@@ -1,5 +1,7 @@
 package it.frumorn.tratto.ui.editor
 
+import kotlin.math.abs
+
 import it.frumorn.tratto.pdf.EsportaLibro
 import it.frumorn.tratto.pdf.IndicePdf
 import android.content.Context
@@ -1005,7 +1007,8 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
             // Se la nota si apre direttamente in modalità libro, il renderer di sfondo non serve:
             // durante la lettura usa e basta MotorePdfLibro. Si crea solo se serve (foglio o ripiego).
             val daAppunti = stato.libroApriPagina
-            val apriComeLibro = daAppunti != null || stato.preferenze.apriComeLibro(id)
+            val maybeLibro = daAppunti != null || stato.preferenze.apriComeLibro(id)
+            val apriComeLibro = maybeLibro
             val doc = withContext(Dispatchers.IO) {
                 stato.archivio.caricaIndice()
                 val info: NotaInfo = stato.archivio.note.value.find { it.id == id } ?: return@withContext null
@@ -1013,14 +1016,17 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                     d.apri()
                     val f = stato.archivio.filePdf(id)
                     conPdf = f.isFile
-                    if (conPdf && !apriComeLibro) apriPdfSfondo()
+                    // La Nota di un tentativo si apre sempre come foglio normale con il PDF sotto,
+                    // non in modalita' libro: si scrive direttamente sulle pagine della verifica.
+                    val apriComeLibroQui = if (info.verificaId != null) false else apriComeLibro
+                    if (conPdf && !apriComeLibroQui) apriPdfSfondo()
                     // La prima pagina subito, cosi' il primo fotogramma e' gia' completo.
                     d.pagine.firstOrNull()?.let { d.caricaTratti(it) }
                 }
             } ?: return@launch
             if (chiusa) return@launch
             titolo = doc.info.titolo
-            if (!apriComeLibro) vista.foglio.pdf = pdf
+            if (!apriComeLibro || doc.info.verificaId != null) vista.foglio.pdf = pdf
             vista.documento = doc
             doc.alCambio = { aggiornaStato() }
             documento = doc
@@ -1042,7 +1048,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                     vistaDaRipristinare?.let { salvata ->
                         vista.postOnAnimation { if (!chiusa) vista.foglio.ripristinaVistaPagina(daAppunti, salvata) }
                     }
-                } else if (apriComeLibro) entraInLibro()
+                } else if (apriComeLibro && doc.info.verificaId == null) entraInLibro()
             }
             if (!libro && ultima > 0) stato.scope.launch {
                 // Il foglio puo' posizionare la pagina solo dopo la prima misura: prima, il primo layout
@@ -1150,13 +1156,41 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
         puoRipetere = d.puoRipetere
         pagine = d.pagine.size
         pagina = vista.foglio.paginaCorrente()
-        aggiornaQuadroLavagna()
+        aggiornaQuadroLavagna(forza = true)
     }
 
-    /** Aggiorna i dati della mini-mappa (solo per la lavagna). */
-    private fun aggiornaQuadroLavagna() {
-        quadroLavagna = if (lavagna) vista.foglio.quadroLavagna() else null
+    /** Ultimo quadro mostrato alla mini-mappa: serve a saltare gli aggiornamenti inutili. */
+    private var quadroLavagnaPrecedente: QuadroLavagna? = null
+
+    /**
+     * Aggiorna i dati della mini-mappa (solo per la lavagna). Durante lo scorrimento e lo zoom si
+     * aggiorna solo se la porzione visibile si e' mossa davvero (almeno mezzo per cento dell'area),
+     * cosi' Compose non si ricompone a ogni fotogramma per un movimento di pochi pixel.
+     */
+    private fun aggiornaQuadroLavagna(forza: Boolean = false) {
+        if (!lavagna) { quadroLavagna = null; quadroLavagnaPrecedente = null; return }
+        val q = vista.foglio.quadroLavagna()
+        val v = quadroLavagnaPrecedente
+        if (!forza && q != null && v != null && q.stessoContenuto(v)) {
+            val larghezzaContenuto = (q.contenutoDestra - q.contenutoSinistra).coerceAtLeast(1f)
+            val altezzaContenuto = (q.contenutoBasso - q.contenutoAlto).coerceAtLeast(1f)
+            val sogliaX = larghezzaContenuto * 0.02f
+            val sogliaY = altezzaContenuto * 0.02f
+            val fermo = abs(q.vistaSinistra - v.vistaSinistra) < sogliaX &&
+                abs(q.vistaAlto - v.vistaAlto) < sogliaY &&
+                abs(q.vistaDestra - v.vistaDestra) < sogliaX &&
+                abs(q.vistaBasso - v.vistaBasso) < sogliaY &&
+                abs(q.zoom - v.zoom) < 0.005f * v.zoom.coerceAtLeast(0.001f)
+            if (fermo) return
+        }
+        quadroLavagnaPrecedente = q
+        quadroLavagna = q
     }
+
+    /** Vero se i due quadri descrivono la stessa area di contenuto. */
+    private fun QuadroLavagna.stessoContenuto(o: QuadroLavagna): Boolean =
+        contenutoSinistra == o.contenutoSinistra && contenutoAlto == o.contenutoAlto &&
+            contenutoDestra == o.contenutoDestra && contenutoBasso == o.contenutoBasso
 
     /** Inquadra tutto il contenuto della lavagna infinita. */
     fun vediTutto() {
@@ -2032,6 +2066,7 @@ class SessioneEditor(private val stato: StatoApp, val id: String, private val co
                     val id = it.frumorn.tratto.data.Archivio.nuovoId()
                     when (o) {
                         is it.frumorn.tratto.data.Testo -> o.copy(id = id)
+                        is it.frumorn.tratto.data.Riquadro -> o.copy(id = id)
                         is it.frumorn.tratto.data.Immagine -> {
                             val sorgente = f?.takeIf { it.isFile } ?: return@mapNotNull null
                             val file = if (sorgente == d.fileImmagine(o.file)) o.file

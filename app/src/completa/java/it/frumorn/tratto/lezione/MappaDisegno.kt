@@ -25,6 +25,30 @@ object MappaDisegno {
     /** Una mappa gia' misurata: [disegna] la mette in un Canvas che parte da (0, 0), grande [larghezza] x [altezza]. */
     class Disegno(val larghezza: Float, val altezza: Float, val disegna: (Canvas) -> Unit)
 
+    /** Un nodo della mappa in coordinate del disegno (origine in alto a sinistra). */
+    class NodoGeo(
+        val testo: String,
+        val legame: String,
+        val livello: Int,
+        val padre: Int,
+        /** Centro del riquadro del nodo. */
+        val cx: Float,
+        val cy: Float,
+        val larghezza: Float,
+        val altezza: Float,
+        /** Larghezza interna disponibile per il testo del concetto. */
+        val larghezzaTesto: Float,
+        /** Misura del testo della relazione (0 se non c'e'). */
+        val larghezzaLegame: Float,
+        val altezzaLegame: Float,
+    ) {
+        val sinistra: Float get() = cx - larghezza / 2f
+        val alto: Float get() = cy - altezza / 2f
+    }
+
+    /** Tutta la geometria della mappa, per costruirne oggetti modificabili (riquadri, testi, tratti). */
+    class Geometria(val larghezza: Float, val altezza: Float, val nodi: List<NodoGeo>)
+
     private const val ALTI = "⁰¹²³⁴⁵⁶⁷⁸⁹"
 
     /** "x^2" diventa "x²": nelle immagini non si puo' usare l'apice del testo formattato. */
@@ -77,7 +101,9 @@ object MappaDisegno {
         return PointF(da.x + dx * t, da.y + dy * t)
     }
 
-    fun prepara(b: Blocco, mano: Typeface, etichette: Typeface, inchiostro: Int, accento: Int, pulisci: (String) -> CharSequence = { it }): Disegno {
+    private class Calcolo(val nodi: ArrayList<Nodo>, val ox: Float, val oy: Float, val larghezza: Float, val altezza: Float)
+
+    private fun calcola(b: Blocco, mano: Typeface, etichette: Typeface, inchiostro: Int, accento: Int, pulisci: (String) -> CharSequence): Calcolo {
         val n = ArrayList<Nodo>()
         n += Nodo(b.testo.ifBlank { "·" }, "", 0, -1)
         fun aggiungi(m: NodoMappa, livello: Int, padre: Int) {
@@ -148,7 +174,14 @@ object MappaDisegno {
         val maxY = n.maxOf { it.y + it.h / 2 }
         val ox = MARGINE - minX
         val oy = MARGINE - minY
-        return Disegno(maxX - minX + 2 * MARGINE, maxY - minY + 2 * MARGINE) { c ->
+        return Calcolo(n, ox, oy, maxX - minX + 2 * MARGINE, maxY - minY + 2 * MARGINE)
+    }
+
+    fun prepara(b: Blocco, mano: Typeface, etichette: Typeface, inchiostro: Int, accento: Int, pulisci: (String) -> CharSequence = { it }): Disegno {
+        val calcolo = calcola(b, mano, etichette, inchiostro, accento, pulisci)
+        val n = calcolo.nodi
+        val ox = calcolo.ox; val oy = calcolo.oy
+        return Disegno(calcolo.larghezza, calcolo.altezza) { c ->
             c.save()
             c.translate(ox, oy)
             val linea = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -197,5 +230,30 @@ object MappaDisegno {
             }
             c.restore()
         }
+    }
+
+    /**
+     * La stessa mappa come elenco di nodi e misure, in coordinate del disegno (0..larghezza, 0..altezza):
+     * serve a costruire riquadri, testi e tratti modificabili sulla lavagna.
+     */
+    fun geometria(b: Blocco, mano: Typeface, etichette: Typeface, inchiostro: Int, accento: Int, pulisci: (String) -> CharSequence = { it }): Geometria {
+        val calcolo = calcola(b, mano, etichette, inchiostro, accento, pulisci)
+        val nodi = calcolo.nodi.map { m ->
+            val legame = m.layoutLegame
+            NodoGeo(
+                testo = m.testo,
+                legame = m.legame,
+                livello = m.livello,
+                padre = m.padre,
+                cx = calcolo.ox + m.x,
+                cy = calcolo.oy + m.y,
+                larghezza = m.w,
+                altezza = m.h,
+                larghezzaTesto = m.w - 2 * DENTRO_X,
+                larghezzaLegame = if (legame == null) 0f else larghezzaMassima(legame),
+                altezzaLegame = if (legame == null) 0f else legame.height.toFloat(),
+            )
+        }
+        return Geometria(calcolo.larghezza, calcolo.altezza, nodi)
     }
 }

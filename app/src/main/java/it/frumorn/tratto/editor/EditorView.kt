@@ -36,6 +36,7 @@ import it.frumorn.tratto.data.DoppioTocco
 import it.frumorn.tratto.data.Immagine
 import it.frumorn.tratto.data.Oggetto
 import it.frumorn.tratto.data.Penna
+import it.frumorn.tratto.data.Riquadro
 import it.frumorn.tratto.data.Testo
 import it.frumorn.tratto.data.TestoRicco
 import it.frumorn.tratto.data.Tratto
@@ -72,7 +73,11 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         set(v) {
             chiudiTesto()
             field = v; foglio.documento = v; selezione = null; selezioneOggetto = null
+            paginaNotificata = -1
         }
+
+    /** Ultima pagina comunicata alla sessione: evita di aggiornare lo stato a ogni fotogramma. */
+    private var paginaNotificata = -1
 
     var strumenti = StatoStrumenti()
         set(v) {
@@ -139,7 +144,11 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         foglio.alMovimento = {
             posizionaCampo()
             sopra.invalidate()
-            alCambioPagina?.invoke(foglio.paginaCorrente())
+            val pg = foglio.paginaCorrente()
+            if (pg != paginaNotificata) {
+                paginaNotificata = pg
+                alCambioPagina?.invoke(pg)
+            }
             alMovimento?.invoke()
         }
         isFocusable = true
@@ -1003,6 +1012,12 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                 x = xy[0], y = xy[1], larghezza = (o.larghezza * fattore).coerceAtLeast(Testo.LARGHEZZA_MIN),
                 contenuto = if (abs(fattore - 1f) < 0.001f) o.contenuto else o.contenuto.scalato(fattore),
             )
+            is Riquadro -> o.copy(
+                x = xy[0], y = xy[1],
+                larghezza = o.larghezza * fattore, altezza = o.altezza * fattore,
+                spessore = o.spessore * fattore,
+                raggio = (o.raggio * fattore).coerceAtMost(kotlin.math.min(o.larghezza, o.altezza) * fattore / 2f),
+            )
         }
     }
 
@@ -1235,7 +1250,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
      * senso orario), i lati per il testo, che cambia solo larghezza.
      */
     private fun maniglie(o: Oggetto, r: RectF): List<Pair<Int, PointF>> = when (o) {
-        is Immagine -> listOf(0 to PointF(r.left, r.top), 1 to PointF(r.right, r.top), 2 to PointF(r.right, r.bottom), 3 to PointF(r.left, r.bottom))
+        is Immagine, is Riquadro -> listOf(0 to PointF(r.left, r.top), 1 to PointF(r.right, r.top), 2 to PointF(r.right, r.bottom), 3 to PointF(r.left, r.bottom))
         is Testo -> listOf(SINISTRA to PointF(r.left, r.centerY()), DESTRA to PointF(r.right, r.centerY()))
     }
 
@@ -1276,6 +1291,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                 o.spostato(nx - o.x, ny - o.y)
             }
             o is Immagine -> ridimensionata(o, maniglia, dx, dy)
+            o is Riquadro -> ridimensionataRiquadro(o, maniglia, dx, dy)
             o is Testo -> allargato(o, maniglia, dx)
             else -> o
         }
@@ -1299,6 +1315,27 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         val w = o.larghezza * f
         val h = o.altezza * f
         return o.copy(x = if (sinistra) fx - w else fx, y = if (alto) fy - h else fy, larghezza = w, altezza = h)
+    }
+
+    /** Riquadro con l'angolo [angolo] spostato di (dx, dy), angolo opposto fermo. */
+    private fun ridimensionataRiquadro(o: Riquadro, angolo: Int, dx: Float, dy: Float): Riquadro {
+        val sinistra = angolo == 0 || angolo == 3
+        val alto = angolo == 0 || angolo == 1
+        val fx = if (sinistra) o.x + o.larghezza else o.x
+        val fy = if (alto) o.y + o.altezza else o.y
+        val vx = if (sinistra) -o.larghezza else o.larghezza
+        val vy = if (alto) -o.altezza else o.altezza
+        val px = dx
+        val py = dy
+        val f = ((px * vx + py * vy) / (vx * vx + vy * vy)).coerceIn(-20f, 20f)
+        val w = (o.larghezza * (1f + f)).coerceAtLeast(12f)
+        val h = (o.altezza * (1f + f)).coerceAtLeast(12f)
+        return o.copy(
+            x = if (sinistra) fx - w else fx,
+            y = if (alto) fy - h else fy,
+            larghezza = w, altezza = h,
+            raggio = o.raggio.coerceAtMost(kotlin.math.min(w, h) / 2f),
+        )
     }
 
     /** Casella di testo allargata dal lato [lato]: il testo va a capo di nuovo. */
@@ -1382,6 +1419,7 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         val copia = when (o) {
             is Immagine -> o.copy(id = Archivio.nuovoId(), x = o.x + 24f, y = o.y + 24f)
             is Testo -> o.copy(id = Archivio.nuovoId(), x = o.x + 24f, y = o.y + 24f)
+            is Riquadro -> o.copy(id = Archivio.nuovoId(), x = o.x + 24f, y = o.y + 24f)
         }
         aggiungiOggetto(s.pagina, copia)
     }
@@ -1963,6 +2001,9 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
         private val pManigliaBordo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         private val r = RectF()
         private val mm = Matrix()
+        /** Liste riusate a ogni fotogramma della selezione, per non allocare durante il disegno. */
+        private val oggettiSelezionati = ArrayList<Oggetto>(4)
+        private val unoSolo = ArrayList<Oggetto>(1)
 
         fun cursore(x: Float, y: Float, gomma: Boolean) {
             cx = x; cy = y; visibile = true; this.gomma = gomma
@@ -1997,8 +2038,11 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
                     foglio.paginaASchermo(s.pagina, mm)
                     mm.preConcat(s.trasforma)
                     if (s.oggetti.isNotEmpty()) {
-                        val oggetti = synchronized(p) { p.oggetti.filter { it.id in s.oggetti } }
-                        foglio.disegnaOggetti(canvas, oggetti, mm)
+                        synchronized(p) {
+                            oggettiSelezionati.clear()
+                            for (o in p.oggetti) if (o.id in s.oggetti) oggettiSelezionati += o
+                        }
+                        foglio.disegnaOggetti(canvas, oggettiSelezionati, mm)
                     }
                     synchronized(p) {
                         for (t in p.tratti) if (t.id in s.ids) p.stroke(t)?.let { foglio.disegnaStroke(canvas, it, mm) }
@@ -2051,14 +2095,24 @@ class EditorView(context: Context) : FrameLayout(context), InProgressStrokesFini
             val o = anteprima ?: oggettoSelezionato() ?: return
             if (anteprima != null) {
                 foglio.paginaASchermo(sel.pagina, mm)
-                foglio.disegnaOggetti(canvas, listOf(o), mm)
+                unoSolo.clear(); unoSolo += o
+                foglio.disegnaOggetti(canvas, unoSolo, mm)
             }
             rettangoloOggetto(sel.pagina, o, r)
             canvas.drawRect(r, pCornice)
-            for ((_, pt) in maniglie(o, r)) {
-                canvas.drawCircle(pt.x, pt.y, 8 * densita, pManigliaBordo)
-                canvas.drawCircle(pt.x, pt.y, 6 * densita, pManiglia)
+            // Maniglie disegnate senza creare liste o punti a ogni fotogramma.
+            if (o is Testo) {
+                val my = r.centerY()
+                disegnaManiglia(canvas, r.left, my); disegnaManiglia(canvas, r.right, my)
+            } else {
+                disegnaManiglia(canvas, r.left, r.top); disegnaManiglia(canvas, r.right, r.top)
+                disegnaManiglia(canvas, r.right, r.bottom); disegnaManiglia(canvas, r.left, r.bottom)
             }
+        }
+
+        private fun disegnaManiglia(canvas: Canvas, x: Float, y: Float) {
+            canvas.drawCircle(x, y, 8 * densita, pManigliaBordo)
+            canvas.drawCircle(x, y, 6 * densita, pManiglia)
         }
 
         /** Cornice tratteggiata attorno alla casella in modifica. */

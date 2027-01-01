@@ -41,10 +41,20 @@ object Caratteri {
 
     private val cache = HashMap<String, Typeface>()
 
+    private fun daAsset(percorso: String): Typeface {
+        val c = contesto ?: return Typeface.SANS_SERIF
+        synchronized(cache) { cache[percorso]?.let { return it } }
+        val f = try { Typeface.createFromAsset(c.assets, percorso) } catch (e: Exception) { null }
+        if (f != null) synchronized(cache) { cache[percorso] = f }
+        return f ?: Typeface.SANS_SERIF
+    }
+
     fun base(c: Carattere): Typeface = when {
         c == Carattere.MANROPE -> manrope
         c == Carattere.SERIF -> Typeface.SERIF
         c == Carattere.MONO -> Typeface.MONOSPACE
+        c == Carattere.CAVEAT -> daAsset("fonts/Caveat.ttf")
+        c == Carattere.PATRICK_HAND -> daAsset("fonts/PatrickHand-Regular.ttf")
         else -> fileDi(c.chiave)?.let { f ->
             try { Typeface.Builder(f).build() } catch (e: Exception) { Log.w("Caratteri", "Font non leggibile: ${f.name}", e); null }
         } ?: Typeface.SANS_SERIF

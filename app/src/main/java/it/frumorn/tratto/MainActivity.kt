@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
             Schermata.Libreria -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_LIBRERIA)
             Schermata.Impostazioni -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_IMPOSTAZIONI)
             Schermata.Lezione -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_LEZIONE)
-            Schermata.Verifiche -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_VERIFICHE)
+            Schermata.Verifiche, Schermata.VerificaGuida -> outState.putString(CHIAVE_SCHERMATA, SCHERMATA_VERIFICHE)
             is Schermata.VerificaDettaglio -> {
                 outState.putString(CHIAVE_SCHERMATA, SCHERMATA_VERIFICA)
                 outState.putString(CHIAVE_NOTA, s.id)
@@ -71,6 +71,10 @@ class MainActivity : ComponentActivity() {
                 outState.putString(CHIAVE_SCHERMATA, SCHERMATA_EDITOR)
                 outState.putString(CHIAVE_NOTA, s.id)
                 outState.putString(CHIAVE_ORIGINE, s.origine)
+                stato.verificaInCorso?.let { c ->
+                    outState.putString(CHIAVE_VERIFICA, c.verificaId)
+                    outState.putString(CHIAVE_TENTATIVO, c.tentativoId)
+                }
             }
         }
     }
@@ -90,7 +94,14 @@ class MainActivity : ComponentActivity() {
             SCHERMATA_VERIFICHE -> Schermata.Verifiche
             SCHERMATA_VERIFICA -> b.getString(CHIAVE_NOTA)?.let { Schermata.VerificaDettaglio(it) } ?: Schermata.Verifiche
             SCHERMATA_VERIFICA_MODIFICA -> Schermata.VerificaModifica(b.getString(CHIAVE_NOTA))
-            SCHERMATA_EDITOR -> b.getString(CHIAVE_NOTA)?.let { Schermata.Editor(it, b.getString(CHIAVE_ORIGINE) ?: "nota-$it") } ?: Schermata.Libreria
+            SCHERMATA_EDITOR -> b.getString(CHIAVE_NOTA)?.let { notaId ->
+                b.getString(CHIAVE_VERIFICA)?.let { vid ->
+                    b.getString(CHIAVE_TENTATIVO)?.let { tid ->
+                        stato.verificaInCorso = it.frumorn.tratto.ui.ContestoVerifica(vid, tid, notaId)
+                    }
+                }
+                Schermata.Editor(notaId, b.getString(CHIAVE_ORIGINE) ?: "nota-$notaId")
+            } ?: Schermata.Libreria
             else -> Schermata.Libreria
         }
     }
@@ -159,6 +170,8 @@ class MainActivity : ComponentActivity() {
         private const val CHIAVE_SCHERMATA = "stato.schermata"
         private const val CHIAVE_NOTA = "stato.schermata.nota"
         private const val CHIAVE_ORIGINE = "stato.schermata.origine"
+        private const val CHIAVE_VERIFICA = "stato.schermata.verifica"
+        private const val CHIAVE_TENTATIVO = "stato.schermata.tentativo"
         private const val FILTRO_TUTTE = "tutte"
         private const val FILTRO_PREFERITE = "preferite"
         private const val FILTRO_LIBRI = "libri"

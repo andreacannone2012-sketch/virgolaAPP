@@ -46,6 +46,46 @@ class OggettiTest {
     }
 
     @Test
+    fun riquadriAndataERitorno() {
+        val oggetti = listOf(
+            Riquadro("r1", -120.5f, 80f, 860f, 240.25f, riempimento = 0x18FFCA26, bordo = 0xFF26231B.toInt(), spessore = 3.5f, raggio = 20f, tratteggiato = true),
+            Riquadro("r2", 0f, 0f, 100f, 5f, riempimento = 0xFF26231B.toInt(), bordo = 0, spessore = 0f, raggio = 2.5f),
+        )
+        val letti = FormatoOggetti.leggi(FormatoOggetti.scrivi(oggetti))
+        assertEquals(oggetti, letti)
+    }
+
+    @Test
+    fun iCaratteriDelleLezioniSiConservano() {
+        val t = TestoRicco(listOf(Paragrafo(listOf(
+            Frammento("Titolo", colore = 0xFF26231B.toInt(), punti = 36.5f, carattere = Carattere.CAVEAT),
+            Frammento(" definizione", punti = 18.5f, carattere = Carattere.PATRICK_HAND),
+        ))))
+        val letti = FormatoOggetti.leggi(FormatoOggetti.scrivi(listOf(Testo("t", 10f, 20f, 860f, t))))
+        val letto = letti.single() as Testo
+        assertEquals(t, letto.contenuto)
+        assertEquals(Carattere.CAVEAT, letto.contenuto.paragrafi[0].frammenti[0].carattere)
+        assertEquals(Carattere.PATRICK_HAND, letto.contenuto.paragrafi[0].frammenti[1].carattere)
+    }
+
+    @Test
+    fun unaVecchiaLavagnaConSoloTestiSiLeggeAncora() {
+        // Formato scritto dalle versioni precedenti: solo testi, senza riquadri ne' caratteri nuovi.
+        val json = """
+            {"versione":1,"oggetti":[
+              {"tipo":"testo","id":"t1","x":80,"y":80,"w":760,"paragrafi":[
+                {"stile":"titolo","frammenti":[{"testo":"Vecchia lezione"}]},
+                {"frammenti":[{"testo":"Testo modificabile"}]}
+              ]}
+            ]}
+        """.trimIndent()
+        val letti = FormatoOggetti.leggi(json)
+        val t = letti.single() as Testo
+        assertEquals("Vecchia lezione\nTesto modificabile", t.contenuto.testoSemplice)
+        assertEquals(760f, t.larghezza, 0.001f)
+    }
+
+    @Test
     fun siScrivonoSoloIValoriDiversiDalPredefinito() {
         val j = JSONObject(FormatoOggetti.scrivi(listOf(Testo("t", 0f, 0f, 300f, TestoRicco.semplice("ciao")))))
         assertEquals(1, j.getInt("versione"))

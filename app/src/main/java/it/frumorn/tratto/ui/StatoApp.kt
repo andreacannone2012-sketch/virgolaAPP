@@ -48,6 +48,8 @@ sealed interface Schermata {
     data class VerificaDettaglio(val id: String) : Schermata
     /** Creazione ([id] null) o modifica di una verifica. */
     data class VerificaModifica(val id: String?) : Schermata
+    /** Guida illustrata della sezione Verifiche. */
+    data object VerificaGuida : Schermata
 }
 
 sealed interface Filtro {
@@ -57,6 +59,9 @@ sealed interface Filtro {
     data object Cestino : Filtro
     data class InCartella(val id: String) : Filtro
 }
+
+/** Una esercitazione aperta nell'editor delle Note: verifica, tentativo e Nota del tentativo. */
+data class ContestoVerifica(val verificaId: String, val tentativoId: String, val notaId: String)
 
 /** [immagine] e' un data URL JPEG. */
 class RichiestaLezione(val immagine: String)
@@ -115,6 +120,12 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
     var libroDaRiprendere by mutableStateOf<RipresaLibro?>(null)
     var filtro by mutableStateOf<Filtro>(Filtro.Tutte)
     var ricerca by mutableStateOf("")
+    /** Ricerca nella sezione Verifiche: separata dalla ricerca delle note. */
+    var ricercaVerifiche by mutableStateOf("")
+    /** Contesto dell'esercitazione aperta nell'editor, o null se si sta scrivendo una nota normale. */
+    var verificaInCorso by mutableStateOf<ContestoVerifica?>(null)
+    /** Vero quando l'utente prova a uscire dall'esercitazione: la UI mostra l'avviso. */
+    var confermaUscitaVerifica by mutableStateOf(false)
     var indiceCaricato by mutableStateOf(false)
         private set
     /** Cresce quando cambia il testo cercabile di una nota: la libreria rifa' la ricerca. */
@@ -341,6 +352,82 @@ class StatoApp(private val context: Context, val archivio: Archivio, val prefere
             libroApriVista = null
             schermata = Schermata.Libreria
         }
+    }
+
+    /**
+     * Avvia un nuovo tentativo: crea la Nota del tentativo dalla versione bianca (come Nota di
+     * Virgola, con il documento di partenza) e la apre nell'editor delle Note.
+     * Ritorna l'errore da mostrare, o null se il tentativo e' partito.
+     */
+    suspend fun avviaTentativoVerifica(verificaId: String): String? {
+        val esito = withContext(Dispatchers.IO) {
+            runCatching {
+                val v = verifiche.perId(verificaId) ?: error("Verifica non trovata.")
+                val bianca = v.documento(it.frumorn.tratto.verifiche.RuoloDocumento.BIANCA)
+                    ?: error("Aggiungi prima la versione bianca.")
+                if (!verifiche.esiste(bianca)) error("Il file della versione bianca non è disponibile.")
+                val file = verifiche.file(bianca)
+                val tid = it.frumorn.tratto.verifiche.ArchivioVerifiche.nuovoId()
+                val notaId = it.frumorn.tratto.data.Archivio.nuovoId()
+                val titolo = "Verifica · ${v.titolo}"
+                val nota: NotaInfo
+                if (bianca.tipo == it.frumorn.tratto.verifiche.TipoAllegato.PDF) {
+                    val pagine = PdfSfondo.dimensioni(file)
+                    if (pagine.isEmpty()) error("Il PDF della versione bianca non ha pagine.")
+                    nota = archivio.notaTentativo(
+                        titolo = titolo, verificaId = v.id, tentativoId = tid,
+                        pagine = pagine, pdf = file, id = notaId,
+                    )
+                } else {
+                    val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(file.path, opts)
+                    if (opts.outWidth <= 0 || opts.outHeight <= 0) error("Non riesco a leggere l'immagine della versione bianca.")
+                    val ext = when (bianca.tipo) {
+                        it.frumorn.tratto.verifiche.TipoAllegato.JPEG -> "jpg"
+                        it.frumorn.tratto.verifiche.TipoAllegato.WEBP -> "webp"
+                        else -> "png"
+                    }
+                    nota = archivio.notaTentativo(
+                        titolo = titolo, verificaId = v.id, tentativoId = tid,
+                        pagine = listOf(opts.outWidth.toFloat() to opts.outHeight.toFloat()),
+                        immagine = file, estensioneImmagine = ext, id = notaId,
+                    )
+                }
+                val t = verifiche.avviaTentativo(v.id, nota = nota.id, id = tid)
+                if (t == null) {
+                    archivio.elimina(setOf(nota.id))
+                    error("Non riesco ad avviare il tentativo: riprova.")
+                }
+                Triple(v.id, t.id, nota.id)
+            }
+        }
+        esito.onFailure { return it.message ?: "Non riesco ad avviare il tentativo: riprova." }
+        val (vid, tid, nid) = esito.getOrThrow()
+        verificaInCorso = ContestoVerifica(vid, tid, nid)
+        confermaUscitaVerifica = false
+        schermata = Schermata.Editor(nid, "verifica-$tid")
+        return null
+    }
+
+    /** Apre il lavoro di un tentativo (in corso da riprendere, oppure concluso da consultare) nell'editor. */
+    fun apriTentativo(verificaId: String, tentativoId: String, notaId: String) {
+        if (!it.frumorn.tratto.data.Archivio.idSicuro(notaId)) return
+        verificaInCorso = ContestoVerifica(verificaId, tentativoId, notaId)
+        confermaUscitaVerifica = false
+        schermata = Schermata.Editor(notaId, "verifica-$tentativoId")
+    }
+
+    /** Chiude il contesto dell'esercitazione e torna al dettaglio della verifica. */
+    suspend fun chiudiContestoVerifica(statoTentativo: it.frumorn.tratto.verifiche.StatoTentativo): Boolean {
+        val c = verificaInCorso ?: return false
+        val ok = withContext(Dispatchers.IO) {
+            runCatching { verifiche.chiudiTentativo(c.verificaId, c.tentativoId, statoTentativo) }.getOrDefault(false)
+        }
+        if (!ok) return false
+        verificaInCorso = null
+        confermaUscitaVerifica = false
+        schermata = Schermata.VerificaDettaglio(c.verificaId)
+        return true
     }
 
     /** Crea una nota vuota e la apre subito. */

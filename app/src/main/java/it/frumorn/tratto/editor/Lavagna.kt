@@ -2,6 +2,7 @@ package it.frumorn.tratto.editor
 
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.data.Tratto
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -133,6 +134,75 @@ object Lavagna {
 
     /** Vero se i comandi delle pagine (aggiungi, elimina, sfondo, duplica...) valgono per questa nota. */
     fun comandiPagina(libro: Boolean, lavagna: Boolean): Boolean = !libro && !lavagna
+
+    /**
+     * Bounding box che contiene tutti i riquadri [riquadri] (ognuno [minX, minY, maxX, maxY]),
+     * oppure null se non ce n'e' nessuno di valido.
+     */
+    fun areaOccupata(riquadri: List<FloatArray>): FloatArray? {
+        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+        for (r in riquadri) {
+            if (r.size < 4) continue
+            if (r[0] < minX) minX = r[0]; if (r[1] < minY) minY = r[1]
+            if (r[2] > maxX) maxX = r[2]; if (r[3] > maxY) maxY = r[3]
+        }
+        return if (minX > maxX || minY > maxY) null else floatArrayOf(minX, minY, maxX, maxY)
+    }
+
+    /**
+     * Sceglie dove mettere un contenuto largo [larghezza] e alto [altezza] rispetto ai riquadri gia'
+     * occupati [occupati] (ognuno [minX, minY, maxX, maxY]), lasciando [spazio] di aria.
+     * Prova a destra, in basso, a sinistra e in alto rispetto all'area occupata e prende il posto
+     * che la allarga meno; a parita' di area, prende quello piu' vicino al centro dell'area.
+     * Restituisce [x, y] dell'angolo in alto a sinistra del nuovo contenuto.
+     * Senza contenuto esistente restituisce [margine, margine].
+     */
+    fun posizionaNuovoContenuto(
+        occupati: List<FloatArray>,
+        larghezza: Float,
+        altezza: Float,
+        spazio: Float = 140f,
+        margine: Float = 80f,
+    ): FloatArray {
+        val u = areaOccupata(occupati) ?: return floatArrayOf(margine, margine)
+        val cx = (u[0] + u[2]) / 2f; val cy = (u[1] + u[3]) / 2f
+        val candidati = arrayOf(
+            floatArrayOf(u[2] + spazio, u[1]),                 // a destra
+            floatArrayOf(u[0], u[3] + spazio),                  // in basso
+            floatArrayOf(u[0] - spazio - larghezza, u[1]),      // a sinistra
+            floatArrayOf(u[0], u[1] - spazio - altezza),        // in alto
+        )
+        var migliore = candidati[0]
+        var areaMigliore = Float.MAX_VALUE
+        var distMigliore = Float.MAX_VALUE
+        for (c in candidati) {
+            val sx0 = min(u[0], c[0]); val sy0 = min(u[1], c[1])
+            val sx1 = max(u[2], c[0] + larghezza); val sy1 = max(u[3], c[1] + altezza)
+            val area = (sx1 - sx0) * (sy1 - sy0)
+            val dx = (c[0] + larghezza / 2f) - cx; val dy = (c[1] + altezza / 2f) - cy
+            val dist = dx * dx + dy * dy
+            if (area < areaMigliore - 0.5f || (abs(area - areaMigliore) <= 0.5f && dist < distMigliore)) {
+                migliore = c; areaMigliore = area; distMigliore = dist
+            }
+        }
+        return migliore
+    }
+
+    /**
+     * Scala da usare per il testo di una lezione rispetto a quello gia' presente sulla lavagna.
+     * [misure] sono le dimensioni (in unita' di tela) della scrittura gia' presente;
+     * [misuraLezione] e' la dimensione del testo normale della lezione. Si usa la mediana, cosi'
+     * un titolo isolato non cambia la scala; senza misure valide la scala resta 1.
+     */
+    fun scalaPerTestiEsistenti(misure: List<Float>, misuraLezione: Float): Float {
+        if (misuraLezione <= 0f) return 1f
+        val valide = misure.filter { it > 0f && it.isFinite() }.sorted()
+        if (valide.isEmpty()) return 1f
+        val mediana = if (valide.size % 2 == 1) valide[valide.size / 2]
+            else (valide[valide.size / 2 - 1] + valide[valide.size / 2]) / 2f
+        return (mediana / misuraLezione).coerceIn(0.7f, 2.0f)
+    }
 
     /** Riquadro [minX, minY, maxX, maxY] di un tratto, allargato di mezzo spessore. */
     fun scatola(t: Tratto): FloatArray {

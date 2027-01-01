@@ -166,7 +166,27 @@ fun SharedTransitionScope.SchermataEditor(
     // Indietro predittivo: la nota si rimpicciolisce seguendo il dito, poi torna nella sua scheda.
     val indietro = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    // Contesto dell'esercitazione: la Nota aperta e' il lavoro di un tentativo di verifica.
+    val contestoVerifica = stato.verificaInCorso?.takeIf { it.notaId == destinazione.id }
+    val tentativoVerifica = contestoVerifica?.let { c ->
+        stato.verifiche.verifiche.value.firstOrNull { it.id == c.verificaId }?.tentativi?.firstOrNull { it.id == c.tentativoId }
+    }
+    val esercitazioneInCorso = contestoVerifica != null && tentativoVerifica?.stato == it.frumorn.tratto.verifiche.StatoTentativo.IN_CORSO
     PredictiveBackHandler { eventi ->
+        if (contestoVerifica != null) {
+            try {
+                eventi.collect { indietro.snapTo(0f) }
+                if (esercitazioneInCorso) {
+                    stato.confermaUscitaVerifica = true
+                } else {
+                    stato.verificaInCorso = null
+                    stato.schermata = Schermata.VerificaDettaglio(contestoVerifica.verificaId)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            }
+            return@PredictiveBackHandler
+        }
         try {
             eventi.collect { indietro.snapTo(it.progress) }
             // Gesto confermato: azzera la trasformazione prima di cambiare schermata.
@@ -593,6 +613,7 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
     var titolo by remember(s.titolo) { mutableStateOf(s.titolo) }
     // Collegamento a Google Docs (solo versione completa): pallino accanto al titolo e voci del menu.
     val docs = rememberGoogleDocs(s)
+    val notaTentativo = stato.verificaInCorso?.notaId == s.id
     Surface(color = MaterialTheme.colorScheme.background, modifier = modifier.fillMaxWidth()) {
         BoxWithConstraints {
         // Sugli schermi stretti le azioni secondarie passano nel menu «Altro»: il titolo resta leggibile.
@@ -602,7 +623,18 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                 Modifier.windowInsetsPadding(WindowInsets.statusBars).height(72.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GruppoBarra { BottoneIcona(R.drawable.ic_arrow_back, if (stato.libroDaRiprendere != null) "Torna al libro" else "Torna alle note") { stato.indietroEditor() } }
+                GruppoBarra { BottoneIcona(R.drawable.ic_arrow_back, if (notaTentativo) "Torna alla verifica" else if (stato.libroDaRiprendere != null) "Torna al libro" else "Torna alle note") {
+                    val c = stato.verificaInCorso
+                    if (c != null && c.notaId == s.id) {
+                        val t = stato.verifiche.verifiche.value.firstOrNull { it.id == c.verificaId }?.tentativi?.firstOrNull { it.id == c.tentativoId }
+                        if (t?.stato == it.frumorn.tratto.verifiche.StatoTentativo.IN_CORSO) {
+                            stato.confermaUscitaVerifica = true
+                        } else {
+                            stato.verificaInCorso = null
+                            stato.schermata = Schermata.VerificaDettaglio(c.verificaId)
+                        }
+                    } else stato.indietroEditor()
+                } }
                 Spacer(Modifier.width(12.dp))
                 Box(
                     Modifier.weight(1f).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = if (barraCompatta) 14.dp else 22.dp),
@@ -748,11 +780,11 @@ private fun BarraSuperiore(stato: StatoApp, s: SessioneEditor, modifier: Modifie
                                     if (riascolto.inCorso) DropdownMenuItem(text = { Text("Ferma la lettura") }, leadingIcon = { Icona(R.drawable.ic_close, null) },
                                         onClick = { menu = false; riascolto.ferma() })
                                 }
-                                if (s.haPdf) DropdownMenuItem(text = { Text(if (s.libro) "Esci dalla modalità libro" else "Leggi come libro") }, leadingIcon = { Icona(R.drawable.ic_pages, null) },
+                                if (s.haPdf && !notaTentativo) DropdownMenuItem(text = { Text(if (s.libro) "Esci dalla modalità libro" else "Leggi come libro") }, leadingIcon = { Icona(R.drawable.ic_pages, null) },
                                     onClick = { menu = false; s.alternaLibro() })
-                                if (s.haPdf) DropdownMenuItem(text = { Text("Esporta con appunti a lato (PDF)") }, leadingIcon = { Icona(R.drawable.ic_picture_as_pdf, null) },
+                                if (s.haPdf && !notaTentativo) DropdownMenuItem(text = { Text("Esporta con appunti a lato (PDF)") }, leadingIcon = { Icona(R.drawable.ic_picture_as_pdf, null) },
                                     onClick = { menu = false; creaPdfLibro.launch(s.titolo.ifBlank { "Libro" } + " con appunti.pdf") })
-                                if (s.haPdf) {
+                                if (s.haPdf && !notaTentativo) {
                                     DropdownMenuItem(
                                         text = { Text(if (appuntiInfo == null) "Crea gli appunti" else "Apri gli appunti") },
                                         leadingIcon = { Icona(R.drawable.ic_edit_note, null) },

@@ -184,6 +184,11 @@ class Preferenze(context: Context) {
     }
     fun impostaGommaUnaVolta(v: Boolean) { gommaUnaVolta = v; sp.edit { putBoolean("gommaUnaVolta", v) } }
 
+    /** Il suggerimento iniziale della sezione Verifiche è stato chiuso dall'utente. */
+    var suggerimentoVerificheChiuso by mutableStateOf(sp.getBoolean("verifiche_suggerimento_chiuso", false))
+        private set
+    fun chiudiSuggerimentoVerifiche() { suggerimentoVerificheChiuso = true; sp.edit { putBoolean("verifiche_suggerimento_chiuso", true) } }
+
     /** Già visto il passaggio sulla soglia di Lezioni (Punto che lascia il posto a Orecchia). */
     val sogliaVista: Boolean get() = sp.getBoolean("soglia_lezioni_vista", false)
     fun segnaSogliaVista() { sp.edit { putBoolean("soglia_lezioni_vista", true) } }

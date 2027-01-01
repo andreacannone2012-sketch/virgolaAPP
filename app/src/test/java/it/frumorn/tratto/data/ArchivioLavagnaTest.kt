@@ -62,6 +62,32 @@ class ArchivioLavagnaTest {
     }
 
     @Test
+    fun aggiungereUnaLezioneConservaITestiEITrattiGiaPresenti() {
+        val lava = archivio.nuovaNota(Sfondo.PUNTINI, null, lavagna = true)
+        val pagina = archivio.pagine(lava.id).first()
+        val testo = Testo("t1", 10f, 20f, 300f, TestoRicco.semplice("Appunti miei"))
+        val riquadro = Riquadro("r1", 50f, 60f, 400f, 120f, riempimento = 0x18FFCA26, bordo = 0xFF26231B.toInt())
+        val tratto = Tratto(7L, Penna.PENNA, 0xFF112233.toInt(), 3f, floatArrayOf(1f, 2f, 0.5f, 0f, 0f, 0f, 30f, 40f, 0.5f, 0f, 0f, 8f))
+        archivio.salvaOggetti(lava.id, pagina.id, listOf(testo, riquadro))
+        archivio.salvaTratti(lava.id, pagina.id, listOf(tratto))
+
+        // Come fa il trasferimento: legge, aggiunge in coda e riscrive.
+        val nuoviOggetti = archivio.oggetti(lava.id, pagina.id) + Testo("t2", 500f, 20f, 300f, TestoRicco(listOf(Paragrafo(listOf(Frammento("Lezione", carattere = Carattere.CAVEAT))))))
+        val nuoviTratti = archivio.tratti(lava.id, pagina.id) + Tratto(8L, Penna.STILOGRAFICA, 0xFF000000.toInt(), 2f, floatArrayOf(5f, 5f, 0.5f, 0f, 0f, 0f, 50f, 50f, 0.5f, 0f, 0f, 8f))
+        archivio.salvaOggetti(lava.id, pagina.id, nuoviOggetti)
+        archivio.salvaTratti(lava.id, pagina.id, nuoviTratti)
+
+        val letti = archivio.oggetti(lava.id, pagina.id)
+        assertEquals(listOf("t1", "r1", "t2"), letti.map { it.id })
+        assertEquals("Appunti miei", (letti[0] as Testo).contenuto.testoSemplice)
+        assertEquals(riquadro, letti[1])
+        assertEquals(Carattere.CAVEAT, (letti[2] as Testo).contenuto.paragrafi[0].frammenti[0].carattere)
+        val trattiLetti = archivio.tratti(lava.id, pagina.id)
+        assertEquals(listOf(7L, 8L), trattiLetti.map { it.id })
+        assertEquals(30f, trattiLetti[0].punti[6], 0.001f)
+    }
+
+    @Test
     fun iSegnalibriSiSalvanoERileggono() {
         val lava = archivio.nuovaNota(Sfondo.PUNTINI, null, lavagna = true)
         val elenco = listOf(Segnalibro("s1", "Idee", 120f, -340f), Segnalibro("s2", "Progetto", 5000.5f, 2000f))

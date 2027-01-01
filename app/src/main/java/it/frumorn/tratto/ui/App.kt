@@ -66,6 +66,7 @@ fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
                     is Schermata.Editor -> "editor-${it.id}"
                     is Schermata.VerificaDettaglio -> "verifica-${it.id}"
                     is Schermata.VerificaModifica -> "verifica-mod-${it.id}"
+                    is Schermata.VerificaGuida -> "verifica-guida"
                     else -> "libreria"
                 }
             },
@@ -94,14 +95,28 @@ fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
                 is Schermata.VerificaModifica -> {
                     it.frumorn.tratto.ui.verifiche.SchermataVerificaModifica(stato, s.id)
                 }
+                is Schermata.VerificaGuida -> {
+                    it.frumorn.tratto.ui.verifiche.SchermataVerificaGuida(stato)
+                }
                 is Schermata.Editor -> {
+                    val animazioneEditor = this
                     val context = LocalContext.current
                     val sessione = remember(s.id) { SessioneEditor(stato, s.id, context).also { it.apri() } }
                     DisposableEffect(sessione) {
                         alSessione(sessione)
                         onDispose { sessione.chiudi(); alSessione(null) }
                     }
-                    SchermataEditor(stato, s, sessione, this)
+                    Box(Modifier.fillMaxSize()) {
+                        SchermataEditor(stato, s, sessione, animazioneEditor)
+                        // L'esercitazione usa l'editor delle Note; qui si aggiungono solo cronometro e comandi della verifica.
+                        val contesto = stato.verificaInCorso?.takeIf { it.notaId == s.id }
+                        if (contesto != null) {
+                            it.frumorn.tratto.ui.verifiche.BarraVerifica(
+                                stato, sessione, contesto,
+                                Modifier.align(Alignment.BottomCenter),
+                            )
+                        }
+                    }
                 }
             }
         }

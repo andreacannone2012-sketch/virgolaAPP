@@ -11,6 +11,8 @@ import java.io.IOException
  *
  *   {"versione":1,"oggetti":[
  *     {"tipo":"immagine","id":"...","file":"immagini/<id>.webp","x":100,"y":200,"w":300,"h":200},
+ *     {"tipo":"riquadro","id":"...","x":80,"y":120,"w":400,"h":120,
+ *      "riempimento":"#1FFFCA26","bordo":"#26231B","spessore":3,"raggio":16,"tratteggiato":true},
  *     {"tipo":"testo","id":"...","x":80,"y":120,"w":400,"paragrafi":[
  *        {"stile":"titolo","allineamento":"centro","elenco":"puntato","rientro":1,"frammenti":[
  *           {"testo":"Ciao","grassetto":true,"corsivo":true,"sottolineato":true,"barrato":true,
@@ -40,6 +42,15 @@ object FormatoOggetti {
                 is Testo -> j.put("tipo", "testo")
                     .put("x", num(o.x)).put("y", num(o.y)).put("w", num(o.larghezza))
                     .put("paragrafi", scriviTesto(o.contenuto))
+                is Riquadro -> j.put("tipo", "riquadro")
+                    .put("x", num(o.x)).put("y", num(o.y)).put("w", num(o.larghezza)).put("h", num(o.altezza))
+                    .apply {
+                        if (o.riempimento != 0) put("riempimento", colore(o.riempimento))
+                        if (o.bordo != 0) put("bordo", colore(o.bordo))
+                        put("spessore", num(o.spessore))
+                        put("raggio", num(o.raggio))
+                        if (o.tratteggiato) put("tratteggiato", true)
+                    }
             }
             elenco.put(j)
         }
@@ -69,6 +80,18 @@ object FormatoOggetti {
                 "testo" -> {
                     val paragrafi = j.optJSONArray("paragrafi") ?: JSONArray()
                     out += Testo(id, x, y, w.coerceAtLeast(Testo.LARGHEZZA_MIN), leggiTesto(paragrafi))
+                }
+                "riquadro" -> {
+                    val h = j.optDouble("h", 0.0).toFloat()
+                    if (!(w > 0f) || !(h > 0f)) continue
+                    out += Riquadro(
+                        id, x, y, w, h,
+                        riempimento = leggiColore(j.optString("riempimento")) ?: 0,
+                        bordo = leggiColore(j.optString("bordo")) ?: 0,
+                        spessore = j.optDouble("spessore", 3.0).toFloat().coerceAtLeast(0f),
+                        raggio = j.optDouble("raggio", 16.0).toFloat().coerceAtLeast(0f),
+                        tratteggiato = j.optBoolean("tratteggiato"),
+                    )
                 }
             }
         }

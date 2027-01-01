@@ -16,7 +16,9 @@ import android.text.TextPaint
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.SuperscriptSpan
+import it.frumorn.tratto.data.Allineamento
 import it.frumorn.tratto.data.Archivio
+import it.frumorn.tratto.data.Carattere
 import it.frumorn.tratto.data.Cartella
 import it.frumorn.tratto.data.Foglio
 import it.frumorn.tratto.data.Frammento
@@ -26,6 +28,7 @@ import it.frumorn.tratto.data.Oggetto
 import it.frumorn.tratto.data.Paragrafo
 import it.frumorn.tratto.data.Pagina
 import it.frumorn.tratto.data.Penna
+import it.frumorn.tratto.data.Riquadro
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.data.StileParagrafo
 import it.frumorn.tratto.data.Testo
@@ -33,9 +36,13 @@ import it.frumorn.tratto.data.TestoRicco
 import it.frumorn.tratto.data.Tratto
 import it.frumorn.tratto.data.UNITA_PER_PUNTO
 import it.frumorn.tratto.data.scriviAtomico
+import it.frumorn.tratto.editor.DisegnoOggetti
+import it.frumorn.tratto.editor.Impaginazione
+import it.frumorn.tratto.editor.Lavagna
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStream
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -50,6 +57,13 @@ object LezioneInNota {
     private const val SPAZIO = 14f           // aria tra due blocchi
     private const val LARGHEZZA_UTILE = Foglio.LARGHEZZA - 2 * MARGINE
     private const val ALTEZZA_UTILE = Foglio.ALTEZZA - 2 * MARGINE
+    private const val LARGHEZZA_LEZIONE = LARGHEZZA_UTILE
+    /** Misura del testo normale della lezione (Patrick Hand 31): riferimento per la scala sulla lavagna. */
+    private const val TESTO_NORMALE = 31f
+    /** Aria tra la lezione e il contenuto gia' presente sulla lavagna. */
+    private const val SPAZIO_TRA_CONTENUTI = 140f
+    /** Aria tra due blocchi della lezione. */
+    private const val SPAZIO_BLOCCO = 30f
 
     private const val INCHIOSTRO = 0xFF26231B.toInt()
     private const val ACCENTO = INCHIOSTRO
@@ -78,16 +92,21 @@ object LezioneInNota {
         class Disegno(val pezzo: Pezzo) : Elem(pezzo.altezza)
     }
 
-    /** Crea una lavagna infinita con la lezione (testi modificabili e tratti vettoriali) e la restituisce. */
-    fun crea(@Suppress("UNUSED_PARAMETER") contesto: Context, archivio: Archivio, l: Lezione, cartellaId: String?): NotaInfo {
+    /** Crea una lavagna infinita con la lezione (testi, riquadri e tratti vettoriali) e la restituisce. */
+    fun crea(contesto: Context, archivio: Archivio, l: Lezione, cartellaId: String?): NotaInfo {
         archivio.caricaIndice()
         val info = archivio.nuovaNota(Sfondo.PUNTINI, cartellaId, l.titolo, lavagna = true)
         val pagina = archivio.pagine(info.id).firstOrNull() ?: return info
-        val x = 80f; val y = 80f; val larghezza = 760f
-        val (oggetti, voci) = oggettiDellaLezione(l, x, y, larghezza, pagina.id)
-        val (tratti, ids) = trattiDaAnnotazioni(l.annotazioni, voci, 1L)
+        val mano = carattere(contesto, "Caveat.ttf", Typeface.create(Typeface.SERIF, Typeface.BOLD))
+        val etichette = carattere(contesto, "PatrickHand-Regular.ttf", Typeface.SANS_SERIF)
+        val costruita = costruisciLezione(l, mano, etichette, 1L)
+        val ox = 80f; val oy = 80f; val scala = 1f
+        val oggetti = costruita.oggetti.map { trasformaOggetto(it, scala, ox, oy) }
+        val tratti = costruita.tratti.map { trasformaTratto(it, scala, ox, oy) }
+        val voci = vociLayout(l, pagina.id, costruita.blocchi, scala, ox, oy)
+        val (trattiAnn, ids) = trattiDaAnnotazioni(l.annotazioni, voci, 1L + costruita.tratti.size)
         archivio.salvaOggetti(info.id, pagina.id, oggetti)
-        archivio.salvaTratti(info.id, pagina.id, tratti)
+        archivio.salvaTratti(info.id, pagina.id, tratti + trattiAnn)
         aggiungiLayout(archivio, info.id, voci)
         val mappa = JSONObject().put(l.id, JSONArray(ids))
         scriviMappa(archivio, info.id, mappa)
@@ -95,38 +114,50 @@ object LezioneInNota {
     }
 
     /**
-     * Aggiunge la lezione a una lavagna infinita gia' creata: testi e tratti diventano parte della
-     * sua unica tela, in basso sotto il contenuto che c'e' gia'.
+     * Aggiunge la lezione a una lavagna infinita gia' creata. Il contenuto e' costruito con i suoi
+     * riquadri, le schede e i caratteri a mano; la scala segue il testo gia' presente e il posto
+     * viene scelto accanto all'area occupata, senza coprirla e senza allontanarsi troppo.
      */
-    fun aggiungiALavagna(@Suppress("UNUSED_PARAMETER") contesto: Context, archivio: Archivio, l: Lezione, notaId: String) {
+    fun aggiungiALavagna(contesto: Context, archivio: Archivio, l: Lezione, notaId: String) {
         archivio.caricaIndice()
         val pagina = archivio.pagine(notaId).firstOrNull() ?: throw IllegalStateException("La lavagna non c'e' piu'.")
-        val oggetti = archivio.oggetti(notaId, pagina.id).toMutableList()
-        val tratti = archivio.tratti(notaId, pagina.id)
-        var basso = 0f
-        for (o in oggetti) {
-            val h = when (o) {
-                is Immagine -> o.y + o.altezza
-                is Testo -> o.y + altezzaStimata(o.contenuto, o.larghezza)
-                else -> o.y + 80f
-            }
-            if (h > basso) basso = h
+        val oggettiEsistenti = archivio.oggetti(notaId, pagina.id)
+        val trattiEsistenti = archivio.tratti(notaId, pagina.id)
+        val mano = carattere(contesto, "Caveat.ttf", Typeface.create(Typeface.SERIF, Typeface.BOLD))
+        val etichette = carattere(contesto, "PatrickHand-Regular.ttf", Typeface.SANS_SERIF)
+
+        // Riquadri realmente occupati sulla tela: tratti, oggetti e segnalibri.
+        val occupati = ArrayList<FloatArray>()
+        for (t in trattiEsistenti) occupati += Lavagna.scatola(t)
+        for (o in oggettiEsistenti) {
+            val r = runCatching { DisegnoOggetti.riquadro(o) }.getOrNull() ?: continue
+            occupati += floatArrayOf(r.left, r.top, r.right, r.bottom)
         }
-        for (t in tratti) {
-            val p = t.punti
-            for (i in 0 until t.quanti) {
-                val y = p[i * Tratto.CAMPI + 1] + t.spessore
-                if (y > basso) basso = y
-            }
+        for (b in archivio.segnalibri(notaId)) occupati += floatArrayOf(b.x - 1f, b.y - 1f, b.x + 1f, b.y + 1f)
+
+        // Scala del testo: si confronta il testo normale della lezione con quello gia' scritto.
+        val misure = ArrayList<Float>()
+        for (o in oggettiEsistenti) {
+            if (o !is Testo) continue
+            val punti = o.contenuto.paragrafi.flatMap { p -> p.frammenti.map { it.puntiEffettivi(p) } }
+            punti.minOrNull()?.let { misure += it * UNITA_PER_PUNTO }
         }
-        val baseY = if (oggetti.isEmpty() && tratti.isEmpty()) 80f else basso + 140f
-        val (nuoviOggetti, voci) = oggettiDellaLezione(l, 80f, baseY, 760f, pagina.id)
-        val idsEsistenti = if (tratti.isEmpty()) 0L else tratti.maxOf { it.id }.coerceAtMost(ID_MAX_ANNOTAZIONE - 1)
-        val (nuoviTratti, ids) = trattiDaAnnotazioni(l.annotazioni, voci, idsEsistenti + 1)
-        oggetti += nuoviOggetti
-        tratti += nuoviTratti
-        archivio.salvaOggetti(notaId, pagina.id, oggetti)
-        archivio.salvaTratti(notaId, pagina.id, tratti)
+        val scala = Lavagna.scalaPerTestiEsistenti(misure, TESTO_NORMALE)
+
+        val idsEsistenti = if (trattiEsistenti.isEmpty()) 0L else trattiEsistenti.maxOf { it.id }.coerceAtMost(ID_MAX_ANNOTAZIONE - 1)
+        val costruita = costruisciLezione(l, mano, etichette, idsEsistenti + 1)
+        val larghezza = costruita.larghezza * scala
+        val altezza = costruita.altezza * scala
+        val pos = Lavagna.posizionaNuovoContenuto(occupati, larghezza, altezza, spazio = SPAZIO_TRA_CONTENUTI)
+        val ox = pos[0]; val oy = pos[1]
+
+        val nuoviOggetti = costruita.oggetti.map { trasformaOggetto(it, scala, ox, oy) }
+        val nuoviTratti = costruita.tratti.map { trasformaTratto(it, scala, ox, oy) }
+        val voci = vociLayout(l, pagina.id, costruita.blocchi, scala, ox, oy)
+        val (trattiAnn, ids) = trattiDaAnnotazioni(l.annotazioni, voci, idsEsistenti + 1 + nuoviTratti.size)
+
+        archivio.salvaOggetti(notaId, pagina.id, oggettiEsistenti + nuoviOggetti)
+        archivio.salvaTratti(notaId, pagina.id, trattiEsistenti + nuoviTratti + trattiAnn)
         aggiungiLayout(archivio, notaId, voci)
         val mappa = leggiMappa(archivio, notaId)
         val vecchi = mappa.optJSONArray(l.id)
@@ -141,80 +172,309 @@ object LezioneInNota {
     private const val ID_MAX_ANNOTAZIONE = 1_000_000L
     private const val COLONNA = 760f
 
-    private fun paragrafiDi(b: Blocco): List<Paragrafo> {
-        val out = ArrayList<Paragrafo>()
-        fun p(testo: String, stile: StileParagrafo = StileParagrafo.NORMALE) {
-            if (testo.isBlank()) return
-            out += Paragrafo(listOf(Frammento(testo)), stile)
-        }
-        when (b.tipo) {
-            "title" -> p(b.testo, StileParagrafo.TITOLO)
-            "def" -> {
-                p(b.testo, StileParagrafo.INTESTAZIONE1)
-                b.corpo?.let { p(it) }
-                b.esempio?.let { p("Esempio: $it", StileParagrafo.SOTTOTITOLO) }
-            }
-            "ex" -> p("Esempio: ${b.corpo.orEmpty()}", StileParagrafo.SOTTOTITOLO)
-            "list" -> {
-                p(b.testo, StileParagrafo.INTESTAZIONE2)
-                b.voci.forEach { p("• $it") }
-            }
-            "map" -> {
-                p(b.testo, StileParagrafo.INTESTAZIONE2)
-                fun nodo(n: NodoMappa, livello: Int) {
-                    val legame = if (n.legame.isNotBlank()) "${n.legame}: " else ""
-                    p("  ".repeat(livello) + legame + n.testo)
-                    n.figli.forEach { nodo(it, livello + 1) }
-                }
-                b.nodi.forEach { nodo(it, 0) }
-            }
-            "box", "hl" -> {
-                p(b.testo, StileParagrafo.INTESTAZIONE3)
-                b.nota?.takeIf { it.isNotBlank() }?.let { p("← $it", StileParagrafo.SOTTOTITOLO) }
-            }
-            "small" -> p(b.testo, StileParagrafo.SOTTOTITOLO)
-            else -> {
-                p(b.testo)
-                b.nota?.takeIf { it.isNotBlank() }?.let { p("← $it", StileParagrafo.SOTTOTITOLO) }
-            }
-        }
-        if (out.isEmpty()) out += Paragrafo()
-        return out
+    /** Un oggetto trasformato dalla pagina della lezione (scala 1) alla posizione sulla lavagna. */
+    private fun trasformaOggetto(o: Oggetto, scala: Float, ox: Float, oy: Float): Oggetto = when (o) {
+        is Testo -> o.copy(
+            x = ox + o.x * scala, y = oy + o.y * scala, larghezza = o.larghezza * scala,
+            contenuto = if (abs(scala - 1f) < 0.0001f) o.contenuto else o.contenuto.scalato(scala),
+        )
+        is Riquadro -> o.copy(
+            x = ox + o.x * scala, y = oy + o.y * scala,
+            larghezza = o.larghezza * scala, altezza = o.altezza * scala,
+            spessore = o.spessore * scala, raggio = o.raggio * scala,
+        )
+        is Immagine -> o.copy(
+            x = ox + o.x * scala, y = oy + o.y * scala,
+            larghezza = o.larghezza * scala, altezza = o.altezza * scala,
+        )
     }
 
-    private fun altezzaStimata(t: TestoRicco, larghezza: Float): Float {
-        var h = 0f
-        for (p in t.paragrafi) {
-            val punti = p.stile.punti
-            val altRiga = punti * UNITA_PER_PUNTO * 1.32f
-            val perRiga = (larghezza / (punti * UNITA_PER_PUNTO * 0.52f)).coerceAtLeast(8f)
-            val righe = max(1, ceil(p.testo.length / perRiga).toInt()) + p.testo.count { it == '\n' }
-            h += righe * altRiga + (p.stile.prima + p.stile.dopo) * UNITA_PER_PUNTO
+    private fun trasformaTratto(t: Tratto, scala: Float, ox: Float, oy: Float): Tratto {
+        val p = t.punti.copyOf()
+        for (i in 0 until t.quanti) {
+            val k = i * Tratto.CAMPI
+            p[k] = ox + p[k] * scala
+            p[k + 1] = oy + p[k + 1] * scala
         }
-        return h.coerceAtLeast(32f)
+        return Tratto(t.id, t.penna, t.colore, t.spessore * scala, p)
     }
 
-    /** Un testo per blocco, piu' le voci di layout che dicono dove sta ogni blocco nella lavagna. */
-    private fun oggettiDellaLezione(l: Lezione, x: Float, yIniziale: Float, larghezza: Float, pagina: String): Pair<List<Testo>, List<JSONObject>> {
-        val oggetti = ArrayList<Testo>()
+    /** Voci di lezione-layout.json per i blocchi e per il riferimento dei tratti liberi. */
+    private fun vociLayout(l: Lezione, pagina: String, blocchi: List<FloatArray>, scala: Float, ox: Float, oy: Float): List<JSONObject> {
         val voci = ArrayList<JSONObject>()
-        var y = yIniziale
-        var nb = 0
-        for (p in l.passi) for (b in p.blocchi) {
-            val contenuto = TestoRicco(paragrafiDi(b))
-            val h = altezzaStimata(contenuto, larghezza)
-            oggetti += Testo(Archivio.nuovoId(), x, y, larghezza, contenuto)
+        for ((nb, r) in blocchi.withIndex()) {
             voci += JSONObject().put("lezione", l.id).put("pagina", pagina).put("blocco", nb)
-                .put("y", y.toDouble()).put("h", h.toDouble()).put("x", x.toDouble())
-                .put("larghezza", larghezza.toDouble()).put("assoluta", true)
-            y += h + 36f
-            nb++
+                .put("x", (ox + r[0] * scala).toDouble()).put("y", (oy + r[1] * scala).toDouble())
+                .put("larghezza", (r[2] * scala).toDouble()).put("h", (r[3] * scala).toDouble())
+                .put("assoluta", true)
         }
-        // Segno di riferimento per i tratti liberi: l'angolo in alto a sinistra della lavagna della lezione.
         voci += JSONObject().put("lezione", l.id).put("pagina", pagina).put("blocco", -1)
-            .put("y", yIniziale.toDouble()).put("h", 0.0).put("x", x.toDouble())
-            .put("larghezza", larghezza.toDouble()).put("assoluta", true)
-        return oggetti to voci
+            .put("x", ox.toDouble()).put("y", oy.toDouble())
+            .put("larghezza", (LARGHEZZA_LEZIONE * scala).toDouble()).put("h", 0.0)
+            .put("assoluta", true)
+        return voci
+    }
+
+    private fun costruisciLezione(l: Lezione, mano: Typeface, etichette: Typeface, primoTratto: Long): CostruttoreLezione {
+        val c = CostruttoreLezione(mano, etichette, primoTratto)
+        for (p in l.passi) for (b in p.blocchi) c.aggiungi(b)
+        return c
+    }
+
+    /**
+     * Costruisce la lezione come oggetti modificabili: i riquadri delle schede, i testi con i caratteri
+     * a mano, le sottolineature e i collegamenti vettoriali. Tutte le misure sono in unita' di pagina
+     * della lezione (larghezza 860); il chiamante la scala e la sposta sulla lavagna.
+     */
+    private class CostruttoreLezione(val mano: Typeface, val etichette: Typeface, private var prossimoTratto: Long) {
+        val oggetti = ArrayList<Oggetto>()
+        val tratti = ArrayList<Tratto>()
+        val blocchi = ArrayList<FloatArray>()
+        val larghezza: Float get() = LARGHEZZA_LEZIONE
+        var altezza: Float = 0f
+            private set
+        private var y = 0f
+
+        private fun pt(px: Float) = TestoRicco.arrotondaPunti(px / UNITA_PER_PUNTO)
+
+        private fun frammento(testo: String, px: Float, colore: Int, carattere: Carattere) =
+            Frammento(testo, colore = colore, punti = pt(px), carattere = carattere)
+
+        private fun contenuto(frammenti: List<Frammento>, allineamento: Allineamento = Allineamento.SINISTRA): TestoRicco {
+            val f = frammenti.filter { it.testo.isNotEmpty() }.ifEmpty { listOf(Frammento(" ")) }
+            return TestoRicco(listOf(Paragrafo(frammenti = f, stile = StileParagrafo.NORMALE, allineamento = allineamento)))
+        }
+
+        private fun layoutDi(t: TestoRicco, w: Float): StaticLayout {
+            val sp = Impaginazione.spannable(t)
+            return Impaginazione.layout(sp, 0, sp.length, Impaginazione.pennello(), max(1f, w).toInt(), false)
+        }
+
+        private fun altezzaDi(t: TestoRicco, w: Float): Float =
+            max(layoutDi(t, w).height.toFloat(), Impaginazione.ALTEZZA_MIN)
+
+        private fun larghezzaMassima(l: StaticLayout): Float {
+            var m = 0f
+            for (i in 0 until l.lineCount) m = max(m, l.getLineWidth(i))
+            return m
+        }
+
+        private fun testo(x: Float, y0: Float, w: Float, t: TestoRicco) {
+            oggetti += Testo(Archivio.nuovoId(), x, y0, w, t)
+        }
+
+        private fun riquadro(x: Float, y0: Float, w: Float, h: Float, riempimento: Int, bordo: Int, spessore: Float, raggio: Float, tratteggiato: Boolean = false) {
+            oggetti += Riquadro(Archivio.nuovoId(), x, y0, w, h, riempimento, bordo, spessore, raggio, tratteggiato)
+        }
+
+        private fun linea(x1: Float, y1: Float, x2: Float, y2: Float, spessore: Float = 3f) {
+            val id = prossimoTratto++
+            val punti = floatArrayOf(x1, y1, 0.5f, -1f, -1f, 0f, x2, y2, 0.5f, -1f, -1f, 8f)
+            tratti += Tratto(id, Penna.STILOGRAFICA, INCHIOSTRO, spessore, punti)
+        }
+
+        fun aggiungi(b: Blocco) {
+            val inizio = y
+            when (b.tipo) {
+                "title" -> titolo(b)
+                "box" -> riquadroTesto(b)
+                "hl" -> evidenziato(b)
+                "def" -> definizione(b)
+                "ex" -> esempioSolo(b)
+                "list" -> elenco(b)
+                "map" -> mappa(b)
+                else -> paragrafo(b)
+            }
+            val fine = y
+            blocchi += floatArrayOf(0f, inizio, larghezza, (fine - inizio).coerceAtLeast(1f))
+            if (fine > altezza) altezza = fine
+            y = fine + SPAZIO_BLOCCO
+        }
+
+        private fun titolo(b: Blocco) {
+            val c = contenuto(listOf(frammento(MappaDisegno.apici(b.testo), 62f, INCHIOSTRO, Carattere.CAVEAT)))
+            val l = layoutDi(c, larghezza)
+            val h = max(l.height.toFloat(), Impaginazione.ALTEZZA_MIN)
+            testo(0f, y, larghezza, c)
+            val wLinea = larghezzaMassima(l).coerceIn(40f, larghezza)
+            riquadro(0f, y + h + 10f, wLinea, 5f, INCHIOSTRO, 0, 0f, 2.5f)
+            y += h + 22f
+        }
+
+        private fun riquadroTesto(b: Blocco) {
+            val testoB = MappaDisegno.apici(b.testo)
+            val prova = contenuto(listOf(frammento(testoB, 30f, INCHIOSTRO, Carattere.PATRICK_HAND)), Allineamento.CENTRO)
+            val wTesto = (ceil(larghezzaMassima(layoutDi(prova, larghezza - 80f))) + 2f).coerceAtLeast(24f)
+            val dentro = contenuto(listOf(frammento(testoB, 30f, INCHIOSTRO, Carattere.PATRICK_HAND)), Allineamento.CENTRO)
+            val h = altezzaDi(dentro, wTesto)
+            val freccia = if (b.freccia) 34f else 0f
+            val wBox = wTesto + 56f
+            val hBox = h + 28f
+            val xBox = (larghezza - wBox) / 2f
+            if (b.freccia) {
+                val cx = larghezza / 2f
+                linea(cx, y + 2f, cx, y + 28f)
+                linea(cx - 9f, y + 19f, cx, y + 29f)
+                linea(cx + 9f, y + 19f, cx, y + 29f)
+            }
+            riquadro(xBox, y + freccia, wBox, hBox, 0, INCHIOSTRO, 3f, 16f)
+            testo(xBox + 28f, y + freccia + 14f, wTesto, dentro)
+            y += freccia + hBox
+        }
+
+        private fun evidenziato(b: Blocco) {
+            val dentroW = larghezza - 30f
+            val c = contenuto(listOf(frammento(MappaDisegno.apici(b.testo), 44f, INCHIOSTRO, Carattere.CAVEAT)))
+            val l = layoutDi(c, dentroW)
+            val h = max(l.height.toFloat(), Impaginazione.ALTEZZA_MIN)
+            val wBox = (larghezzaMassima(l) + 30f).coerceIn(48f, larghezza)
+            riquadro(0f, y, wBox, h + 12f, EVIDENZIATORE, 0, 0f, 10f)
+            testo(15f, y + 6f, dentroW, c)
+            y += h + 12f
+        }
+
+        private fun esempioContenuto(testoEs: String): TestoRicco {
+            val pulito = MappaDisegno.apici(testoEs)
+            val gia = pulito.trimStart().startsWith("Esempio", ignoreCase = true)
+            val fr = if (gia) listOf(frammento(pulito, 29f, INCHIOSTRO, Carattere.PATRICK_HAND))
+            else listOf(
+                frammento("Esempio  ", 29f * 1.35f, INCHIOSTRO, Carattere.PATRICK_HAND),
+                frammento(pulito, 29f, INCHIOSTRO, Carattere.PATRICK_HAND),
+            )
+            return contenuto(fr)
+        }
+
+        private fun esempioSolo(b: Blocco) {
+            val c = esempioContenuto(b.corpo.orEmpty())
+            val wTesto = larghezza - 36f
+            val h = altezzaDi(c, wTesto) + 22f
+            riquadro(0f, y, larghezza, h, 0, INCHIOSTRO, 3f, 14f, tratteggiato = true)
+            testo(18f, y + 11f, wTesto, c)
+            y += h
+        }
+
+        private fun definizione(b: Blocco) {
+            val dentro = larghezza - 56f
+            val cTit = contenuto(listOf(frammento(MappaDisegno.apici(b.testo), 52f, ACCENTO, Carattere.CAVEAT)))
+            val hT = altezzaDi(cTit, dentro)
+            val cCorpo = b.corpo?.takeIf { it.isNotBlank() }?.let {
+                contenuto(listOf(frammento(MappaDisegno.apici(it), 31f, INCHIOSTRO, Carattere.PATRICK_HAND)))
+            }
+            val hB = cCorpo?.let { altezzaDi(it, dentro) } ?: 0f
+            val cEs = b.esempio?.takeIf { it.isNotBlank() }?.let { esempioContenuto(it) }
+            val wTestoEs = dentro - 36f
+            val hEs = cEs?.let { altezzaDi(it, wTestoEs) + 22f } ?: 0f
+            val totale = 18f + hT + (if (cCorpo != null) 8f + hB else 0f) + (if (cEs != null) 14f + hEs else 0f) + 20f
+            riquadro(0f, y, larghezza, totale, SFONDO_SCHEDA, INCHIOSTRO, 3.5f, 20f)
+            var yy = y + 18f
+            testo(28f, yy, dentro, cTit); yy += hT
+            if (cCorpo != null) { yy += 8f; testo(28f, yy, dentro, cCorpo); yy += hB }
+            if (cEs != null) {
+                yy += 14f
+                riquadro(28f, yy, dentro, hEs, 0, INCHIOSTRO, 3f, 14f, tratteggiato = true)
+                testo(46f, yy + 11f, wTestoEs, cEs)
+            }
+            y += totale
+        }
+
+        private fun elenco(b: Blocco) {
+            val dentro = larghezza - 56f
+            val cTit = b.testo.takeIf { it.isNotBlank() }?.let {
+                contenuto(listOf(frammento(MappaDisegno.apici(it), 52f, ACCENTO, Carattere.CAVEAT)))
+            }
+            val hT = cTit?.let { altezzaDi(it, dentro) } ?: 0f
+            val wVoci = dentro - 34f
+            val voci = b.voci.map { v ->
+                val c = contenuto(listOf(frammento(MappaDisegno.apici(v), 31f, INCHIOSTRO, Carattere.PATRICK_HAND)))
+                c to altezzaDi(c, wVoci)
+            }
+            val totale = 18f + hT + voci.sumOf { (6f + it.second).toDouble() }.toFloat() + 18f
+            riquadro(0f, y, larghezza, totale, SFONDO_SCHEDA, INCHIOSTRO, 3.5f, 20f)
+            var yy = y + 18f
+            if (cTit != null) { testo(28f, yy, dentro, cTit); yy += hT }
+            for ((c, hv) in voci) {
+                yy += 6f
+                riquadro(28f, yy + ((hv - 12f).coerceAtLeast(0f) / 2f), 12f, 12f, ACCENTO, 0, 0f, 6f)
+                testo(62f, yy, wVoci, c)
+                yy += hv
+            }
+            y += totale
+        }
+
+        private fun mappa(b: Blocco) {
+            val g = MappaDisegno.geometria(b, mano, etichette, INCHIOSTRO, ACCENTO) { MappaDisegno.apici(it) }
+            val k = min(1f, larghezza / g.larghezza)
+            val offX = (larghezza - g.larghezza * k) / 2f
+            val yMap = y
+            val nodi = g.nodi
+            fun bordo(da: MappaDisegno.NodoGeo, verso: MappaDisegno.NodoGeo): FloatArray {
+                val dx = verso.cx - da.cx; val dy = verso.cy - da.cy
+                val tx = if (dx != 0f) (da.larghezza / 2f) / abs(dx) else Float.MAX_VALUE
+                val ty = if (dy != 0f) (da.altezza / 2f) / abs(dy) else Float.MAX_VALUE
+                val t = min(tx, ty)
+                return floatArrayOf(da.cx + dx * t, da.cy + dy * t)
+            }
+            data class Relazione(val testo: TestoRicco, val x: Float, val y0: Float, val w: Float)
+            val relazioni = ArrayList<Relazione>()
+            for (i in 1 until nodi.size) {
+                val m = nodi[i]
+                val p = nodi[m.padre]
+                val da = bordo(p, m)
+                val a2 = bordo(m, p)
+                if (m.legame.isBlank()) {
+                    linea(offX + da[0] * k, yMap + da[1] * k, offX + a2[0] * k, yMap + a2[1] * k, 3f * k)
+                    continue
+                }
+                val mx = (da[0] + a2[0]) / 2f; val my = (da[1] + a2[1]) / 2f
+                val dx = a2[0] - da[0]; val dy = a2[1] - da[1]
+                val len = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
+                val ux = dx / len; val uy = dy / len
+                val meta = abs(ux) * m.larghezzaLegame / 2f + abs(uy) * m.altezzaLegame / 2f + 4f
+                if (len > 2f * meta + 6f) {
+                    linea(offX + da[0] * k, yMap + da[1] * k, offX + (mx - ux * meta) * k, yMap + (my - uy * meta) * k, 3f * k)
+                    linea(offX + (mx + ux * meta) * k, yMap + (my + uy * meta) * k, offX + a2[0] * k, yMap + a2[1] * k, 3f * k)
+                } else {
+                    linea(offX + da[0] * k, yMap + da[1] * k, offX + a2[0] * k, yMap + a2[1] * k, 3f * k)
+                }
+                val wRel = m.larghezzaTesto * k
+                val cRel = contenuto(listOf(frammento(MappaDisegno.apici(m.legame), 27f * k, ACCENTO, Carattere.CAVEAT)), Allineamento.CENTRO)
+                val hRel = altezzaDi(cRel, wRel)
+                relazioni += Relazione(cRel, offX + mx * k - wRel / 2f, yMap + my * k - hRel / 2f, wRel)
+            }
+            for (m in nodi) {
+                val x = offX + m.sinistra * k; val y0 = yMap + m.alto * k
+                val w = m.larghezza * k; val h = m.altezza * k
+                val riemp = if (m.livello == 0) ((ACCENTO and 0x00FFFFFF) or 0x2A000000) else 0
+                val spessore = if (m.livello == 0) 4f * k else 3f * k
+                val raggio = if (m.livello == 0) 22f * k else 16f * k
+                riquadro(x, y0, w, h, riemp, INCHIOSTRO, spessore, raggio)
+            }
+            for (m in nodi) {
+                val x = offX + m.sinistra * k; val y0 = yMap + m.alto * k
+                val w = m.larghezza * k
+                val wTesto = m.larghezzaTesto * k
+                val dim = (if (m.livello == 0) 32f else 26f) * k
+                val c = contenuto(listOf(frammento(MappaDisegno.apici(m.testo), dim, INCHIOSTRO, Carattere.PATRICK_HAND)), Allineamento.CENTRO)
+                testo(x + (w - wTesto) / 2f, y0 + 10f * k, wTesto, c)
+            }
+            for (r in relazioni) testo(r.x, r.y0, r.w, r.testo)
+            y += g.altezza * k
+        }
+
+        private fun paragrafo(b: Blocco) {
+            val dim = if (b.tipo == "small") 34f else 44f
+            val colore = if (b.colore == "pu") ACCENTO else INCHIOSTRO
+            val fr = ArrayList<Frammento>()
+            fr += frammento(MappaDisegno.apici(b.testo), dim, colore, Carattere.CAVEAT)
+            b.nota?.takeIf { it.isNotBlank() }?.let {
+                fr += frammento("   ←  ", dim * 0.62f, INCHIOSTRO, Carattere.CAVEAT)
+                fr += frammento(MappaDisegno.apici(it), dim * 0.62f, INCHIOSTRO, Carattere.CAVEAT)
+            }
+            val c = contenuto(fr)
+            val h = altezzaDi(c, larghezza)
+            testo(0f, y, larghezza, c)
+            y += h + 6f
+        }
     }
 
     private fun trattiDaAnnotazioni(ann: List<Annotazione>, voci: List<JSONObject>, primoId: Long): Pair<List<Tratto>, List<Long>> {

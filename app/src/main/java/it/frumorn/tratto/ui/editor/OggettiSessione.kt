@@ -13,6 +13,7 @@ import androidx.core.content.FileProvider
 import it.frumorn.tratto.data.Archivio
 import it.frumorn.tratto.data.FormatoOggetti
 import it.frumorn.tratto.data.Immagine
+import it.frumorn.tratto.data.Riquadro
 import it.frumorn.tratto.data.Testo
 import it.frumorn.tratto.data.TestoRicco
 import it.frumorn.tratto.editor.EditorView
@@ -157,6 +158,7 @@ class OggettiSessione(private val s: SessioneEditor, private val stato: StatoApp
                 }
             }
             is Testo -> appunti?.setPrimaryClip(ClipData.newHtmlText("Testo", o.contenuto.testoSemplice, html(o.contenuto)))
+            is Riquadro -> Unit
         }
     }
 

@@ -75,6 +75,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -500,24 +501,27 @@ private fun Lavagna(s: SessioneLezione, modifier: Modifier, pillola: Boolean) {
                     scaleY = zoom
                     transformOrigin = TransformOrigin(0f, 0f)
                 }
-                .onGloballyPositioned { altezzaContenuto = it.size.height / densita.density },
+                // Il contenuto puo' essere piu' alto della lavagna: si misura senza il limite di altezza
+                // del riquadro, cosi' i blocchi in fondo non vengono tagliati a zero.
+                .wrapContentHeight(unbounded = true, align = Alignment.Top),
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(bottom = if (pillola) 76.dp else 0.dp),
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 22.dp).padding(bottom = if (pillola) 76.dp else 0.dp)
+                    .onSizeChanged { altezzaContenuto = it.height / densita.density },
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 if (s.visibili.isEmpty() && s.attesa == null) {
                     Text(
                         "Chiedi un argomento, per esempio «i monomi», a mano o con la tastiera.",
                         style = TextStyle(fontFamily = c.etichette, fontSize = 24.sp, lineHeight = 30.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier.padding(vertical = 16.dp),
                     )
                     if (!s.voceNeuraleInstallata) {
-                        Spacer(Modifier.height(12.dp))
                         Text(
                             "La voce neurale non è ancora scaricata: per ora leggo con la voce di Android. Puoi scaricarla in Impostazioni › Lezioni.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 24.dp),
                         )
                     }
                 }
@@ -674,44 +678,61 @@ private fun BloccoUi(v: BloccoVisibile, c: Caratteri, attivo: Boolean) {
     val principale = b.testo.take(n)
     val finito = n >= b.testo.length
     val nota = b.nota?.take((n - b.testo.length).coerceAtLeast(0)).orEmpty()
-    fun mano(dim: Int) = TextStyle(fontFamily = c.mano, fontWeight = FontWeight.SemiBold, fontSize = dim.sp, lineHeight = (dim * 1.15f).sp)
-    fun etichetta(dim: Int) = TextStyle(fontFamily = c.etichette, fontSize = dim.sp, lineHeight = (dim * 1.25f).sp)
-
     when (b.tipo) {
         "title" -> {
             val sotto by animateFloatAsState(if (finito) 1f else 0f, tween(500), label = "sottolineatura")
             Box(
-                Modifier.padding(bottom = 10.dp)
+                Modifier.padding(bottom = 6.dp)
                     .drawBehind {
                         if (sotto > 0f) {
-                            val y = size.height - 2.dp.toPx()
-                            drawLine(accento, Offset(0f, y), Offset(size.width * sotto, y), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+                            val y = size.height - 3.dp.toPx()
+                            drawLine(accento, Offset(0f, y), Offset(size.width * sotto, y), strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
                         }
                     }
-                    .padding(bottom = 8.dp),
-            ) { Text(formatta(principale + cursore), color = inchiostro, style = mano(46)) }
+                    .padding(bottom = 10.dp),
+            ) { Text(formatta(principale + cursore), color = inchiostro, style = StiliLezione.mano(c, StiliLezione.TITOLO)) }
         }
         "def", "ex", "list", "map" -> BloccoRicco(b, n, attivo, c)
-        "box" -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        "box" -> Column(
+            Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (b.freccia) Icona(R.drawable.ic_keyboard_arrow_down, null, tinta = inchiostro, dimensione = 28.dp)
             Box(
-                Modifier.padding(vertical = 4.dp)
-                    .border(2.5.dp, inchiostro, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 22.dp, vertical = 12.dp),
-            ) { Text(formatta(principale + cursore), color = inchiostro, textAlign = TextAlign.Center, style = etichetta(24)) }
+                Modifier.widthIn(min = 96.dp, max = 560.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(16.dp))
+                    .border(2.dp, inchiostro, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+            ) {
+                Text(
+                    formatta(principale + cursore), color = inchiostro, textAlign = TextAlign.Center,
+                    style = StiliLezione.etichetta(c, StiliLezione.BOX),
+                )
+            }
         }
         "hl" -> Text(
-            formatta(principale + cursore), color = MaterialTheme.colorScheme.onPrimaryContainer, style = mano(36),
-            modifier = Modifier.padding(vertical = 6.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp),
+            formatta(principale + cursore), color = MaterialTheme.colorScheme.onPrimaryContainer,
+            style = StiliLezione.mano(c, StiliLezione.EVIDENZIATO),
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp))
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         )
-        else -> Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        else -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 formatta(principale + if (n <= b.testo.length) cursore else ""), color = colore,
-                style = mano(if (b.tipo == "small") 26 else 34), modifier = Modifier.weight(1f, fill = false),
+                style = StiliLezione.mano(c, if (b.tipo == "small") StiliLezione.TESTO_PICCOLO else StiliLezione.TESTO),
+                modifier = Modifier.fillMaxWidth(),
             )
             if (b.nota != null && finito) {
-                Icona(R.drawable.ic_arrow_back, null, Modifier.padding(horizontal = 8.dp), tinta = inchiostro.copy(alpha = 0.8f), dimensione = 26.dp)
-                Text(nota + if (n > b.testo.length) cursore else "", color = inchiostro, style = etichetta(22))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icona(R.drawable.ic_arrow_back, null, Modifier.padding(end = 6.dp), tinta = inchiostro.copy(alpha = 0.8f), dimensione = 22.dp)
+                    Text(
+                        nota + if (n > b.testo.length) cursore else "",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = StiliLezione.etichetta(c, StiliLezione.NOTA),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }

@@ -205,6 +205,88 @@ class Archivio(
     }
 
     /**
+     * Crea la Nota di un tentativo di verifica. E' una normale Nota di Virgola (pagine, tratti, oggetti)
+     * nascosta dalla libreria perche' legata a [verificaId] e [tentativoId].
+     * Se la versione bianca e' un PDF, il file si collega (hard link o copia) senza modificarlo.
+     * Se e' un'immagine, l'immagine sta sulla pagina come oggetto sotto i tratti.
+     * Va chiamato fuori dal thread principale.
+     */
+    @Synchronized
+    fun notaTentativo(
+        titolo: String,
+        verificaId: String,
+        tentativoId: String,
+        pagine: List<Pair<Float, Float>>,
+        pdf: File? = null,
+        immagine: File? = null,
+        estensioneImmagine: String = "png",
+        id: String = nuovoId(),
+    ): NotaInfo {
+        require(idSicuro(id)) { "Id nota non valido" }
+        require(verificaId.isNotEmpty() && tentativoId.isNotEmpty()) { "Tentativo non valido" }
+        require(pdf != null || immagine != null) { "Documento di partenza mancante" }
+        val ora = System.currentTimeMillis()
+        val elenco: List<Pagina>
+        var conPdf = false
+        if (pdf != null) {
+            val dest = filePdf(id).also { it.parentFile?.mkdirs() }
+            collegaOcopia(pdf, dest)
+            elenco = pagine.mapIndexed { i, (w, h) ->
+                Pagina(
+                    nuovoId(), Sfondo.BIANCO, pdfPagina = i,
+                    larghezza = Foglio.LARGHEZZA,
+                    altezza = Foglio.LARGHEZZA * (if (w > 0f && h > 0f && (h / w).isFinite()) h / w else 1.414f),
+                )
+            }
+            conPdf = true
+        } else {
+            val sorgente = immagine!!
+            val ext = estensioneImmagine.lowercase().takeIf { it in setOf("webp", "png", "jpg") } ?: "png"
+            val relativo = "immagini/${nuovoId()}.$ext"
+            val dest = File(cartellaNota(id), relativo).also { it.parentFile?.mkdirs() }
+            collegaOcopia(sorgente, dest)
+            val prima = pagine.firstOrNull()
+            val w = Foglio.LARGHEZZA
+            val h = Foglio.LARGHEZZA * (if (prima != null && prima.first > 0f && prima.second > 0f && (prima.second / prima.first).isFinite()) prima.second / prima.first else 1.414f)
+            elenco = listOf(Pagina(nuovoId(), Sfondo.BIANCO, larghezza = w, altezza = h))
+            // L'immagine sta sotto i tratti, a tutta pagina.
+            salvaOggetti(id, elenco.first().id, listOf(Immagine(nuovoId(), relativo, 0f, 0f, w, h)))
+        }
+        salvaPagine(id, elenco)
+        val info = NotaInfo(
+            id = id, titolo = titolo.ifBlank { "Verifica" }, cartellaId = null,
+            creata = ora, modificata = ora, preferita = false, pagine = elenco.size,
+            sfondo = Sfondo.BIANCO, conPdf = conPdf,
+            verificaId = verificaId, tentativoId = tentativoId,
+        )
+        _note.update { listOf(info) + it.filter { n -> n.id != id } }
+        salvaIndice()
+        return info
+    }
+
+    /** Collega [orig] a [dest] senza duplicare i byte se il filesystem lo permette; altrimenti copia. */
+    private fun collegaOcopia(orig: File, dest: File) {
+        dest.parentFile?.mkdirs()
+        if (dest.exists()) dest.delete()
+        val collegato = runCatching { java.nio.file.Files.createLink(dest.toPath(), orig.toPath()) }.isSuccess
+        if (!collegato) {
+            orig.inputStream().use { i -> scriviAtomico(dest, i.readBytes()) }
+        }
+    }
+
+    /** Elimina tutte le Note dei tentativi di una verifica (e le loro cartelle). */
+    @Synchronized
+    fun eliminaNoteVerifica(verificaId: String) {
+        val ids = (_note.value + _cestino.value).filter { it.verificaId == verificaId }.mapTo(HashSet()) { it.id }
+        if (ids.isNotEmpty()) elimina(ids)
+    }
+
+    /** Note dei tentativi di una verifica, nell'ordine in cui sono state create. */
+    @Synchronized
+    fun noteVerifica(verificaId: String): List<NotaInfo> =
+        (_note.value + _cestino.value).filter { it.verificaId == verificaId }
+
+    /**
      * Gli appunti di un libro (una nota da PDF): se non ci sono ancora si creano, con una pagina a righe per ogni
      * pagina del libro e della stessa altezza. I due collegamenti (libro -> appunti e appunti -> libro) stanno nell'indice.
      */
@@ -444,7 +526,7 @@ class Archivio(
     @Synchronized
     fun nelCestino(ids: Set<String>, ora: Long = System.currentTimeMillis()) {
         // Gli appunti collegati a un libro non si eliminano dalla libreria: si gestiscono dal libro.
-        val tolte = _note.value.filter { it.id in ids && !it.copertina && it.libroId == null }
+        val tolte = _note.value.filter { it.id in ids && !it.copertina && it.libroId == null && it.verificaId == null }
         if (tolte.isEmpty()) return
         val idTolte = tolte.mapTo(HashSet()) { it.id }
         _note.update { l -> l.filter { it.id !in idTolte } }
@@ -632,6 +714,8 @@ class Archivio(
                 n.appuntiId?.let { o.put("appunti", it) }
                 if (n.inLibri) o.put("inLibri", true)
                 if (n.lavagna) o.put("lavagna", true)
+                n.verificaId?.let { o.put("verifica", it) }
+                n.tentativoId?.let { o.put("tentativo", it) }
                 aNote.put(o)
             }
             return JSONObject().put("versione", 1).put("cartelle", aCartelle).put("note", aNote).toString()
@@ -669,7 +753,9 @@ class Archivio(
                 val appunti = testoDi(o, "appunti")
                 val inLibri = o.optBoolean("inLibri", false)
                 val lavagna = o.optBoolean("lavagna", false)
-                note += NotaInfo(id, titolo, cartella, creata, modificata, preferita, pagine, sfondo, pdf, copertina, eliminata, libro, appunti, inLibri, lavagna)
+                val verifica = testoDi(o, "verifica")?.takeIf { idSicuro(it) }
+                val tentativo = testoDi(o, "tentativo")?.takeIf { idSicuro(it) }
+                note += NotaInfo(id, titolo, cartella, creata, modificata, preferita, pagine, sfondo, pdf, copertina, eliminata, libro, appunti, inLibri, lavagna, verifica, tentativo)
             }
             return note to cartelle
         }

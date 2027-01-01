@@ -47,7 +47,15 @@ class VerificheBackupTest {
 
     private fun salva(titolo: String, allegati: List<Allegato> = emptyList(), data: LocalDate = LocalDate.of(2026, 3, 12)): Verifica =
         archivioVerifiche.salva(
-            Verifica("", titolo, "Storia", data, "descrizione", allegati),
+            Verifica(
+                id = "",
+                titolo = titolo,
+                materia = "Storia",
+                data = data,
+                descrizione = "descrizione",
+                documenti = if (allegati.isEmpty()) emptyMap() else mapOf(RuoloDocumento.ORIGINALE to allegati.first()),
+                altri = allegati.drop(1),
+            ),
         )
 
     private fun esporta(radiceDa: File = radice): ByteArray =
@@ -266,6 +274,47 @@ class VerificheBackupTest {
         val dopo = ArchivioVerifiche(ArchivioVerifiche.cartella(radice)).also { it.carica() }
         assertEquals(listOf("buona"), dopo.verifiche.value.map { it.id })
         assertTrue("l'allegato con percorso non valido non resta", dopo.verifiche.value.single().allegati.isEmpty())
+    }
+
+    @Test
+    fun ilBackupConservaDocumentiETentativi() {
+        val orig = importa(pdf("originale"), "originale.pdf")
+        val corr = importa(pdf("correzione"), "correzione.pdf")
+        val bianca = importa(png("bianca"), "bianca.png")
+        val v = archivioVerifiche.salva(
+            Verifica(
+                id = "",
+                titolo = "Compito",
+                materia = "Storia",
+                data = LocalDate.of(2026, 3, 12),
+                documenti = mapOf(
+                    RuoloDocumento.ORIGINALE to orig,
+                    RuoloDocumento.CORREZIONE to corr,
+                    RuoloDocumento.BIANCA to bianca,
+                ),
+            ),
+        )
+        val t1 = archivioVerifiche.avviaTentativo(v.id)!!
+        assertTrue(archivioVerifiche.chiudiTentativo(v.id, t1.id, StatoTentativo.COMPLETATO))
+        val t2 = archivioVerifiche.avviaTentativo(v.id)!!
+        assertTrue(archivioVerifiche.chiudiTentativo(v.id, t2.id, StatoTentativo.NON_VERIFICATO))
+        val dati = esporta()
+
+        val altra = File(tmp.root, "altro/tratto")
+        File(altra, "indice.json").parentFile?.mkdirs()
+        File(altra, "indice.json").writeText("""{"versione":1,"cartelle":[],"note":[]}""")
+        ripristina(dati, ModoRipristino.UNISCI, altra)
+
+        val dopo = ArchivioVerifiche(ArchivioVerifiche.cartella(altra)).also { it.carica() }
+        val tornata = dopo.perId(v.id)!!
+        assertEquals(setOf(RuoloDocumento.ORIGINALE, RuoloDocumento.CORREZIONE, RuoloDocumento.BIANCA), tornata.documenti.keys)
+        assertEquals("originale.pdf", tornata.documento(RuoloDocumento.ORIGINALE)?.nome)
+        assertEquals("correzione.pdf", tornata.documento(RuoloDocumento.CORREZIONE)?.nome)
+        assertEquals("bianca.png", tornata.documento(RuoloDocumento.BIANCA)?.nome)
+        for (a in tornata.documenti.values) assertTrue(dopo.esiste(a))
+        assertEquals(listOf(t1.id, t2.id), tornata.tentativi.map { it.id })
+        assertEquals(listOf(StatoTentativo.COMPLETATO, StatoTentativo.NON_VERIFICATO), tornata.tentativi.map { it.stato })
+        assertTrue(tornata.tentativi.all { it.concluso != null })
     }
 
     @Test

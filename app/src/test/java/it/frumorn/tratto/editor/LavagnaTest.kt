@@ -205,6 +205,80 @@ class LavagnaTest {
     }
 
     @Test
+    fun senzaContenutoIlNuovoParteDalMargine() {
+        val pos = Lavagna.posizionaNuovoContenuto(emptyList(), 860f, 600f)
+        assertEquals(80f, pos[0], 0.01f)
+        assertEquals(80f, pos[1], 0.01f)
+    }
+
+    @Test
+    fun ilNuovoContenutoNonCopreQuelloEsistenteERestaVicino() {
+        val existente = floatArrayOf(0f, 0f, 1000f, 1414f)
+        val pos = Lavagna.posizionaNuovoContenuto(listOf(existente), 860f, 600f)
+        val nuovo = floatArrayOf(pos[0], pos[1], pos[0] + 860f, pos[1] + 600f)
+        assertFalse(Lavagna.interseca(existente, nuovo))
+        // Sta subito accanto: la distanza dal bordo e' lo spazio richiesto, non chilometri.
+        val dx = maxOf(0f, nuovo[0] - existente[2], existente[0] - nuovo[2])
+        val dy = maxOf(0f, nuovo[1] - existente[3], existente[1] - nuovo[3])
+        assertEquals(140f, maxOf(dx, dy), 0.01f)
+    }
+
+    @Test
+    fun ilNuovoContenutoSceglieIlLatoCheAllargaMeno() {
+        // Contenuto molto largo e basso: a destra si aggiunge poco in altezza; in basso allargherebbe troppo.
+        val orizzontale = floatArrayOf(0f, 0f, 6000f, 300f)
+        val pos = Lavagna.posizionaNuovoContenuto(listOf(orizzontale), 860f, 600f)
+        assertEquals(6140f, pos[0], 0.01f)
+        assertEquals(0f, pos[1], 0.01f)
+        // Contenuto quasi quadrato e alto: in basso l'area cresce meno che a destra.
+        val quadrato = floatArrayOf(0f, 0f, 1000f, 1414f)
+        val sotto = Lavagna.posizionaNuovoContenuto(listOf(quadrato), 860f, 600f)
+        assertEquals(0f, sotto[0], 0.01f)
+        assertEquals(1554f, sotto[1], 0.01f)
+    }
+
+    @Test
+    fun ilNuovoContenutoFunzionaConCoordinateNegative() {
+        val esistenti = listOf(
+            floatArrayOf(-2500f, -1800f, -1500f, -900f),
+            floatArrayOf(-1400f, -1200f, -600f, -700f),
+        )
+        val pos = Lavagna.posizionaNuovoContenuto(esistenti, 860f, 600f)
+        val nuovo = floatArrayOf(pos[0], pos[1], pos[0] + 860f, pos[1] + 600f)
+        for (r in esistenti) assertFalse(Lavagna.interseca(r, nuovo))
+        // Vicino all'area occupata, non a coordinate enormi.
+        assertTrue(pos[0] > -3500f && pos[0] < 500f)
+        assertTrue(pos[1] > -2500f && pos[1] < 500f)
+        val u = Lavagna.areaOccupata(esistenti)!!
+        val dx = maxOf(0f, nuovo[0] - u[2], u[0] - nuovo[2])
+        val dy = maxOf(0f, nuovo[1] - u[3], u[1] - nuovo[3])
+        assertEquals(140f, maxOf(dx, dy), 0.01f)
+    }
+
+    @Test
+    fun laScalaDellaLezioneSegueIlTestoEsistente() {
+        // Senza testo esistente resta la scala naturale.
+        assertEquals(1f, Lavagna.scalaPerTestiEsistenti(emptyList(), 31f), 0.0001f)
+        // Testo normale 14 pt in unita' di tela: la lezione si adatta per avere la stessa misura.
+        val unita = 14f * (1000f / 595.28f)
+        assertEquals(unita / 31f, Lavagna.scalaPerTestiEsistenti(listOf(unita), 31f), 0.001f)
+        // Un titolo isolato non conta: si usa la mediana e la scala resta nei limiti.
+        assertEquals(0.7f, Lavagna.scalaPerTestiEsistenti(listOf(5f), 31f), 0.001f)
+        assertEquals(2f, Lavagna.scalaPerTestiEsistenti(listOf(500f), 31f), 0.001f)
+        assertEquals(30f / 31f, Lavagna.scalaPerTestiEsistenti(listOf(20f, 30f, 31f), 31f), 0.001f)
+    }
+
+    @Test
+    fun lAreaOccupataComprendeTuttiIRiquadri() {
+        assertTrue(Lavagna.areaOccupata(emptyList()) == null)
+        val a = Lavagna.areaOccupata(listOf(floatArrayOf(-10f, -20f, 5f, 6f), floatArrayOf(100f, -5f, 120f, 40f)))!!
+        assertEquals(-10f, a[0], 0.001f)
+        assertEquals(-20f, a[1], 0.001f)
+        assertEquals(120f, a[2], 0.001f)
+        assertEquals(40f, a[3], 0.001f)
+    }
+
+    @Test
     fun laScatolaDiUnTrattoComprendeLoSpessore() {
         val t = Tratto(1L, Penna.PENNA, 0, 4f, floatArrayOf(100f, 200f, 0.5f, 0f, 0f, 0f, 300f, 400f, 0.5f, 0f, 0f, 0f))
         val s = Lavagna.scatola(t)

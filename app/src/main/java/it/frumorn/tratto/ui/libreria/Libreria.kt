@@ -601,15 +601,31 @@ private fun FilaLinguette(stato: StatoApp, sezione: Int, nPreferite: Int, nCesti
     }
 }
 
-/** Cerca, ordina e importa servono solo alle note: nelle altre sezioni la pillola si ritira. */
+/** Cerca, ordina e importa servono alle note; in Verifiche la pillola offre ricerca e guida. Nelle altre sezioni si ritira. */
 @Composable
 private fun PillolaRicerca(stato: StatoApp, sezione: Int, onModificaNotebook: ((Rect) -> Unit)?, onImporta: () -> Unit, onSvuota: () -> Unit) {
     var confermaSvuota by remember { mutableStateOf(false) }
     var ancoraModifica by remember { mutableStateOf(Rect.Zero) }
-    AnimatedVisibility(visible = sezione == 0, enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = 380f)) + fadeIn(), exit = scaleOut(tween(120)) + fadeOut(tween(100))) {
+    AnimatedVisibility(visible = sezione == 0 || sezione == 3, enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = 380f)) + fadeIn(), exit = scaleOut(tween(120)) + fadeOut(tween(100))) {
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Ricerca(stato)
+                if (sezione == 3) {
+                    Ricerca(
+                        valore = stato.ricercaVerifiche,
+                        onCambia = { stato.ricercaVerifiche = it },
+                        testo = "Cerca tra le verifiche",
+                        descrizione = "Cerca tra le verifiche",
+                        nota = null,
+                    )
+                    BottoneIcona(R.drawable.ic_help, "Guida alle verifiche") { stato.schermata = Schermata.VerificaGuida }
+                } else {
+                Ricerca(
+                    valore = stato.ricerca,
+                    onCambia = { stato.ricerca = it },
+                    testo = "Cerca nelle note",
+                    descrizione = if (notaRicerca(stato) == null) "Cerca nelle note" else "Cerca nelle note. ${notaRicerca(stato)}",
+                    nota = notaRicerca(stato),
+                )
                 Box {
                     var menuOrdine by remember { mutableStateOf(false) }
                     BottoneIcona(R.drawable.ic_sort, "Ordina") { menuOrdine = true }
@@ -639,9 +655,18 @@ private fun PillolaRicerca(stato: StatoApp, sezione: Int, onModificaNotebook: ((
                 }
                 // L'importazione PDF sta solo nella sezione Libri; altrove resta nel menu di «Nuova nota».
                 else if (stato.filtro == Filtro.Libri) BottoneIcona(R.drawable.ic_picture_as_pdf, "Importa un PDF", onClick = onImporta)
+                }
             }
         }
     }
+}
+
+/** La ricerca include la scrittura a mano solo se il modello di lettura è pronto: se non lo è, lo si dice. */
+@Composable
+private fun notaRicerca(stato: StatoApp): String? = when {
+    !Trascrittore.DISPONIBILE -> "La scrittura a mano non è inclusa nella ricerca"
+    !stato.ocrPronto -> "La scrittura a mano non è ancora indicizzata"
+    else -> null
 }
 
 /** Una sezione dell'app: la scelta attiva si espande in una pillola scura con l'etichetta (a molla), le altre restano compatte con la sola icona. */
@@ -693,7 +718,7 @@ private fun Linguetta(testo: String, icona: Int, attiva: Boolean, conteggio: Int
 private fun Modifier.androidx_widthIn(): Modifier = this.then(Modifier.widthIn(min = 22.dp))
 
 @Composable
-private fun Ricerca(stato: StatoApp) {
+private fun Ricerca(valore: String, onCambia: (String) -> Unit, testo: String, descrizione: String, nota: String?) {
     var aperta by rememberSaveable { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val focus = LocalFocusManager.current
@@ -705,12 +730,6 @@ private fun Ricerca(stato: StatoApp) {
         } else {
             focus.clearFocus()
         }
-    }
-    // La ricerca include la scrittura a mano solo se il modello di lettura e' pronto: se non lo e', lo si dice.
-    val notaScrittura = when {
-        !Trascrittore.DISPONIBILE -> "La scrittura a mano non è inclusa nella ricerca"
-        !stato.ocrPronto -> "La scrittura a mano non è ancora indicizzata"
-        else -> null
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         AnimatedVisibility(
@@ -724,19 +743,19 @@ private fun Ricerca(stato: StatoApp) {
                     Modifier.widthIn(min = 160.dp, max = 260.dp).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(horizontal = 18.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (stato.ricerca.isEmpty()) Text("Cerca nelle note", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (valore.isEmpty()) Text(testo, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     BasicTextField(
-                        value = stato.ricerca, onValueChange = { stato.ricerca = it }, singleLine = true,
+                        value = valore, onValueChange = onCambia, singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.accentoTesto),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
-                            .semantics { contentDescription = if (notaScrittura == null) "Cerca nelle note" else "Cerca nelle note. $notaScrittura" },
+                            .semantics { contentDescription = descrizione },
                     )
                 }
-                if (notaScrittura != null) Text(
-                    notaScrittura,
+                if (nota != null) Text(
+                    nota,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.widthIn(min = 160.dp, max = 260.dp).padding(top = 2.dp).semantics { liveRegion = LiveRegionMode.Polite },
@@ -745,7 +764,7 @@ private fun Ricerca(stato: StatoApp) {
         }
         BottoneIcona(if (aperta) R.drawable.ic_close else R.drawable.ic_search, if (aperta) "Chiudi la ricerca" else "Cerca") {
             aperta = !aperta
-            if (!aperta) stato.ricerca = ""
+            if (!aperta) onCambia("")
         }
     }
 }
@@ -952,7 +971,7 @@ private fun SharedTransitionScope.SchedaNota(
  * Stato dell'animazione di ingresso di una vista della libreria: vive quanto la vista, non quanto
  * il processo. Cosi' l'ingresso a cascata c'e' a ogni visita o cambio di sezione, sempre uguale.
  */
-private class IngressoLibreria {
+internal class IngressoLibreria {
     var prossimo = 0
     var finito = false
     /** Falso se la cascata non deve partire: le schede sono subito visibili. */
@@ -963,7 +982,7 @@ private class IngressoLibreria {
 private var cascataFatta = false
 
 /** Le schede entrano a cascata: salgono, si ingrandiscono, si raddrizzano e rimbalzano appena. */
-private fun Modifier.comparsaMolla(ingresso: IngressoLibreria): Modifier = composed {
+internal fun Modifier.comparsaMolla(ingresso: IngressoLibreria): Modifier = composed {
     val ridotto = ricordaMovimentoRidotto()
     val comparsa = remember { Animatable(if (ridotto || ingresso.finito || !ingresso.animare) 1f else 0f) }
     LaunchedEffect(Unit) {
@@ -1007,10 +1026,13 @@ private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
         if (value == null) {
             var copertinaCompletaMancante = false
             value = withContext(Dispatchers.IO) {
-                val fileNota = stato.archivio.fileAnteprima(n.id)
-                val principaleValida = Anteprima.valida(fileNota)
-                copertinaCompletaMancante = !principaleValida
-                val principale = if (principaleValida) BitmapFactory.decodeFile(fileNota.path) else null
+                // Una sola decodifica: se il WebP non si decodifica, la copertina e' rovinata o mancante.
+                val decodificata = BitmapFactory.decodeFile(stato.archivio.fileAnteprima(n.id).path)
+                val principale = if (decodificata != null && decodificata.width > 0 && decodificata.height > 0) decodificata else {
+                    decodificata?.recycle()
+                    null
+                }
+                copertinaCompletaMancante = principale == null
 
                 val bitmap = principale ?: if (n.conPdf || n.inLibri) {
                     val filePdf = CopertinaPdf.file(stato.archivio, n.id)
@@ -1028,21 +1050,25 @@ private fun anteprima(stato: StatoApp, n: NotaInfo): ImageBitmap? {
 }
 
 /** Vero se la nota compare nelle sezioni normali della libreria: non e' una copertina ne' gli appunti di un libro. */
-internal fun notaInLibreria(n: NotaInfo): Boolean = !n.copertina && n.libroId == null
+internal fun notaInLibreria(n: NotaInfo): Boolean = !n.copertina && n.libroId == null && n.verificaId == null
 
 /** Chiave dell'anteprima di una nota: dipende solo da lei, non dalle altre schede. */
 internal fun chiaveAnteprima(n: NotaInfo, revisione: Int): String = "${n.id}/${n.modificata}/$revisione"
 
-fun titoloDi(n: NotaInfo): String = n.titolo.ifBlank { "Nota del " + DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN).format(Instant.ofEpochMilli(n.creata).atZone(ZoneId.systemDefault())) }
+private val FORMATO_GIORNO = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)
+private val FORMATO_ANNO = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ITALIAN)
+private val FORMATO_ORA = DateTimeFormatter.ofPattern("HH:mm")
+
+fun titoloDi(n: NotaInfo): String = n.titolo.ifBlank { "Nota del " + FORMATO_GIORNO.format(Instant.ofEpochMilli(n.creata).atZone(ZoneId.systemDefault())) }
 
 fun quando(ms: Long): String {
     val t = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
     val oggi = LocalDate.now()
-    val ora = DateTimeFormatter.ofPattern("HH:mm").format(t)
+    val ora = FORMATO_ORA.format(t)
     return when (t.toLocalDate()) {
         oggi -> "Oggi, $ora"
         oggi.minusDays(1) -> "Ieri, $ora"
-        else -> DateTimeFormatter.ofPattern(if (t.year == oggi.year) "d MMM" else "d MMM yyyy", Locale.ITALIAN).format(t)
+        else -> (if (t.year == oggi.year) FORMATO_GIORNO else FORMATO_ANNO).format(t)
     }
 }
 

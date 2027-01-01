@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,12 +28,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -37,9 +47,12 @@ import androidx.compose.ui.window.Dialog
 import it.frumorn.tratto.R
 import it.frumorn.tratto.ui.BottoneIcona
 import it.frumorn.tratto.ui.Icona
+import it.frumorn.tratto.ui.personaggi.ricordaMovimentoRidotto
 import it.frumorn.tratto.verifiche.Allegato
+import it.frumorn.tratto.verifiche.RuoloDocumento
 import it.frumorn.tratto.verifiche.TipoAllegato
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -194,6 +207,78 @@ private fun PaginaPdf(file: File, indice: Int, modifier: Modifier) {
     } else {
         Box(modifier.height(220.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.width(24.dp).height(24.dp), strokeWidth = 2.dp)
+        }
+    }
+}
+
+fun nomeRuolo(ruolo: RuoloDocumento): String = when (ruolo) {
+    RuoloDocumento.ORIGINALE -> "Originale"
+    RuoloDocumento.CORREZIONE -> "Correzione del professore"
+    RuoloDocumento.BIANCA -> "Versione bianca"
+}
+
+fun descrizioneRuolo(ruolo: RuoloDocumento): String = when (ruolo) {
+    RuoloDocumento.ORIGINALE -> "La verifica svolta a scuola."
+    RuoloDocumento.CORREZIONE -> "La versione corretta dal professore: voto, annotazioni ed errori."
+    RuoloDocumento.BIANCA -> "La copia senza risposte, da rifare per esercitarti."
+}
+
+fun iconaRuolo(ruolo: RuoloDocumento): Int = when (ruolo) {
+    RuoloDocumento.ORIGINALE -> R.drawable.ic_description
+    RuoloDocumento.CORREZIONE -> R.drawable.ic_edit
+    RuoloDocumento.BIANCA -> R.drawable.ic_edit_note_bianca
+}
+
+/** Mini animazione di comparsa: dissolvenza e salita morbida, rispetta «Rimuovi animazioni». */
+fun Modifier.comparsaVerifica(ritardoMs: Int = 0, distanza: Dp = 22.dp): Modifier = composed {
+    val ridotto = ricordaMovimentoRidotto()
+    val comparsa = remember { Animatable(if (ridotto) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (comparsa.value < 1f) {
+            if (ritardoMs > 0) delay(ritardoMs.toLong())
+            comparsa.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 520f))
+        }
+    }
+    val dy = with(LocalDensity.current) { distanza.toPx() }
+    graphicsLayer {
+        val p = comparsa.value
+        alpha = (p * 1.5f).coerceIn(0f, 1f)
+        translationY = (1f - p) * dy
+    }
+}
+
+/** Documento di una verifica mostrato dentro Virgola: pagine PDF scorrevoli o immagine intera. */
+@Composable
+fun VistaDocumento(allegato: Allegato, file: File, modifier: Modifier = Modifier) {
+    if (allegato.tipo == TipoAllegato.PDF) {
+        val pagine by produceState(0, file.path, file.lastModified()) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                        PdfRenderer(fd).use { pdf -> pdf.pageCount }
+                    }
+                }.getOrDefault(0)
+            }
+        }
+        if (pagine <= 0) {
+            Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    "Non riesco a mostrare questo PDF: potrebbe essere danneggiato o protetto da password.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
+            LazyColumn(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                items(pagine) { indice ->
+                    PaginaPdf(file, indice, Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                }
+            }
+        }
+    } else {
+        Column(modifier.verticalScroll(rememberScrollState())) {
+            AnteprimaImmagine(file, Modifier.fillMaxWidth(), maxPx = 2000, ritaglio = false)
         }
     }
 }

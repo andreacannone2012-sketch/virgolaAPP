@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.ColorSpace
 import android.graphics.HardwareRenderer
 import android.graphics.Matrix
@@ -35,6 +36,7 @@ import it.frumorn.tratto.data.NotaInfo
 import it.frumorn.tratto.data.Oggetto
 import it.frumorn.tratto.data.Pagina
 import it.frumorn.tratto.data.Penna
+import it.frumorn.tratto.data.Riquadro
 import it.frumorn.tratto.data.Sfondo
 import it.frumorn.tratto.data.Testo
 import it.frumorn.tratto.data.Tratto
@@ -169,15 +171,15 @@ object EsportaPdf {
     private fun oggettiPdf(archivio: Archivio, info: NotaInfo, oggetti: List<Oggetto>, altezza: Float, aperti: MutableList<PDDocument>): List<OggettoPdf> {
         if (oggetti.isEmpty()) return emptyList()
         val out = ArrayList<OggettoPdf>()
-        val testi = ArrayList<Testo>()
+        val gruppo = ArrayList<Oggetto>()
         fun chiudiTesti() {
-            if (testi.isEmpty()) return
-            livelloTesto(testi, altezza)?.let { (sorgente, livello) -> aperti += sorgente; out += livello }
-            testi.clear()
+            if (gruppo.isEmpty()) return
+            livelloTesto(gruppo, altezza)?.let { (sorgente, livello) -> aperti += sorgente; out += livello }
+            gruppo.clear()
         }
         for (o in oggetti) {
             when (o) {
-                is Testo -> testi += o
+                is Testo, is Riquadro -> gruppo += o
                 is Immagine -> {
                     chiudiTesti()
                     val f = archivio.fileImmagine(info.id, o.file)
@@ -189,18 +191,38 @@ object EsportaPdf {
         return out
     }
 
-    /** Le caselle [testi] su una pagina PDF larga 1000 punti (uno per unita'), aperta con PdfBox. */
-    private fun livelloTesto(testi: List<Testo>, altezza: Float): Pair<PDDocument, LivelloPdf>? {
+    /** Caselle di testo e riquadri [gruppo] su una pagina PDF larga 1000 punti (uno per unita'), aperta con PdfBox. */
+    private fun livelloTesto(gruppo: List<Oggetto>, altezza: Float): Pair<PDDocument, LivelloPdf>? {
         val h = ceil(altezza).toInt().coerceAtLeast(1)
         val pdf = PdfDocument()
         val dati = try {
             val pagina = pdf.startPage(PdfDocument.PageInfo.Builder(Foglio.LARGHEZZA.toInt(), h, 1).create())
             val c = pagina.canvas
-            for (t in testi) {
-                val s = c.save()
-                c.translate(t.x, t.y)
-                Impaginazione.impagina(t).disegna(c)
-                c.restoreToCount(s)
+            val pieno = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+            val bordo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+            for (o in gruppo) {
+                when (o) {
+                    is Testo -> {
+                        val s = c.save()
+                        c.translate(o.x, o.y)
+                        Impaginazione.impagina(o).disegna(c)
+                        c.restoreToCount(s)
+                    }
+                    is Riquadro -> {
+                        val r = RectF(o.x, o.y, o.x + o.larghezza, o.y + o.altezza)
+                        if (o.riempimento ushr 24 != 0) {
+                            pieno.color = o.riempimento
+                            c.drawRoundRect(r, o.raggio, o.raggio, pieno)
+                        }
+                        if (o.bordo ushr 24 != 0 && o.spessore > 0f) {
+                            bordo.color = o.bordo
+                            bordo.strokeWidth = o.spessore
+                            bordo.pathEffect = if (o.tratteggiato) DashPathEffect(floatArrayOf(16f, 10f), 0f) else null
+                            c.drawRoundRect(r, o.raggio, o.raggio, bordo)
+                        }
+                    }
+                    else -> Unit
+                }
             }
             pdf.finishPage(pagina)
             ByteArrayOutputStream().also { pdf.writeTo(it) }.toByteArray()

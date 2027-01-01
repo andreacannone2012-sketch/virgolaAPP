@@ -21,6 +21,9 @@ class PaginaViva(var pagina: Pagina) {
     val oggetti = ArrayList<Oggetto>()
     private val strokes = HashMap<Long, Stroke>()
     private val scatole = HashMap<Long, FloatArray>()
+    /** Limiti di tutti i tratti, aggiornati a ogni aggiunta in coda e rifatti dopo una rimozione. */
+    private var limitiTratti: FloatArray? = null
+    private var limitiPronti = false
     @Volatile var caricata = false
     var sporca = false
     /** Gli oggetti vanno salvati (sono in un file a parte, i tratti non si riscrivono per questo). */
@@ -52,14 +55,46 @@ class PaginaViva(var pagina: Pagina) {
     /** Riusa la geometria gia' calcolata da Ink per un tratto appena disegnato. */
     fun precarica(id: Long, s: Stroke) { strokes[id] = s }
 
+    /** Calcola in anticipo la geometria di tutti i tratti (serve solo a chi la usa subito tutta). */
     fun preparaGeometria() {
         for (t in tratti) stroke(t)
+    }
+
+    /** I limiti di tutti i tratti ([minX, minY, maxX, maxY]), o null se non ce ne sono. */
+    fun limitiTratti(): FloatArray? = synchronized(this) {
+        if (!limitiPronti) {
+            var a = Float.MAX_VALUE; var b = Float.MAX_VALUE
+            var c = -Float.MAX_VALUE; var d = -Float.MAX_VALUE
+            for (t in tratti) {
+                val s = scatola(t)
+                if (s[0] < a) a = s[0]; if (s[1] < b) b = s[1]
+                if (s[2] > c) c = s[2]; if (s[3] > d) d = s[3]
+            }
+            limitiTratti = if (a > c || b > d) null else floatArrayOf(a, b, c, d)
+            limitiPronti = true
+        }
+        return limitiTratti
+    }
+
+    /** Da chiamare quando l'elenco dei tratti viene cambiato fuori da [aggiungi] e [rimuovi]. */
+    fun invalidaLimiti() {
+        synchronized(this) { limitiPronti = false; limitiTratti = null }
     }
 
     fun aggiungi(t: Tratto, indice: Int = tratti.size, stroke: Stroke? = null) {
         val inCoda = indice >= tratti.size
         tratti.add(indice.coerceIn(0, tratti.size), t)
         if (stroke != null) strokes[t.id] = stroke
+        if (limitiPronti) {
+            val s = scatola(t)
+            val l = limitiTratti
+            if (l == null) {
+                limitiTratti = s.copyOf()
+            } else {
+                if (s[0] < l[0]) l[0] = s[0]; if (s[1] < l[1]) l[1] = s[1]
+                if (s[2] > l[2]) l[2] = s[2]; if (s[3] > l[3]) l[3] = s[3]
+            }
+        }
         modificata(strutturale = !inCoda || t.penna == it.frumorn.tratto.data.Penna.EVIDENZIATORE)
     }
 
@@ -69,6 +104,7 @@ class PaginaViva(var pagina: Pagina) {
             tratti.removeAt(i)
             strokes.remove(t.id)
             scatole.remove(t.id)
+            invalidaLimiti()
             modificata(strutturale = true)
         }
         return i
@@ -162,7 +198,9 @@ class Documento(private val archivio: Archivio, info: NotaInfo) {
             p.oggetti.clear()
             p.oggetti.addAll(oggetti)
             letti.maxOfOrNull { it.id }?.let { max -> prossimoId.updateAndGet { maxOf(it, max + 1) } }
-            p.preparaGeometria()
+            // La geometria di Ink si prepara alla prima visualizzazione, tratto per tratto: aprire
+            // una lavagna molto grande non deve bloccare il caricamento di tutti i tratti fuori vista.
+            p.invalidaLimiti()
             p.caricata = true
         }
     }
@@ -287,7 +325,7 @@ class Documento(private val archivio: Archivio, info: NotaInfo) {
             for (t in src.tratti) nuova.tratti += Tratto(t.id, t.penna, t.colore, t.spessore, t.punti.copyOf())
             nuova.oggetti.addAll(src.oggetti)
         }
-        nuova.preparaGeometria()
+        nuova.invalidaLimiti()
         nuova.sporca = true
         nuova.oggettiSporchi = true
         val m = ModificaPagine(indice + 1, nuova, aggiunta = true)
