@@ -170,7 +170,12 @@ import java.util.Locale
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibilityScope) {
+fun SharedTransitionScope.Libreria(
+    stato: StatoApp,
+    animazione: AnimatedVisibilityScope,
+    nascondiTitolo: Boolean = false,
+    onTitoloLibreria: ((Rect) -> Unit)? = null,
+) {
     val note by stato.archivio.note.collectAsState()
     val cestino by stato.archivio.cestino.collectAsState()
     val cartelle by stato.archivio.cartelle.collectAsState()
@@ -304,7 +309,8 @@ fun SharedTransitionScope.Libreria(stato: StatoApp, animazione: AnimatedVisibili
                     onRipristina = { stato.ripristina(selezionate); selezionate = emptySet() },
                     onSvuota = { stato.svuotaCestino() },
                     onImporta = { importa.launch(arrayOf("application/pdf")) },
-                    onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { r: Rect -> ancoraCartella = r; rinominaCartella = c } } }, compatta = compatta)
+                    onModificaNotebook = (stato.filtro as? Filtro.InCartella)?.let { f -> cartelle.find { it.id == f.id }?.let { c -> { r: Rect -> ancoraCartella = r; rinominaCartella = c } } }, compatta = compatta,
+                    nascondiTitolo = nascondiTitolo, onTitoloLibreria = onTitoloLibreria)
         }
         AnimatedContent(
             targetState = chiaveVista,
@@ -467,13 +473,15 @@ private fun Intestazione(
     nCestino: Int = 0,
     compatta: Boolean = false,
     sezione: Int = 0,
+    nascondiTitolo: Boolean = false,
+    onTitoloLibreria: ((Rect) -> Unit)? = null,
 ) {
     var menuSposta by remember { mutableStateOf(false) }
     var confermaElimina by remember { mutableStateOf(false) }
     val su by animateDpAsState(if (compatta) 6.dp else 28.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "su")
     val scalaTitolo by animateFloatAsState(if (compatta) 0.7f else 1f, spring(dampingRatio = 0.5f, stiffness = 360f), label = "scalaTitolo")
     val titolo = if (sezione == 1) "Lezioni" else if (sezione == 2) "Impostazioni" else if (sezione == 3) "Verifiche" else when (val f = stato.filtro) {
-        Filtro.Tutte -> "Virgola"
+        Filtro.Tutte -> "virgola"
         Filtro.Preferite -> "Preferite"
         Filtro.Libri -> "Libri"
         Filtro.Cestino -> "Cestino"
@@ -534,14 +542,14 @@ private fun Intestazione(
                     if (stretto) {
                         Column(Modifier.fillMaxWidth()) {
                             Row(Modifier.fillMaxWidth().heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TitoloTestata(stato, titolo, scalaTitolo, sezione, Modifier.weight(1f))
+                                TitoloTestata(stato, titolo, scalaTitolo, sezione, nascondiTitolo, onTitoloLibreria, Modifier.weight(1f))
                                 PillolaRicerca(stato, sezione, onModificaNotebook, onImporta, onSvuota)
                             }
                             FilaLinguette(stato, sezione, nPreferite, nCestino, Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp))
                         }
                     } else {
                         Row(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TitoloTestata(stato, titolo, scalaTitolo, sezione, Modifier)
+                            TitoloTestata(stato, titolo, scalaTitolo, sezione, nascondiTitolo, onTitoloLibreria, Modifier)
                             FilaLinguette(stato, sezione, nPreferite, nCestino, Modifier.weight(1f).padding(horizontal = 8.dp))
                             PillolaRicerca(stato, sezione, onModificaNotebook, onImporta, onSvuota)
                         }
@@ -553,7 +561,15 @@ private fun Intestazione(
 }
 
 @Composable
-private fun TitoloTestata(stato: StatoApp, titolo: String, scalaTitolo: Float, sezione: Int, modifier: Modifier = Modifier) {
+private fun TitoloTestata(
+    stato: StatoApp,
+    titolo: String,
+    scalaTitolo: Float,
+    sezione: Int,
+    nascondiTitolo: Boolean,
+    onTitoloLibreria: ((Rect) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (sezione == 0 && stato.filtro is Filtro.InCartella) {
             BottoneIcona(R.drawable.ic_arrow_back, "Indietro") { stato.filtro = Filtro.Tutte }
@@ -565,7 +581,18 @@ private fun TitoloTestata(stato: StatoApp, titolo: String, scalaTitolo: Float, s
         }, label = "titolo") {
             // I sei titoli delle sezioni hanno il trattamento del logo; il nome di un notebook resta com'era.
             val stileTitolo = if (sezione == 0 && stato.filtro is Filtro.InCartella) MaterialTheme.typography.headlineLarge else TitoloPrincipale
-            Text(it, style = stileTitolo, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // All'apertura la scritta animata atterra qui: il titolo vero resta nascosto finché non arriva.
+            val titoloIniziale = sezione == 0 && stato.filtro == Filtro.Tutte && it == "virgola"
+            Text(
+                it,
+                style = stileTitolo,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (titoloIniziale) Modifier
+                    .onGloballyPositioned { onTitoloLibreria?.invoke(it.boundsInRoot()) }
+                    .graphicsLayer { alpha = if (nascondiTitolo) 0f else 1f }
+                else Modifier,
+            )
         }
     }
 }

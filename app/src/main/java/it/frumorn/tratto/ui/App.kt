@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -54,7 +55,12 @@ import it.frumorn.tratto.ui.theme.TrattoMotion
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
+fun App(
+    stato: StatoApp,
+    alSessione: (SessioneEditor?) -> Unit,
+    nascondiTitoloLibreria: Boolean = false,
+    onTitoloLibreria: ((Rect) -> Unit)? = null,
+) {
     val ospite = remember { OspitePannelli() }
     CompositionLocalProvider(LocalOspitePannelli provides ospite) {
     Box(Modifier.fillMaxSize()) {
@@ -87,7 +93,7 @@ fun App(stato: StatoApp, alSessione: (SessioneEditor?) -> Unit) {
             when (s) {
                 // Libreria, Lezioni e Impostazioni sono sezioni della stessa schermata: cambiano sotto l'intestazione.
                 Schermata.Libreria, Schermata.Impostazioni, Schermata.Lezione, Schermata.Verifiche -> {
-                    if (stato.indiceCaricato) Libreria(stato, this) else CaricamentoLibreria()
+                    if (stato.indiceCaricato) Libreria(stato, this, nascondiTitoloLibreria, onTitoloLibreria) else CaricamentoLibreria()
                 }
                 is Schermata.VerificaDettaglio -> {
                     it.frumorn.tratto.ui.verifiche.SchermataVerificaDettaglio(stato, s.id)

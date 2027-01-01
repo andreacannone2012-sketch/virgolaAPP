@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.core.content.IntentCompat
 import it.frumorn.tratto.data.DoppioClic
 import it.frumorn.tratto.data.Preferenze
@@ -46,9 +47,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             TrattoTheme(stato.preferenze.tema) {
                 var apertura by remember { mutableStateOf(aperturaAllAvvio) }
+                var titoloLibreria by remember { mutableStateOf<Rect?>(null) }
                 Box(Modifier.fillMaxSize()) {
-                    App(stato) { sessione = it }
-                    if (apertura) SplashApertura(onFine = { apertura = false })
+                    App(
+                        stato,
+                        { sessione = it },
+                        nascondiTitoloLibreria = apertura,
+                        onTitoloLibreria = { titoloLibreria = it },
+                    )
+                    if (apertura) SplashApertura(titoloLibreria, onFine = { apertura = false })
                 }
             }
         }
