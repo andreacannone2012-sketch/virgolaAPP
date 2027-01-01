@@ -8,6 +8,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.IntentCompat
 import it.frumorn.tratto.data.DoppioClic
 import it.frumorn.tratto.data.Preferenze
@@ -16,6 +23,7 @@ import it.frumorn.tratto.ui.LuceStabile
 import it.frumorn.tratto.ui.App
 import it.frumorn.tratto.ui.Filtro
 import it.frumorn.tratto.ui.Schermata
+import it.frumorn.tratto.ui.SplashApertura
 import it.frumorn.tratto.ui.StatoApp
 import it.frumorn.tratto.ui.editor.SessioneEditor
 import it.frumorn.tratto.ui.theme.TrattoTheme
@@ -33,9 +41,15 @@ class MainActivity : ComponentActivity() {
         stato = StatoApp(applicationContext, TrattoApp.archivio(this), preferenze)
         stato.caricaIndice()
         if (savedInstanceState != null) ripristinaStato(savedInstanceState) else gestisci(intent)
+        // L'apertura animata solo all'avvio normale dal launcher, non da una nota nuova o un PDF condiviso.
+        val aperturaAllAvvio = savedInstanceState == null && avvioDalLauncher(intent)
         setContent {
             TrattoTheme(stato.preferenze.tema) {
-                App(stato) { sessione = it }
+                var apertura by remember { mutableStateOf(aperturaAllAvvio) }
+                Box(Modifier.fillMaxSize()) {
+                    App(stato) { sessione = it }
+                    if (apertura) SplashApertura(onFine = { apertura = false })
+                }
             }
         }
     }
@@ -120,6 +134,13 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> i.data?.let { importaSePdf(it, i.type) }
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)?.let { importaSePdf(it, i.type) }
         }
+    }
+
+    /** Vero solo per l'apertura normale dal launcher. */
+    private fun avvioDalLauncher(i: Intent?): Boolean {
+        if (i?.action != Intent.ACTION_MAIN) return false
+        if (i.categories?.contains(Intent.CATEGORY_LAUNCHER) != true) return false
+        return i.component?.className?.endsWith(".NuovaNota") != true
     }
 
     private fun importaSePdf(uri: Uri, tipo: String?) {

@@ -7,8 +7,10 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:windowSplashScreenBackground">@color/sfondo</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <!-- Lo splash di sistema è solo il campo giallo: l'animazione la disegna Compose. -->
+        <item name="android:windowSplashScreenBackground">@color/apertura</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/apertura_icona_vuota</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
     </style>
     <!-- Nota rapida: finestra trasparente sopra l'app in primo piano. Velo, foglietto e animazioni
          li disegna Compose; eredita chiaro o scuro da Tema.Tratto. -->
@@ -20,5 +22,6 @@
         <item name="android:windowAnimationStyle">@null</item>
     </style>
     <color name="sfondo">#D9D8CE</color>
+    <color name="apertura">#FFCA26</color>
     <color name="icona_sfondo">#FFFFFF</color>
 </resources>

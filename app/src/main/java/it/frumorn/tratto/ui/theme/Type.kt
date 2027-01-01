@@ -151,5 +151,8 @@ val TrattoType = Typography(
  */
 val TitoloPrincipale = s(AlloTitolo, 34, 42, FontWeight.Black, -0.035)
 
+/** Scritta «virgola» dell'apertura: esattamente il glifo del logo (Allo 900, ROND 100, opsz 32). */
+val MarchioApertura = s(AlloTitolo, 46, 54, FontWeight.Black, -0.03)
+
 /** Sopratitolo in maiuscolo per le etichette di sezione. */
 val Eyebrow = s(AlloLabel, 11, 14, FontWeight.Bold, 0.16)

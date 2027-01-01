@@ -7,8 +7,11 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:windowSplashScreenBackground">@color/sfondo</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <!-- Come in tema chiaro: l'apertura di Virgola è sempre gialla. -->
+        <item name="android:windowSplashScreenBackground">@color/apertura</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/apertura_icona_vuota</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
     </style>
     <color name="sfondo">#191813</color>
+    <color name="apertura">#FFCA26</color>
 </resources>
